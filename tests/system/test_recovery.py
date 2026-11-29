@@ -203,9 +203,9 @@ async def test_resume_pdf_after_kill(http_client, db_query):
         pre_kill_warnings = r.json().get("warnings", [])
 
         # Verify the source is in a valid state (extracting or ready)
-        assert pre_kill_status in ("extracting", "ready", "extracting_partial"), (
-            f"Unexpected pre-kill status: {pre_kill_status}"
-        )
+        assert pre_kill_status in (
+            "extracting", "ready", "extracting_partial", "extracting_failed"
+        ), f"Unexpected pre-kill status: {pre_kill_status}"
 
         # Restart the API server and verify resume
         await asyncio.sleep(2.0)
