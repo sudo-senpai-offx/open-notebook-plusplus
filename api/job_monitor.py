@@ -101,5 +101,7 @@ class JobMonitor:
             self._task.cancel()
             try:
                 await self._task
-            except Exception:
+            except BaseException:
+                # CancelledError (inherits from BaseException, not Exception)
+                # is expected when the task is cancelled at shutdown.
                 pass
