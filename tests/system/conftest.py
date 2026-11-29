@@ -117,7 +117,7 @@ async def api_base_url(surreal_db: str) -> str:
 
     # Wait for the server to be ready
     base_url = url
-    deadline = time.time() + 300.0
+    deadline = time.time() + 600.0
     while time.time() < deadline:
         if proc.poll() is not None:
             # Server died

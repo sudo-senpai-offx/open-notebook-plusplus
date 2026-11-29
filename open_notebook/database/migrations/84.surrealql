@@ -1,0 +1,20 @@
+-- Migration 84: Add missing fields to command table
+--
+-- Migration 7 created the `command` table with zero fields:
+--   DEFINE TABLE IF NOT EXISTS command SCHEMAFULL;
+-- Since it's SCHEMAFULL, writing undeclared fields fails:
+--   "Found field 'app', but no such field exists for table 'command'"
+--
+-- submit_held() writes: app, name, args, context, status, lane, created
+-- Other code may write: heartbeat_at, error_message, ttl_expires_at
+
+DEFINE FIELD IF NOT EXISTS app ON command TYPE string;
+DEFINE FIELD IF NOT EXISTS name ON command TYPE string;
+DEFINE FIELD IF NOT EXISTS args ON command TYPE object;
+DEFINE FIELD IF NOT EXISTS context ON command TYPE object;
+DEFINE FIELD IF NOT EXISTS status ON command TYPE string;
+DEFINE FIELD IF NOT EXISTS lane ON command TYPE string;
+DEFINE FIELD IF NOT EXISTS created ON command TYPE datetime;
+DEFINE FIELD IF NOT EXISTS heartbeat_at ON command TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS error_message ON command TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS ttl_expires_at ON command TYPE option<datetime>;

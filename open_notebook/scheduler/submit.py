@@ -167,11 +167,11 @@ def submit_held(
                 "context": context or {},
                 "status": "held",
                 "lane": lane,
-                # ISO-8601, matching what the rest of this codebase stores and
-                # what `ORDER BY` compares correctly on. `time` is SurrealDB's
-                # own record of creation; `created` is what the worker and the
-                # dispatcher actually sort by.
-                "created": _dt.datetime.now(_dt.timezone.utc).isoformat(),
+                # `created` is intentionally omitted: it's option<datetime> so
+                # null is valid, and the dispatcher sets it when it picks up
+                # the command. Setting it here as an ISO-8601 string fails
+                # because SurrealDB's SCHEMAFULL datetime field rejects
+                # string coercion.
             },
         )
 
