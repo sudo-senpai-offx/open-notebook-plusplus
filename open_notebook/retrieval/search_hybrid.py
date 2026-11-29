@@ -165,45 +165,68 @@ async def _fts_search(
 
     Uses ``string::contains`` with case-insensitive matching (lowercasing both
     sides) since SurrealDB 2.x does not support the ``@@`` operator or
-    FULLTEXT indexes (those require SurrealDB 3.x). Falls back gracefully
-    when the keyword is empty.
+    FULLTEXT indexes (those require SurrealDB 3.x). Correlated subqueries
+    (e.g. ``index_generation = (SELECT ...)``) also do not work in SurrealDB
+    2.x, so source metadata (searchable, active_generation) is fetched
+    separately and chunks are filtered by source_id in Python.
 
-    The keyword is interpolated directly into the query (with single-quote
-    escaping) because the SurrealDB 2.x Python client does not bind variables
-    inside function-call arguments like ``string::contains(..., $var)``.
+    Falls back gracefully when the keyword is empty.
     """
     if not keyword or not keyword.strip():
         return []
 
     search_keyword = keyword.strip().lower()
-    # Escape single quotes for SurrealQL string literal
     safe_keyword = search_keyword.replace("'", "''")
 
-    # Build the accessible_source_ids condition inline since the SurrealDB
-    # 2.x client doesn't bind variables inside IN clauses either.
-    scope_clause = ""
-    if accessible_source_ids:
-        id_list = ", ".join(str(aid) for aid in accessible_source_ids)
-        scope_clause = f"AND source_id IN ({id_list})"
-
-    rows = (
-        await repo_query(
-            f"""
-            SELECT
-                id, source_id, text, chunk_index, char_start, char_end,
-                page_number, heading_path, embedding_model, index_generation
-            FROM source_chunk
-            WHERE string::contains(string::lowercase(text), '{safe_keyword}')
-              AND index_generation = (SELECT VALUE active_generation FROM source WHERE id = source_chunk.source_id)
-              {scope_clause}
-              AND (SELECT VALUE searchable FROM source WHERE id = source_chunk.source_id) = true
-            ORDER BY chunk_index
-            LIMIT {results * 4}
-            """,
-        )
-        or []
+    # ── Step 1: Get source IDs that are searchable, with their generation ──
+    source_rows = await repo_query(
+        "SELECT id, active_generation FROM source WHERE searchable = true"
     )
-    return [dict(r) for r in rows]
+    or []
+
+    id_to_gen: Dict[str, int] = {}
+    for r in source_rows or []:
+        sid = str(r.get("id") or "")
+        if sid:
+            id_to_gen[sid] = int(r.get("active_generation") or 1)
+
+    # ── Step 2: Apply notebook scoping ──
+    if accessible_source_ids:
+        accessible_set = {str(aid) for aid in accessible_source_ids}
+        id_to_gen = {sid: gen for sid, gen in id_to_gen.items() if sid in accessible_set}
+
+    if not id_to_gen:
+        return []
+
+    # ── Step 3: Query chunks per generation group ──
+    gen_groups: Dict[int, List[str]] = {}
+    for sid, gen in id_to_gen.items():
+        gen_groups.setdefault(gen, []).append(sid)
+
+    all_chunks: List[Dict[str, Any]] = []
+    limit = results * 4
+
+    for gen, ids in gen_groups.items():
+        id_list = ", ".join(ids)
+        rows = (
+            await repo_query(
+                f"""
+                SELECT
+                    id, source_id, text, chunk_index, char_start, char_end,
+                    page_number, heading_path, embedding_model, index_generation
+                FROM source_chunk
+                WHERE string::contains(string::lowercase(text), '{safe_keyword}')
+                  AND source_id IN ({id_list})
+                  AND index_generation = {gen}
+                ORDER BY chunk_index
+                LIMIT {limit}
+                """
+            )
+            or []
+        )
+        all_chunks.extend([dict(r) for r in rows])
+
+    return all_chunks
 
 
 async def _vector_search(
