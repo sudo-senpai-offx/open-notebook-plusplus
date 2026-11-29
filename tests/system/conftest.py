@@ -99,6 +99,8 @@ async def api_base_url(surreal_db: str) -> str:
     env = dict(_os.environ)
     env["SURREAL_NAMESPACE"] = "onpp_test"
     env["SURREAL_DATABASE"] = "test"
+    env["SURREAL_USER"] = os.environ.get("SURREAL_USER", "root")
+    env["SURREAL_PASSWORD"] = os.environ.get("SURREAL_PASSWORD", "root")
     env["OPEN_NOTEBOOK_PASSWORD"] = ""
     env["OPEN_NOTEBOOK_REQUIRE_AUTH"] = "false"
     # Pin to system-test SurrealDB
