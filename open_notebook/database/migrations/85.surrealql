@@ -1,0 +1,11 @@
+-- Migration 85: Fix command.created to be nullable
+--
+-- Migration 84 defined created ON command TYPE datetime (non-optional).
+-- But the surreal_commands library's submit_command() creates command
+-- records without setting created, which is NULL/NONE. SurrealDB rejects
+-- NULL for non-optional datetime fields:
+--   "Expected 'datetime' but found 'NONE'"
+-- Make it option<datetime> to match the library's behavior. The dispatcher
+-- sets created when it picks up the command.
+
+ALTER FIELD created ON command TYPE option<datetime>;
