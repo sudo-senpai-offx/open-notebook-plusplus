@@ -193,8 +193,9 @@ async def test_resume_pdf_after_kill(http_client, db_query):
         # Upload the PDF
         source_id = await _upload_source(http_client, file_path=pdf_path)
 
-        # Wait briefly for extraction to start
-        await asyncio.sleep(3.0)
+        # Wait long enough for the dispatcher (5s interval) to promote
+        # held→new and the worker to start extraction.
+        await asyncio.sleep(8.0)
 
         # Get the source status before any kill
         r = await http_client.get(f"/api/sources/{source_id}")
