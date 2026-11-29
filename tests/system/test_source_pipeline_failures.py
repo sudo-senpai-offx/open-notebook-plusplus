@@ -44,7 +44,7 @@ async def _upload_source(http_client, *, file_path=None, url=None, content=None)
     elif url:
         files = {"file": ("dummy.txt", b"", "application/octet-stream")}
         data = {"type": "link", "url": url, "async_processing": "true"}
-    elif content:
+    elif content is not None:
         files = {"file": ("dummy.txt", b"", "application/octet-stream")}
         data = {"type": "text", "content": content, "async_processing": "true"}
     else:

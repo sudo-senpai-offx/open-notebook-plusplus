@@ -51,7 +51,7 @@ async def _upload_source(http_client, *, file_path=None, url=None, content=None)
     elif url:
         files = {"file": ("dummy.txt", b"", "application/octet-stream")}
         data = {"type": "link", "url": url, "async_processing": "true"}
-    elif content:
+    elif content is not None:
         files = {"file": ("dummy.txt", b"", "application/octet-stream")}
         data = {"type": "text", "content": content, "async_processing": "true"}
     else:
@@ -97,7 +97,7 @@ async def test_markdown_source_ready(http_client):
 
     # Verify content is searchable (RAG pipeline worked)
     r = await http_client.post(
-        "/api/search/",
+        "/api/search",
         json={"query": "Retrieval-Augmented Generation", "source_ids": [source_id]},
     )
     assert r.status_code == 200, f"Search failed: {r.status_code} {r.text}"
