@@ -1029,15 +1029,19 @@ async def get_source(source_id: str):
         await _stamp_source_view(source.id or source_id)
 
         # Get status information if command exists
-        status = None
+        # Prefer the source's own status field (set by index_stage to "ready"
+        # or "extracting_failed") over the command's status, which stays
+        # "completed" even after the source is fully indexed.
+        status = source.status
         processing_info = None
         if source.command:
             try:
-                status = await source.get_status()
+                if status is None:
+                    status = await source.get_status()
                 processing_info = await source.get_processing_progress()
             except Exception as e:
                 logger.warning(f"Failed to get status for source {source_id}: {e}")
-                status = "unknown"
+                status = status or "unknown"
 
         embedded_chunks = await source.get_embedded_chunks()
 

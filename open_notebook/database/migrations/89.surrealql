@@ -1,0 +1,12 @@
+-- Migration 89: Add status field to source table
+--
+-- The Source domain model (open_notebook/domain/notebook.py) declares
+-- status: Optional[str], but it was never added to the SurrealDB `source`
+-- table. Without this field, index_stage() setting source.status = "ready"
+-- is not persisted, and get_source() falls back to the command's status
+-- ("completed") instead of the source's own status ("ready").
+--
+-- DEFINE FIELD IF NOT EXISTS is idempotent: fresh installs get status from
+-- this migration, existing installs get it here.
+
+DEFINE FIELD IF NOT EXISTS status ON source TYPE option<string>;
