@@ -35,16 +35,21 @@ def _sha256(file_path: Path) -> str:
 
 
 async def _upload_source(http_client, *, file_path=None, url=None, content=None):
-    """Upload a source via the API and return the source id."""
+    """Upload a source via the API and return the source id.
+
+    Uses async_processing=true so the upload returns immediately and
+    processing happens in the background. The caller polls with
+    _wait_for_ready to check completion.
+    """
     if file_path:
         files = {"file": (file_path.name, file_path.read_bytes(), "application/octet-stream")}
-        data = {"type": "upload"}
+        data = {"type": "upload", "async_processing": "true"}
     elif url:
         files = None
-        data = {"type": "link", "url": url}
+        data = {"type": "link", "url": url, "async_processing": "true"}
     elif content:
         files = None
-        data = {"type": "text", "content": content}
+        data = {"type": "text", "content": content, "async_processing": "true"}
     else:
         raise ValueError("Must provide file_path, url, or content")
 
