@@ -317,8 +317,11 @@ async def lifespan(app: FastAPI):
     # exists to claim them on the next pass.
     _worker_proc: Optional[subprocess.Popen] = None
     try:
+        # Use the full path to the worker binary (same directory as the
+        # Python executable) so it's found even when .venv/bin is not on PATH.
+        worker_bin = os.path.join(os.path.dirname(sys.executable), "surreal-commands-worker")
         _worker_proc = subprocess.Popen(
-            ["surreal-commands-worker", "--import-modules", "commands"],
+            [worker_bin, "--import-modules", "commands"],
             env={**os.environ, "SURREAL_COMMANDS_MODULES": "commands"},
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
