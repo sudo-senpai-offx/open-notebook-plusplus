@@ -167,31 +167,39 @@ async def _fts_search(
     sides) since SurrealDB 2.x does not support the ``@@`` operator or
     FULLTEXT indexes (those require SurrealDB 3.x). Falls back gracefully
     when the keyword is empty.
+
+    The keyword is interpolated directly into the query (with single-quote
+    escaping) because the SurrealDB 2.x Python client does not bind variables
+    inside function-call arguments like ``string::contains(..., $var)``.
     """
     if not keyword or not keyword.strip():
         return []
 
     search_keyword = keyword.strip().lower()
+    # Escape single quotes for SurrealQL string literal
+    safe_keyword = search_keyword.replace("'", "''")
+
+    # Build the accessible_source_ids condition inline since the SurrealDB
+    # 2.x client doesn't bind variables inside IN clauses either.
+    scope_clause = ""
+    if accessible_source_ids:
+        id_list = ", ".join(str(aid) for aid in accessible_source_ids)
+        scope_clause = f"AND source_id IN ({id_list})"
 
     rows = (
         await repo_query(
-            """
+            f"""
             SELECT
                 id, source_id, text, chunk_index, char_start, char_end,
                 page_number, heading_path, embedding_model, index_generation
             FROM source_chunk
-            WHERE string::contains(string::lowercase(text), $keyword)
+            WHERE string::contains(string::lowercase(text), '{safe_keyword}')
               AND index_generation = (SELECT VALUE active_generation FROM source WHERE id = source_chunk.source_id)
-              AND ($accessible_source_ids = NONE OR source_id IN $accessible_source_ids)
+              {scope_clause}
               AND (SELECT VALUE searchable FROM source WHERE id = source_chunk.source_id) = true
             ORDER BY chunk_index
-            LIMIT $limit
+            LIMIT {results * 4}
             """,
-            {
-                "keyword": search_keyword,
-                "limit": results * 4,
-                "accessible_source_ids": accessible_source_ids,
-            },
         )
         or []
     )
