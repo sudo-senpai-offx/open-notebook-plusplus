@@ -22,6 +22,7 @@ from open_notebook.preprocess.capabilities import get_capability_status
 
 import asyncio
 import os
+import subprocess
 import time
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
@@ -307,6 +308,24 @@ async def lifespan(app: FastAPI):
     _dispatcher = Dispatcher()
     _dispatcher.start()
     app.state.dispatcher = _dispatcher
+    # Command worker: claims `new` jobs promoted by the dispatcher and executes
+    # them. Runs as a subprocess because it owns its own event loop
+    # (asyncio.run in surreal_commands.core.worker) and its own logging
+    # (typer/rich). Without it, commands sit in `new` forever — promoted but
+    # never claimed. The API's own restart reconciliation (lines ~373-418)
+    # moves orphaned `new` jobs back to `held`, which only helps if a worker
+    # exists to claim them on the next pass.
+    _worker_proc: Optional[subprocess.Popen] = None
+    try:
+        _worker_proc = subprocess.Popen(
+            ["surreal-commands-worker", "--import-modules", "commands"],
+            env={**os.environ, "SURREAL_COMMANDS_MODULES": "commands"},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        logger.info("command worker started (pid=%d)", _worker_proc.pid)
+    except Exception as exc:  # noqa: BLE001 - worker failure must not block boot
+        logger.debug(f"command worker start skipped: {exc}")
     # T3 governor (observe-only): evaluates hibernate verdicts and logs them.
     # Stops nothing; stop-order execution and wake are later slices.
     from api.governor import Governor
@@ -421,6 +440,14 @@ async def lifespan(app: FastAPI):
         logger.debug(f"new-job reconciliation skipped: {exc}")
     # Yield control to the application
     yield
+    # Stop command worker before the dispatcher: the dispatcher may promote
+    # held→new, but with no worker those jobs are orphaned again.
+    if _worker_proc is not None:
+        _worker_proc.terminate()
+        try:
+            _worker_proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            _worker_proc.kill()
     await _job_monitor.stop()
     # The dispatcher stops before the monitor: it writes no terminal state, so
     # stopping it second leaves nothing half-promoted at exit.
