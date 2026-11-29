@@ -197,16 +197,13 @@ async def _fts_search(
     if not id_to_gen:
         return []
 
-    # ── Step 3: Query chunks per generation group ──
-    gen_groups: Dict[int, List[str]] = {}
-    for sid, gen in id_to_gen.items():
-        gen_groups.setdefault(gen, []).append(sid)
-
+    # ── Step 3: Query chunks per source ──
+    # Query each source individually since SurrealDB 2.x does not support
+    # multi-value IN() clauses.
     all_chunks: List[Dict[str, Any]] = []
     limit = results * 4
 
-    for gen, ids in gen_groups.items():
-        id_list = ", ".join(ids)
+    for sid, gen in id_to_gen.items():
         rows = (
             await repo_query(
                 f"""
@@ -215,7 +212,7 @@ async def _fts_search(
                     page_number, heading_path, embedding_model, index_generation
                 FROM source_chunk
                 WHERE string::contains(string::lowercase(text), '{safe_keyword}')
-                  AND source_id IN ({id_list})
+                  AND source_id = {sid}
                   AND index_generation = {gen}
                 ORDER BY chunk_index
                 LIMIT {limit}
