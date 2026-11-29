@@ -276,7 +276,11 @@ class Governor:
                 await self.run_once()
             except Exception as e:
                 logger.debug(f"governor: run_once error: {e}")
-            await asyncio.sleep(self._interval)
+            try:
+                await asyncio.sleep(self._interval)
+            except BaseException:
+                # CancelledError during shutdown — exit cleanly
+                self._running = False
 
     def start(self) -> asyncio.Task:
         if self._task and not self._task.done():
@@ -290,5 +294,5 @@ class Governor:
             self._task.cancel()
             try:
                 await self._task
-            except Exception:
+            except BaseException:
                 pass
