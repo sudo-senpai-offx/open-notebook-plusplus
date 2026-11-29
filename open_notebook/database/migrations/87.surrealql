@@ -1,0 +1,12 @@
+-- Migration 87: Make command.args and command.context flexible objects
+--
+-- Migration 84 defined args and context as TYPE object (non-flexible).
+-- But the surreal_commands library's submit_command() creates command
+-- records with nested fields in args (e.g., args.content_state).
+-- SurrealDB SCHEMAFULL rejects undeclared nested fields on non-flexible
+-- objects:
+--   "Found field 'args.content_state', but no such field exists"
+-- Make both object FLEXIBLE so arbitrary nested data is accepted.
+
+ALTER FIELD args ON command TYPE object FLEXIBLE;
+ALTER FIELD context ON command TYPE object FLEXIBLE;
