@@ -3,7 +3,7 @@
 -- The Source domain model (open_notebook/domain/notebook.py) declares
 -- several fields that were never added to the SurrealDB `source` table:
 --   warnings, timed_out_pages, page_type, extraction_quality,
---   classification_confidence
+--   classification_confidence, full_text
 -- Without these fields, any write that includes them fails with:
 --   "Found field 'X', but no such field exists for table 'source'"
 --
@@ -14,3 +14,4 @@ DEFINE FIELD IF NOT EXISTS timed_out_pages ON source TYPE option<array<int>>;
 DEFINE FIELD IF NOT EXISTS page_type ON source TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS extraction_quality ON source TYPE option<float>;
 DEFINE FIELD IF NOT EXISTS classification_confidence ON source TYPE option<float>;
+DEFINE FIELD IF NOT EXISTS full_text ON source TYPE option<string>;

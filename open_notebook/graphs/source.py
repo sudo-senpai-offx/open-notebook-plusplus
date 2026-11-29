@@ -2830,7 +2830,9 @@ workflow_7stage.add_conditional_edges(
 )
 workflow_7stage.add_conditional_edges(
     "embed",
-    lambda state: "compensate" if not state.get("embeddings") else "index",
+    lambda state: "compensate"
+    if state.get("embed", False) and not state.get("embeddings")
+    else "index",
     {"compensate": "compensate_embed", "index": "index"},
 )
 workflow_7stage.add_conditional_edges(

@@ -1,0 +1,13 @@
+-- Migration 88: Add full_text field to source table
+--
+-- The Source domain model (open_notebook/domain/notebook.py) declares
+-- full_text: Optional[str], but migration 83 missed it when adding the
+-- other missing source fields. Without this field, save_source() in
+-- open_notebook/graphs/source.py writes source.full_text = extraction.content
+-- but SurrealDB SCHEMAFULL silently drops the undeclared field, leaving
+-- every processed source with full_text = None and no searchable content.
+--
+-- DEFINE FIELD IF NOT EXISTS is idempotent: fresh installs get full_text
+-- from migration 83, existing installs get it here.
+
+DEFINE FIELD IF NOT EXISTS full_text ON source TYPE option<string>;
