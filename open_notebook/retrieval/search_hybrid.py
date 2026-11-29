@@ -171,7 +171,7 @@ async def _fts_search(
     if not keyword or not keyword.strip():
         return []
 
-    search_keyword = keyword.strip()
+    search_keyword = keyword.strip().lower()
 
     rows = (
         await repo_query(
@@ -180,7 +180,7 @@ async def _fts_search(
                 id, source_id, text, chunk_index, char_start, char_end,
                 page_number, heading_path, embedding_model, index_generation
             FROM source_chunk
-            WHERE string::contains(string::lowercase(text), string::lowercase($keyword))
+            WHERE string::contains(string::lowercase(text), $keyword)
               AND index_generation = (SELECT VALUE active_generation FROM source WHERE id = source_chunk.source_id)
               AND ($accessible_source_ids = NONE OR source_id IN $accessible_source_ids)
               AND (SELECT VALUE searchable FROM source WHERE id = source_chunk.source_id) = true

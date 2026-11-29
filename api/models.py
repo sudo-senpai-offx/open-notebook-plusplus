@@ -601,6 +601,16 @@ class SourceResponse(BaseModel):
     )
     # Notebook associations
     notebooks: Optional[List[str]] = None
+    # Extraction observability (Week 6 Day 1)
+    page_type: Optional[str] = Field(
+        None, description="Page type: article | forum | product | collection | listing | documentation | service"
+    )
+    extraction_quality: Optional[float] = Field(
+        None, description="Extraction quality score 0.0-1.0 from rs-trafilatura"
+    )
+    classification_confidence: Optional[float] = Field(
+        None, description="Page-type classification confidence 0.0-1.0"
+    )
 
 
 class SourceListResponse(BaseModel):
@@ -633,6 +643,16 @@ class SourceListResponse(BaseModel):
     timed_out_pages: Optional[List[int]] = Field(
         default_factory=list,
         description="Page/segment indices that timed out during extraction",
+    )
+    # Extraction observability (Week 6 Day 1)
+    page_type: Optional[str] = Field(
+        None, description="Page type: article | forum | product | collection | listing | documentation | service"
+    )
+    extraction_quality: Optional[float] = Field(
+        None, description="Extraction quality score 0.0-1.0 from rs-trafilatura"
+    )
+    classification_confidence: Optional[float] = Field(
+        None, description="Page-type classification confidence 0.0-1.0"
     )
 
 
