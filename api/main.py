@@ -23,6 +23,7 @@ from open_notebook.preprocess.capabilities import get_capability_status
 import asyncio
 import os
 import subprocess
+import sys
 import time
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
