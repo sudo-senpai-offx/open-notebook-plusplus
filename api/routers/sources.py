@@ -632,7 +632,7 @@ async def _build_content_state(
         content_state["file_path"] = final_file_path
         content_state["delete_source"] = source_data.delete_source
     elif source_data.type == "text":
-        if not source_data.content:
+        if source_data.content is None:
             raise HTTPException(
                 status_code=400, detail="Content is required for text type"
             )
