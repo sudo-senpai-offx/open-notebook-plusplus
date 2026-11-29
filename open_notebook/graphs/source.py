@@ -2640,6 +2640,13 @@ async def compensate_extract(state: Source7StageState) -> dict:
     source = state.get("source")
     if source:
         source.status = "extracting_failed"
+        # Carry extraction errors into warnings so the UI can show
+        # why extraction failed (e.g. "Could not extract any text
+        # content from this source."). Without this, warnings stays
+        # empty and the failure is invisible in the UI.
+        source.warnings = list(state.get("warnings", [])) + list(
+            state.get("errors", [])
+        )
         try:
             await source.save()
         except Exception:  # noqa: BLE001 - compensation must not mask the original error
