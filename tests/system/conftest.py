@@ -109,13 +109,19 @@ async def api_base_url(surreal_db: str) -> str:
     port = _find_free_port()
     url = f"http://127.0.0.1:{port}"
 
+    # Redirect stderr to a temp file instead of PIPE. The uvicorn process
+    # emits a high volume of DEBUG log lines (one per SQL query) which would
+    # fill the PIPE buffer and block the process, hanging the HTTP server.
+    err_file = tempfile.NamedTemporaryFile(mode="w+b", delete=False)
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "open_notebook.api.main:app",
          "--host", "127.0.0.1", "--port", str(port)],
         env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=err_file,
     )
+    err_file_path = err_file.name
+    err_file.close()
 
     # Wait for the server to be ready
     base_url = url
@@ -123,10 +129,11 @@ async def api_base_url(surreal_db: str) -> str:
     while time.time() < deadline:
         if proc.poll() is not None:
             # Server died
-            out, err = proc.communicate()
+            with open(err_file_path, "rb") as f:
+                err = f.read()
+            os.unlink(err_file_path)
             pytest.fail(
                 f"API server exited early (code {proc.returncode}).\n"
-                f"stdout: {out.decode(errors='replace')}\n"
                 f"stderr: {err.decode(errors='replace')}"
             )
         try:
@@ -139,10 +146,15 @@ async def api_base_url(surreal_db: str) -> str:
         await asyncio.sleep(0.5)
     else:
         proc.terminate()
-        out, err = proc.communicate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        with open(err_file_path, "rb") as f:
+            err = f.read()
+        os.unlink(err_file_path)
         pytest.fail(
             f"API server did not become ready on {base_url}.\n"
-            f"stdout: {out.decode(errors='replace')}\n"
             f"stderr: {err.decode(errors='replace')}"
         )
 
@@ -153,6 +165,10 @@ async def api_base_url(surreal_db: str) -> str:
         proc.wait(timeout=5)
     except subprocess.TimeoutExpired:
         proc.kill()
+    try:
+        os.unlink(err_file_path)
+    except FileNotFoundError:
+        pass
 
 
 @pytest.fixture
