@@ -34,7 +34,7 @@ async def _upload_source(http_client, *, file_path=None, url=None, content=None)
         data = {"type": "upload"}
     elif url:
         files = None
-        data = {"type": "url", "url": url}
+        data = {"type": "link", "url": url}
     elif content:
         files = None
         data = {"type": "text", "content": content}
