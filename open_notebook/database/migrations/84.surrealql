@@ -10,11 +10,11 @@
 
 DEFINE FIELD IF NOT EXISTS app ON command TYPE string;
 DEFINE FIELD IF NOT EXISTS name ON command TYPE string;
-DEFINE FIELD IF NOT EXISTS args ON command TYPE object;
-DEFINE FIELD IF NOT EXISTS context ON command TYPE object;
+DEFINE FIELD IF NOT EXISTS args ON command TYPE object FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS context ON command TYPE object FLEXIBLE;
 DEFINE FIELD IF NOT EXISTS status ON command TYPE string;
 DEFINE FIELD IF NOT EXISTS lane ON command TYPE string;
-DEFINE FIELD IF NOT EXISTS created ON command TYPE datetime;
+DEFINE FIELD IF NOT EXISTS created ON command TYPE option<datetime>;
 DEFINE FIELD IF NOT EXISTS heartbeat_at ON command TYPE option<datetime>;
 DEFINE FIELD IF NOT EXISTS error_message ON command TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS ttl_expires_at ON command TYPE option<datetime>;
