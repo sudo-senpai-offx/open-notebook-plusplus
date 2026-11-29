@@ -80,7 +80,7 @@ async def _wait_for_terminal(http_client, source_id: str, timeout: float = 120.0
 @pytest.mark.asyncio
 async def test_empty_text_not_silent(http_client):
     """Empty text source should fail loudly, not silently produce empty content."""
-    source_id = await _upload_source(http_client, content="")
+    source_id = await _upload_source(http_client, content="   ")
     source = await _wait_for_terminal(http_client, source_id)
 
     # Should not be silently "ready" with no content
