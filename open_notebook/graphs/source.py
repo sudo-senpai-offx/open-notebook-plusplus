@@ -2549,11 +2549,10 @@ async def index_stage(state: Source7StageState) -> dict:
 
     chunk_records = []
     embedding_records = []
-    for idx, (chunk_info, embedding) in enumerate(
-        zip(chunk_infos, embeddings)
-    ):
+    for idx, chunk_info in enumerate(chunk_infos):
         chunk = chunk_info["text"]
         text_hash = hashlib.sha256(chunk.encode("utf-8")).hexdigest()[:16]
+        embedding = embeddings[idx] if idx < len(embeddings) else None
 
         chunk_records.append(
             {
@@ -2566,7 +2565,7 @@ async def index_stage(state: Source7StageState) -> dict:
                 "heading_path": None,
                 "index_generation": 1,
                 "text_hash": text_hash,
-                "embedding": embedding if idx < len(embeddings) else None,
+                "embedding": embedding,
             }
         )
 

@@ -572,6 +572,9 @@ def _source_to_response(
         # Extraction observability (Week 5 Day 5 / Week 6 Day 1)
         "warnings": source.warnings or [],
         "timed_out_pages": source.timed_out_pages or [],
+        "page_type": source.page_type,
+        "extraction_quality": source.extraction_quality,
+        "classification_confidence": source.classification_confidence,
         "created": str(source.created),
         "updated": str(source.updated),
     }
