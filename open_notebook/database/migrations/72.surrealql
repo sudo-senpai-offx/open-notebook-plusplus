@@ -1,0 +1,34 @@
+-- Migration 72: Create source_chunk table (Batch A).
+-- Canonical chunk storage with coordinates for citations and per-chunk
+-- embeddings for HNSW vector search. Replaces source_embedding as the
+-- primary chunk store; source_embedding is kept for back-compat during
+-- the transition period.
+
+DEFINE TABLE IF NOT EXISTS source_chunk SCHEMAFULL;
+
+DEFINE FIELD source_id ON source_chunk TYPE record<source>;
+DEFINE FIELD text ON source_chunk TYPE string;
+DEFINE FIELD embedding ON source_chunk TYPE option<array<float>>;
+DEFINE FIELD embedding_model ON source_chunk TYPE option<string>;
+DEFINE FIELD text_hash ON source_chunk TYPE option<string>;
+DEFINE FIELD chunk_index ON source_chunk TYPE int DEFAULT 0;
+DEFINE FIELD char_start ON source_chunk TYPE int DEFAULT 0;
+DEFINE FIELD char_end ON source_chunk TYPE int DEFAULT 0;
+DEFINE FIELD page_number ON source_chunk TYPE option<int>;
+DEFINE FIELD heading_path ON source_chunk TYPE option<string>;
+DEFINE FIELD index_generation ON source_chunk TYPE int DEFAULT 1;
+
+DEFINE INDEX idx_chunk_source ON source_chunk FIELDS source_id;
+DEFINE INDEX idx_chunk_text_hash ON source_chunk FIELDS text_hash;
+DEFINE INDEX idx_chunk_index_generation ON source_chunk FIELDS index_generation;
+
+-- Ensure the onpp_en analyzer exists before creating FTS indexes that reference it
+DEFINE ANALYZER IF NOT EXISTS onpp_en
+    TOKENIZERS blank, class, camel, punct
+    FILTERS lowercase, ascii, snowball(english);
+
+-- Full-text index for BM25 search on chunk text
+DEFINE INDEX IF NOT EXISTS idx_chunk_fts ON source_chunk FIELDS text FULLTEXT ANALYZER onpp_en BM25 HIGHLIGHTS;
+
+-- HNSW vector index (quantized F16 for 2 GB RAM floor)
+DEFINE INDEX idx_chunk_hnsw ON source_chunk FIELDS embedding HNSW DIMENSION 768 DIST COSINE TYPE F16 M 12 EFC 100;

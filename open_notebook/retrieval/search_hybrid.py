@@ -161,31 +161,34 @@ async def _fts_search(
     results: int,
     accessible_source_ids: Optional[List[Any]],
 ) -> List[Dict[str, Any]]:
-    """Run SurrealDB full-text search (@@) on ``source_chunk.text``.
+    """Run SurrealDB full-text search on ``source_chunk.text``.
 
-    Uses the search parser for phrase/boolean/wildcard support.
+    Uses ``string::contains`` with case-insensitive matching (lowercasing both
+    sides) since SurrealDB 2.x does not support the ``@@`` operator or
+    FULLTEXT indexes (those require SurrealDB 3.x). Falls back gracefully
+    when the keyword is empty.
     """
-    from open_notebook.domain.search_parser import parse_query, to_surreal_fts
+    if not keyword or not keyword.strip():
+        return []
 
-    parsed = parse_query(keyword)
-    fts_clause = to_surreal_fts(parsed, field="text")
+    search_keyword = keyword.strip()
 
     rows = (
         await repo_query(
             """
             SELECT
                 id, source_id, text, chunk_index, char_start, char_end,
-                page_number, heading_path, embedding_model, index_generation,
-                score::float as bm25_score
+                page_number, heading_path, embedding_model, index_generation
             FROM source_chunk
-            WHERE """ + fts_clause + """
+            WHERE string::contains(string::lowercase(text), string::lowercase($keyword))
               AND index_generation = (SELECT VALUE active_generation FROM source WHERE id = source_chunk.source_id)
               AND ($accessible_source_ids = NONE OR source_id IN $accessible_source_ids)
               AND (SELECT VALUE searchable FROM source WHERE id = source_chunk.source_id) = true
-            ORDER BY score::float DESC
+            ORDER BY chunk_index
             LIMIT $limit
             """,
             {
+                "keyword": search_keyword,
                 "limit": results * 4,
                 "accessible_source_ids": accessible_source_ids,
             },

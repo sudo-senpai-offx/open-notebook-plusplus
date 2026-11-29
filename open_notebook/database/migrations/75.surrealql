@@ -1,0 +1,12 @@
+-- Migration 75: Add searchable field to source + title FTS index (Batch A).
+-- searchable lets users exclude noisy sources from search while keeping them
+-- in the notebook. Title FTS index enables searching source titles directly.
+
+DEFINE FIELD IF NOT EXISTS searchable ON source TYPE bool DEFAULT true;
+
+-- Ensure the onpp_en analyzer exists before creating FTS indexes that reference it
+DEFINE ANALYZER IF NOT EXISTS onpp_en
+    TOKENIZERS blank, class, camel, punct
+    FILTERS lowercase, ascii, snowball(english);
+
+DEFINE INDEX IF NOT EXISTS idx_source_title_fts ON source FIELDS title FULLTEXT ANALYZER onpp_en BM25 HIGHLIGHTS;
