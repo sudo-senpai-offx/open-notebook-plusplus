@@ -1,0 +1,11 @@
+-- Migration 86: Make command.lane nullable
+--
+-- Migration 84 defined lane ON command TYPE string (non-optional).
+-- But the surreal_commands library's submit_command() creates command
+-- records without setting lane, which is NULL/NONE. SurrealDB rejects
+-- NULL for non-optional string fields:
+--   "Expected 'string' but found 'NONE'"
+-- Make it option<string>. The dispatcher sets lane when it picks up
+-- the command.
+
+ALTER FIELD lane ON command TYPE option<string>;
