@@ -182,7 +182,6 @@ async def _fts_search(
     source_rows = await repo_query(
         "SELECT id, active_generation FROM source WHERE searchable = true"
     )
-    or []
 
     id_to_gen: Dict[str, int] = {}
     for r in source_rows or []:
