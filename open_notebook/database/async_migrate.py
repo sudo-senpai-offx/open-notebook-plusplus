@@ -223,6 +223,7 @@ class AsyncMigrationManager:
             AsyncMigration.from_file("open_notebook/database/migrations/80.surrealql"),
             AsyncMigration.from_file("open_notebook/database/migrations/81.surrealql"),
             AsyncMigration.from_file("open_notebook/database/migrations/82.surrealql"),
+            AsyncMigration.from_file("open_notebook/database/migrations/83.surrealql"),
         ]
         self.down_migrations = [
             AsyncMigration.from_file(
@@ -539,6 +540,20 @@ async def bump_version() -> None:
     """Bump the version by adding a new entry to migrations table."""
     current_version = await get_latest_version()
     new_version = current_version + 1
+
+    # Ensure the _sbl_migrations table exists on fresh databases.
+    # SurrealDB auto-creates tables on INSERT/CREATE, but the read-before-write
+    # pattern in get_latest_version() needs the table to exist first.
+    try:
+        await repo_query("DEFINE TABLE IF NOT EXISTS _sbl_migrations SCHEMAFULL;")
+        await repo_query(
+            "DEFINE FIELD IF NOT EXISTS version ON _sbl_migrations TYPE int;"
+        )
+        await repo_query(
+            "DEFINE FIELD IF NOT EXISTS applied_at ON _sbl_migrations TYPE datetime;"
+        )
+    except Exception:
+        pass
 
     try:
         await repo_query(

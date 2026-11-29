@@ -1,0 +1,21 @@
+-- Migration 80: CJK analyzer + phrase/boolean FTS support (Batch A).
+--
+-- Adds a CJK-aware full-text analyzer (ngram 2-3) and attaches it to
+-- source_chunk.text via idx_chunk_fts_cjk. This enables zh/ja/ko full-text
+-- search alongside the existing onpp_en analyzer.
+--
+-- Note: this SurrealDB version only allows one SEGMENT tokenizer per
+-- analyzer, so we use the `class` tokenizer with ngram filtering as a
+-- CJK-compatible fallback.
+--
+-- Also adds idx_source_title_fts_cjk for CJK title search.
+
+DEFINE ANALYZER IF NOT EXISTS onpp_cjk
+  TOKENIZERS class
+  FILTERS lowercase, ascii, ngram(2, 3);
+
+DEFINE INDEX IF NOT EXISTS idx_chunk_fts_cjk
+  ON source_chunk FIELDS text FULLTEXT ANALYZER onpp_cjk BM25 HIGHLIGHTS;
+
+DEFINE INDEX IF NOT EXISTS idx_source_title_fts_cjk
+  ON source FIELDS title FULLTEXT ANALYZER onpp_cjk BM25 HIGHLIGHTS;

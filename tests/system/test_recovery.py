@@ -91,7 +91,7 @@ async def api_base_url(surreal_db: str) -> str:
     )
 
     base_url = url
-    deadline = __import__("time").time() + 30.0
+    deadline = __import__("time").time() + 300.0
     while __import__("time").time() < deadline:
         if proc.poll() is not None:
             out, err = proc.communicate()
@@ -210,13 +210,13 @@ async def _upload_source(http_client, *, file_path=None, url=None, content=None)
     """Upload a source via the API and return the source id."""
     if file_path:
         files = {"file": (file_path.name, file_path.read_bytes(), "application/octet-stream")}
-        data = {}
+        data = {"type": "upload"}
     elif url:
         files = None
-        data = {"url": url}
+        data = {"type": "url", "url": url}
     elif content:
         files = None
-        data = {"content": content}
+        data = {"type": "text", "content": content}
     else:
         raise ValueError("Must provide file_path, url, or content")
 

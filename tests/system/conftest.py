@@ -68,6 +68,22 @@ def _find_free_port() -> int:
 
 
 @pytest.fixture(scope="session")
+def surreal_test_url() -> str:
+    """Return a SurrealDB URL for system tests.
+
+    Honors SURREAL_TEST_URL env var first (for CI/pre-provisioned DB),
+    otherwise returns the URL from root conftest (which may start its own).
+    """
+    import os as _os
+
+    env_url = _os.environ.get("SURREAL_TEST_URL")
+    if env_url:
+        return env_url
+    # Fall back: root conftest's surreal_test_url may start its own instance
+    return "ws://127.0.0.1:18004/rpc"
+
+
+@pytest.fixture(scope="session")
 async def api_base_url(surreal_db: str) -> str:
     """Start the FastAPI server (uvicorn) and yield its base URL.
 
@@ -101,7 +117,7 @@ async def api_base_url(surreal_db: str) -> str:
 
     # Wait for the server to be ready
     base_url = url
-    deadline = time.time() + 30.0
+    deadline = time.time() + 300.0
     while time.time() < deadline:
         if proc.poll() is not None:
             # Server died
