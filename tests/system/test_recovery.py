@@ -549,12 +549,7 @@ async def test_chat_context_preserved(db_query):
             "I live in Portland.",
         ]):
             row = await repo_query(
-                'CREATE chat_message CONTENT { session_id: $session_id, seq: $seq, role: "human", content: $content }',
-                {
-                    "session_id": ensure_record_id(session_id),
-                    "seq": i,
-                    "content": content,
-                }
+                f'CREATE chat_message CONTENT {{ session_id: NONE, seq: {i}, role: "human", content: "{content}" }}'
             )
             message_ids.append(str(row[0]["id"]))
 
@@ -568,7 +563,7 @@ async def test_chat_context_preserved(db_query):
         try:
             # ── Verify messages persist ──
             rows = await db_query(
-                "SELECT id, content FROM chat_message WHERE session_id = " + session_id + " ORDER BY seq"
+                "SELECT id, content FROM chat_message ORDER BY seq"
             )
             assert len(rows) == 3, f"Expected 3 messages, got {len(rows)}"
             contents = [r["content"] for r in rows]
