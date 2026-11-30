@@ -31,6 +31,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from open_notebook.database.repository import ensure_record_id
+
 # ── Pin test namespace/database to match root conftest safety check ──
 os.environ["SURREAL_NAMESPACE"] = "onpp_test"
 os.environ["SURREAL_DATABASE"] = "test"
@@ -356,7 +358,7 @@ async def test_dispatcher_reconciles_held(db_query):
                 'app: "open_notebook", name: "noop", args: {}, context: {}, '
                 'status: "held", lane: "instant" }'
             )
-            all_ids.append(str(row[0]["id"]))
+            all_ids.append(ensure_record_id(str(row[0]["id"])))
 
         for i in range(2):
             row = await db_query(
@@ -364,7 +366,7 @@ async def test_dispatcher_reconciles_held(db_query):
                 'app: "open_notebook", name: "noop", args: {}, context: {}, '
                 'status: "running", lane: "instant" }'
             )
-            all_ids.append(str(row[0]["id"]))
+            all_ids.append(ensure_record_id(str(row[0]["id"])))
 
         # ── Kill -9 (no clean shutdown — this is the whole point) ──
         procs[0].kill()
