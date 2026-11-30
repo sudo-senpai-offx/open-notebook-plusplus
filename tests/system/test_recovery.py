@@ -31,7 +31,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from open_notebook.database.repository import ensure_record_id
+from open_notebook.database.repository import ensure_record_id, repo_query
 
 # ── Pin test namespace/database to match root conftest safety check ──
 os.environ["SURREAL_NAMESPACE"] = "onpp_test"
@@ -538,7 +538,9 @@ async def test_chat_context_preserved(db_query):
         session_row = await db_query(
             'CREATE chat_session CONTENT { title: "test-session" }'
         )
+        print(f"\nDEBUG session_row: {session_row}")
         session_id = str(session_row[0]["id"])
+        print(f"DEBUG session_id: {session_id}, type: {type(session_id)}")
 
         message_ids = []
         for i, content in enumerate([
@@ -546,13 +548,8 @@ async def test_chat_context_preserved(db_query):
             "My dog's name is Biscuit.",
             "I live in Portland.",
         ]):
-            row = await db_query(
-                'CREATE chat_message CONTENT { session_id: $session_id, seq: $seq, role: "human", content: $content }',
-                {
-                    "session_id": ensure_record_id(session_id),
-                    "seq": i,
-                    "content": content,
-                }
+            row = await repo_query(
+                f'CREATE chat_message CONTENT {{ session_id: <chat_session:{session_id.split(":", 1)[1]}>, seq: {i}, role: "human", content: "{content}" }}'
             )
             message_ids.append(str(row[0]["id"]))
 
@@ -566,8 +563,7 @@ async def test_chat_context_preserved(db_query):
         try:
             # ── Verify messages persist ──
             rows = await db_query(
-                "SELECT id, content FROM chat_message WHERE session_id = $session_id ORDER BY seq",
-                {"session_id": ensure_record_id(session_id)},
+                f"SELECT id, content FROM chat_message WHERE session_id = {session_id} ORDER BY seq"
             )
             assert len(rows) == 3, f"Expected 3 messages, got {len(rows)}"
             contents = [r["content"] for r in rows]
