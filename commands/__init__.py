@@ -33,8 +33,9 @@ from .podcast_commands import generate_podcast_command
 from .site_commands import crawl_site_command
 from .source_commands import process_source_command
 from .speech_commands import synthesize_speech_command
-from .training_commands import train_tiny_command
+from .training_commands import score_style_command
 from .vault_commands import ingest_vault_command
+from .noop_command import noop_command
 
 __all__ = [
     # Embedding commands
@@ -47,8 +48,10 @@ __all__ = [
     "prune_event_logs_command",
     "process_source_command",
     "crawl_site_command",
-    "train_tiny_command",
+    "score_style_command",
     "ingest_vault_command",
     # Local speech
     "synthesize_speech_command",
+    # Test helper
+    "noop_command",
 ]

@@ -250,3 +250,178 @@ async def _upload_source(http_client, *, file_path=None, url=None, content=None)
     r = await http_client.post("/api/sources", files=files, data=data)
     assert r.status_code == 200, f"Upload failed: {r.status_code} {r.text}"
     return r.json()["id"]
+
+
+# ── Recovery test 1: dispatcher reconciles held + running on restart ──
+
+
+@pytest.mark.asyncio
+async def test_dispatcher_reconciles_held(db_query):
+    """
+    Kill -9 with both held AND running commands.
+    On restart, running→held (startup reconciliation), held picked up by
+    dispatcher, all complete.
+
+    Seeds commands directly in SurrealDB (bypassing submit_held validation)
+    so the test is deterministic — no race catching a real in-flight job.
+
+    The running seed is the critical one: it triggers the startup
+    reconciliation code path (running → held → re-queue). Without this fix,
+    running commands stay stuck forever after restart.
+
+    Uses the noop_command (added to commands/__init__.py) so jobs complete
+    instantly without running the full source pipeline twice.
+    """
+    import socket
+    import time
+
+    def _find_free_port() -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            return s.getsockname()[1]
+
+    env = dict(os.environ)
+    env["SURREAL_NAMESPACE"] = "onpp_test"
+    env["SURREAL_DATABASE"] = "test"
+    env["OPEN_NOTEBOOK_PASSWORD"] = ""
+    env["OPEN_NOTEBOOK_REQUIRE_AUTH"] = "false"
+
+    procs = []
+    err_files = []
+
+    async def start_server() -> str:
+        port = _find_free_port()
+        base_url = f"http://127.0.0.1:{port}"
+        err_file = tempfile.NamedTemporaryFile(mode="w+b", delete=False)
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "open_notebook.api.main:app",
+             "--host", "127.0.0.1", "--port", str(port)],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=err_file,
+        )
+        err_file_path = err_file.name
+        err_file.close()
+        procs.append(proc)
+        err_files.append(err_file_path)
+
+        deadline = time.time() + 300.0
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                with open(err_file_path, "rb") as f:
+                    err = f.read()
+                os.unlink(err_file_path)
+                pytest.fail(
+                    f"API server exited early (code {proc.returncode}). "
+                    f"stderr: {err.decode(errors='replace')}"
+                )
+            try:
+                async with httpx.AsyncClient() as client:
+                    r = await client.get(f"{base_url}/api/config", timeout=2.0)
+                    if r.status_code == 200:
+                        return base_url
+            except (httpx.ConnectError, httpx.ReadTimeout):
+                pass
+            await asyncio.sleep(0.5)
+
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        with open(err_file_path, "rb") as f:
+            err = f.read()
+        os.unlink(err_file_path)
+        pytest.fail(
+            f"API server did not become ready on {base_url}. "
+            f"stderr: {err.decode(errors='replace')}"
+        )
+
+    def stop_server(proc):
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+    # ── Start API server (also starts dispatcher + worker) ──
+    base_url = await start_server()
+
+    try:
+        # ── Seed 3 held + 2 running commands directly in SurrealDB ──
+        all_ids = []
+        for i in range(3):
+            row = await db_query(
+                'CREATE command CONTENT { '
+                'app: "open_notebook", name: "noop", args: {}, context: {}, '
+                'status: "held", lane: "instant" }'
+            )
+            all_ids.append(str(row[0]["id"]))
+
+        for i in range(2):
+            row = await db_query(
+                'CREATE command CONTENT { '
+                'app: "open_notebook", name: "noop", args: {}, context: {}, '
+                'status: "running", lane: "instant" }'
+            )
+            all_ids.append(str(row[0]["id"]))
+
+        # ── Kill -9 (no clean shutdown — this is the whole point) ──
+        procs[0].kill()
+        procs[0].wait()
+
+        # ── Restart ──
+        base_url2 = await start_server()
+
+        try:
+            async with httpx.AsyncClient(base_url=base_url2, timeout=30.0) as client:
+                # Wait for dispatcher cycles (5s interval + slack)
+                await asyncio.sleep(15)
+
+                # ── Assertion 1: no command stuck in running ──
+                # The running→held reconciliation on startup is the fix being tested.
+                # Without it, running commands stay stuck forever after restart.
+                stuck = await db_query(
+                    "SELECT id FROM command WHERE status = 'running' AND id IN $ids",
+                    {"ids": all_ids},
+                )
+                assert len(stuck) == 0, (
+                    f"{len(stuck)} commands stuck in 'running' after restart "
+                    f"(reconciliation failed): {[r['id'] for r in stuck]}"
+                )
+
+                # ── Assertion 2: all commands eventually complete ──
+                deadline = time.time() + 120
+                while time.time() < deadline:
+                    rows = await db_query(
+                        "SELECT id, status FROM command WHERE id IN $ids",
+                        {"ids": all_ids},
+                    )
+                    if all(r["status"] in ("completed", "failed") for r in rows):
+                        break
+                    await asyncio.sleep(2)
+                else:
+                    statuses = {r["id"]: r["status"] for r in rows}
+                    pytest.fail(f"Commands didn't complete within 120s: {statuses}")
+
+                # All should be completed (noop always succeeds)
+                for r in rows:
+                    assert r["status"] == "completed", (
+                        f"Command {r['id']} failed: {r.get('error_message')}"
+                    )
+        finally:
+            stop_server(procs[1])
+    finally:
+        # Clean up any remaining processes
+        for proc in procs:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+        for ef in err_files:
+            try:
+                os.unlink(ef)
+            except FileNotFoundError:
+                pass
