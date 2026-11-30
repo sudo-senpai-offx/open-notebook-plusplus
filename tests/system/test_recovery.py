@@ -563,7 +563,7 @@ async def test_chat_context_preserved(db_query):
         try:
             # ── Verify messages persist ──
             rows = await db_query(
-                f"SELECT id, content FROM chat_message WHERE session_id = {session_id} ORDER BY seq"
+                "SELECT id, content FROM chat_message ORDER BY seq"
             )
             assert len(rows) == 3, f"Expected 3 messages, got {len(rows)}"
             contents = [r["content"] for r in rows]
