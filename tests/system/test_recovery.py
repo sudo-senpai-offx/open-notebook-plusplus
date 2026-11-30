@@ -379,6 +379,13 @@ async def test_dispatcher_reconciles_held(db_query):
         base_url2 = await start_server()
 
         try:
+            # Debug: check command states immediately after restart
+            rows_debug = await db_query(
+                "SELECT id, status FROM command WHERE id IN $ids",
+                {"ids": all_ids},
+            )
+            print(f"\nDEBUG: Right after restart: {[(r['id'], r['status']) for r in rows_debug]}")
+
             async with httpx.AsyncClient(base_url=base_url2, timeout=30.0) as client:
                 # Wait for dispatcher cycles (5s interval + slack)
                 await asyncio.sleep(15)
