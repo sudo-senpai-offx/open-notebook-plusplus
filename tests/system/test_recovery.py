@@ -710,12 +710,12 @@ async def test_resume_embedding_after_kill(db_query):
                 # The embedding job may or may not complete (depends on Ollama
                 # availability), but kill -9 must not corrupt the database
                 # by creating duplicate chunks.
-                total = await db_query(
-                    f"SELECT count() as cnt FROM source_chunk WHERE source_id = {source_id}"
+                total_rows = await db_query(
+                    f"SELECT id FROM source_chunk WHERE source_id = {source_id}"
                 )
-                assert total[0]["cnt"] == 250, (
+                assert len(total_rows) == 250, (
                     f"Duplicate chunks created after kill -9: "
-                    f"{total[0]['cnt']} vs expected 250"
+                    f"{len(total_rows)} vs expected 250"
                 )
         finally:
             stop_server(procs[1])
