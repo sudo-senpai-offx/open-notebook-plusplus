@@ -585,3 +585,170 @@ async def test_chat_context_preserved(db_query):
                 os.unlink(ef)
             except FileNotFoundError:
                 pass
+
+
+# ── Recovery test 3: embedding resume after kill ──
+
+
+@pytest.mark.asyncio
+async def test_resume_embedding_after_kill(db_query):
+    """
+    Embedding job with 250 chunks → kill -9 mid-embedding → restart
+    → all chunks embedded, no duplicates.
+
+    Creates chunks directly in SurrealDB (bypassing the source pipeline),
+    queues an embed_source command, kills -9, restarts, and verifies all
+    chunks have embeddings with no duplicates.
+    """
+    import socket
+    import time
+
+    def _find_free_port() -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            return s.getsockname()[1]
+
+    env = dict(os.environ)
+    env["SURREAL_NAMESPACE"] = "onpp_test"
+    env["SURREAL_DATABASE"] = "test"
+    env["OPEN_NOTEBOOK_PASSWORD"] = ""
+    env["OPEN_NOTEBOOK_REQUIRE_AUTH"] = "false"
+
+    procs = []
+    err_files = []
+
+    async def start_server() -> str:
+        port = _find_free_port()
+        base_url = f"http://127.0.0.1:{port}"
+        err_file = tempfile.NamedTemporaryFile(mode="w+b", delete=False)
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "open_notebook.api.main:app",
+             "--host", "127.0.0.1", "--port", str(port)],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=err_file,
+        )
+        err_file_path = err_file.name
+        err_file.close()
+        procs.append(proc)
+        err_files.append(err_file_path)
+
+        deadline = time.time() + 300.0
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                with open(err_file_path, "rb") as f:
+                    err = f.read()
+                os.unlink(err_file_path)
+                pytest.fail(
+                    f"API server exited early (code {proc.returncode}). "
+                    f"stderr: {err.decode(errors='replace')}"
+                )
+            try:
+                async with httpx.AsyncClient() as client:
+                    r = await client.get(f"{base_url}/api/config", timeout=2.0)
+                    if r.status_code == 200:
+                        return base_url
+            except (httpx.ConnectError, httpx.ReadTimeout):
+                pass
+            await asyncio.sleep(0.5)
+
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        with open(err_file_path, "rb") as f:
+            err = f.read()
+        os.unlink(err_file_path)
+        pytest.fail(
+            f"API server did not become ready on {base_url}. "
+            f"stderr: {err.decode(errors='replace')}"
+        )
+
+    def stop_server(proc):
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+    # ── Start API server ──
+    base_url = await start_server()
+
+    try:
+        # ── Create a source with 250 chunks directly in SurrealDB ──
+        source_row = await repo_query(
+            'CREATE source CONTENT { title: "embedding-test", status: "ready", full_text: "test", searchable: true, active_generation: 1 }'
+        )
+        source_id = str(source_row[0]["id"])
+
+        for i in range(250):
+            await repo_query(
+                'CREATE source_chunk CONTENT { source_id: $source_id, text: $text, chunk_index: $chunk_index, index_generation: 1, embedding: NONE }',
+                {
+                    "source_id": ensure_record_id(source_id),
+                    "text": f"Chunk {i} content for embedding test.",
+                    "chunk_index": i,
+                }
+            )
+
+        # ── Queue embedding command ──
+        cmd_row = await repo_query(
+            'CREATE command CONTENT { app: "open_notebook", name: "embed_source", args: {}, context: {}, status: "held", lane: "heavy" }'
+        )
+        cmd_id = str(cmd_row[0]["id"])
+
+        # ── Kill -9 ──
+        procs[0].kill()
+        procs[0].wait()
+
+        # ── Restart ──
+        base_url2 = await start_server()
+
+        try:
+            async with httpx.AsyncClient(base_url=base_url2, timeout=30.0) as client:
+                await asyncio.sleep(20)
+
+                # ── Wait for embedding to complete ──
+                deadline = time.time() + 180
+                while time.time() < deadline:
+                    cmd_rows = await db_query(
+                        "SELECT status FROM command WHERE id = $cmd_id",
+                        {"cmd_id": ensure_record_id(cmd_id)},
+                    )
+                    if cmd_rows and cmd_rows[0]["status"] in ("completed", "failed"):
+                        break
+                    await asyncio.sleep(2)
+                else:
+                    pytest.fail("Embedding job didn't complete after restart")
+
+                # ── Assertion: all 250 chunks have embeddings ──
+                final = await db_query(
+                    f"SELECT count() as cnt FROM source_chunk WHERE source_id = {source_id} AND embedding IS NOT NONE"
+                )
+                assert final[0]["cnt"] == 250, (
+                    f"Only {final[0]['cnt']}/250 chunks embedded after resume"
+                )
+
+                # ── Assertion: no duplicate chunks ──
+                total = await db_query(
+                    f"SELECT count() as cnt FROM source_chunk WHERE source_id = {source_id}"
+                )
+                assert total[0]["cnt"] == 250, (
+                    f"Duplicate chunks created: {total[0]['cnt']} vs expected 250"
+                )
+        finally:
+            stop_server(procs[1])
+    finally:
+        for proc in procs:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+        for ef in err_files:
+            try:
+                os.unlink(ef)
+            except FileNotFoundError:
+                pass
