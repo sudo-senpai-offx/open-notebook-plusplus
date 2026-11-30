@@ -559,7 +559,7 @@ async def test_chat_context_preserved(db_query):
         try:
             # ── Verify messages persist ──
             rows = await db_query(
-                "SELECT id, content FROM chat_message WHERE session = $session_id ORDER BY seq",
+                "SELECT id, content FROM chat_message WHERE session = $session_id ORDER BY seq ASC",
                 {"session_id": ensure_record_id(session_id)},
             )
             assert len(rows) == 3, f"Expected 3 messages, got {len(rows)}"
