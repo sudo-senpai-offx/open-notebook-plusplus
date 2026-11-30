@@ -349,6 +349,7 @@ async def lifespan(app: FastAPI):
         interrupted = await repo_query(
             "SELECT id, name, args, error_message FROM command WHERE status = 'running'"
         )
+        print(f"RECONCILIATION DEBUG: found {len(interrupted or [])} running commands: {[r.get('id') for r in (interrupted or [])]}")
         for row in interrupted or []:
             cmd_id = str(row["id"])
             checkpoint = await JobCheckpoint.get_for_command(cmd_id)
