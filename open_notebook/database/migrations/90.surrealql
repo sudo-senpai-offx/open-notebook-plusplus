@@ -1,0 +1,5 @@
+-- Migration 90: Add language field to source (Batch A).
+-- The Source domain model declares `language: Optional[str]` but it was
+-- never added to the SurrealDB schema. Without a DEFINE FIELD, SCHEMAFULL
+-- silently drops writes to this field.
+DEFINE FIELD IF NOT EXISTS language ON source TYPE option<string>;
