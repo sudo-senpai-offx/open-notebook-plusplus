@@ -549,7 +549,7 @@ async def test_chat_context_preserved(db_query):
             "I live in Portland.",
         ]):
             row = await repo_query(
-                f'CREATE chat_message CONTENT {{ session_id: <chat_session:{session_id.split(":", 1)[1]}>, seq: {i}, role: "human", content: "{content}" }}'
+                f'CREATE chat_message CONTENT {{ seq: {i}, role: "human", content: "{content}" }}'
             )
             message_ids.append(str(row[0]["id"]))
 
