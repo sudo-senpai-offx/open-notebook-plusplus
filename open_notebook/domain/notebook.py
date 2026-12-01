@@ -939,6 +939,17 @@ class Source(ObjectModel):
                 "Continuing with source deletion."
             )
 
+        # Clean up FTS5 search index entries for this source
+        try:
+            from open_notebook.retrieval.fts5_index import FTS5Index
+
+            fts5 = FTS5Index()
+            deleted = fts5.delete_by_source(str(self.id))
+            if deleted:
+                logger.debug(f"FTS5: deleted {deleted} entries for source {self.id}")
+        except Exception as e:  # noqa: BLE001 - FTS5 cleanup must not fail deletion
+            logger.warning(f"FTS5 cleanup failed for source {self.id}: {e}")
+
         # Call parent delete to remove database record
         return await super().delete()
 

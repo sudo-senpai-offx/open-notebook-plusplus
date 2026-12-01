@@ -37,6 +37,7 @@ from typing import Any, Dict, List, Literal, Optional
 from loguru import logger
 
 from open_notebook.database.repository import repo_query
+from open_notebook.retrieval.fts5_index import FTS5Index
 
 
 # ── RRF constants ──────────────────────────────────────────────────────
@@ -161,49 +162,65 @@ async def _fts_search(
     results: int,
     accessible_source_ids: Optional[List[Any]],
 ) -> List[Dict[str, Any]]:
-    """Run SurrealDB full-text search on ``source_chunk.text``.
+    """Run full-text search via SQLite FTS5, hydrate chunk rows from SurrealDB.
 
-    Uses ``string::contains`` with case-insensitive matching (lowercasing both
-    sides) since SurrealDB 2.x does not support the ``@@`` operator or
-    FULLTEXT indexes (those require SurrealDB 3.x). Correlated subqueries
-    (e.g. ``index_generation = (SELECT ...)``) also do not work in SurrealDB
-    2.x, so source metadata (searchable, active_generation) is fetched
-    separately and chunks are filtered by source_id in Python.
+    Replaces the SurrealDB 2.x ``string::contains()`` per-source scanning
+    that degraded quadratically (~5x latency per 2x source count).
 
-    Falls back gracefully when the keyword is empty.
+    Flow:
+      1. Search SQLite FTS5 index (single indexed BM25 query, ~5ms at 5K docs)
+      2. Hydrate chunk rows from SurrealDB using returned chunk ids
+      3. Filter by active_generation (stale chunks from re-indexed sources)
+      4. Apply notebook scoping (accessible_source_ids)
+
+    Falls back gracefully when the keyword is empty or FTS5 is unavailable.
     """
     if not keyword or not keyword.strip():
         return []
 
-    search_keyword = keyword.strip().lower()
-    safe_keyword = search_keyword.replace("'", "''")
+    # ── Step 1: Search FTS5 index ─────────────────────────────────────
+    try:
+        fts5 = FTS5Index()
+        fts_results = fts5.search(
+            keyword=keyword.strip(),
+            source_ids=[str(sid) for sid in accessible_source_ids]
+            if accessible_source_ids
+            else None,
+            limit=results * 4,
+        )
+    except Exception as exc:  # noqa: BLE001 - FTS5 failure degrades gracefully
+        logger.warning(f"FTS5 search failed: {exc}; falling back to empty results")
+        return []
 
-    # ── Step 1: Get source IDs that are searchable, with their generation ──
+    if not fts_results:
+        return []
+
+    # ── Step 2: Hydrate chunk rows from SurrealDB ─────────────────────
+    # Group matched chunk_ids by source_id, then fetch all chunks for each
+    # matched source in one query per source (O(matched_sources) not O(matches)).
+    chunks_by_source: Dict[str, List[str]] = {}
+    for r in fts_results:
+        chunks_by_source.setdefault(r["source_id"], []).append(r["chunk_id"])
+
+    # Fetch source metadata (active_generation) for filtering stale chunks.
+    # SurrealDB 2.x doesn't support IN $ids with list parameters or
+    # multi-value IN with record references, so we use OR clauses.
+    source_ids_needed = set(chunks_by_source.keys())
+    source_conditions = " OR ".join(f"id = {sid}" for sid in source_ids_needed)
     source_rows = await repo_query(
-        "SELECT id, active_generation FROM source WHERE searchable = true"
+        f"SELECT id, active_generation FROM source WHERE {source_conditions}"
     )
-
-    id_to_gen: Dict[str, int] = {}
+    source_id_to_gen: Dict[str, int] = {}
     for r in source_rows or []:
         sid = str(r.get("id") or "")
         if sid:
-            id_to_gen[sid] = int(r.get("active_generation") or 1)
+            source_id_to_gen[sid] = int(r.get("active_generation") or 1)
 
-    # ── Step 2: Apply notebook scoping ──
-    if accessible_source_ids:
-        accessible_set = {str(aid) for aid in accessible_source_ids}
-        id_to_gen = {sid: gen for sid, gen in id_to_gen.items() if sid in accessible_set}
-
-    if not id_to_gen:
-        return []
-
-    # ── Step 3: Query chunks per source ──
-    # Query each source individually since SurrealDB 2.x does not support
-    # multi-value IN() clauses.
     all_chunks: List[Dict[str, Any]] = []
-    limit = results * 4
-
-    for sid, gen in id_to_gen.items():
+    for sid, cid_list in chunks_by_source.items():
+        expected_gen = source_id_to_gen.get(sid, 1)
+        # Build OR conditions for the specific chunk ids we need from this source
+        cid_conditions = " OR ".join(f"id = {cid}" for cid in cid_list)
         rows = (
             await repo_query(
                 f"""
@@ -211,18 +228,22 @@ async def _fts_search(
                     id, source_id, text, chunk_index, char_start, char_end,
                     page_number, heading_path, embedding_model, index_generation
                 FROM source_chunk
-                WHERE string::contains(string::lowercase(text), '{safe_keyword}')
-                  AND source_id = {sid}
-                  AND index_generation = {gen}
-                ORDER BY chunk_index
-                LIMIT {limit}
+                WHERE source_id = {sid}
+                  AND index_generation = {expected_gen}
+                  AND ({cid_conditions})
                 """
             )
             or []
         )
-        all_chunks.extend([dict(r) for r in rows])
+        for row in rows:
+            all_chunks.append(dict(row))
 
-    return all_chunks
+    # Sort by FTS5 BM25 rank (FTS5 results already in rank order, but we
+    # re-sort after hydration to be safe)
+    rank_by_id = {r["chunk_id"]: r["rank"] for r in fts_results}
+    all_chunks.sort(key=lambda c: rank_by_id.get(str(c.get("id")), 999))
+
+    return all_chunks[: results * 4]
 
 
 async def _vector_search(

@@ -29,6 +29,7 @@ from open_notebook.utils.job_control import (
     report_progress_record,
 )
 from open_notebook.database.repository import ensure_record_id, repo_insert, repo_query
+from open_notebook.retrieval.fts5_index import FTS5Index
 from open_notebook.scheduler.dispatcher import _ollama_blocked
 from open_notebook.utils.runtime_capabilities import (
     docling_available,
@@ -2571,7 +2572,30 @@ async def index_stage(state: Source7StageState) -> dict:
 
     try:
         if chunk_records:
-            await repo_insert("source_chunk", chunk_records)
+            insert_results = await repo_insert("source_chunk", chunk_records)
+
+            # ── Write chunks to FTS5 search index ──
+            # SurrealDB is the primary store; SQLite FTS5 is a search index
+            # that mirrors chunk content for fast BM25-ranked search.
+            try:
+                fts5 = FTS5Index()
+                fts5_chunks = [
+                    {
+                        "chunk_id": str(res.get("id", "")),
+                        "source_id": str(source.id),
+                        "notebook_id": str(source.notebook_id) if source.notebook_id else "",
+                        "content": rec["text"],
+                    }
+                    for res, rec in zip(insert_results, chunk_records)
+                    if res.get("id")
+                ]
+                fts5.upsert_chunks(fts5_chunks)
+                logger.debug(
+                    f"FTS5: indexed {len(fts5_chunks)} chunks for source {source.id}"
+                )
+            except Exception as fts_exc:  # noqa: BLE001 - FTS5 failure must not fail indexing
+                logger.warning(f"FTS5 upsert failed for source {source.id}: {fts_exc}")
+                errors.append(f"index: FTS5 upsert failed: {fts_exc}")
     except Exception as exc:  # noqa: BLE001 - capture for compensation
         errors.append(f"index: insert chunks failed: {exc}")
         return {

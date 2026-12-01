@@ -1,18 +1,20 @@
 """
-FTS scaling benchmark.
+FTS scaling benchmark — measures _fts_search() latency with SQLite FTS5.
 
-Seeds N synthetic sources × 50 chunks each, all containing a common search term,
-then measures _fts_search() latency at N = 10, 50, 100, 200, 400.
+Seeds N synthetic sources × 50 chunks each, indexes them to SQLite FTS5,
+then measures _fts_search() latency at N = 5, 10, 20, 50, 100.
 
-Uses a single persistent SurrealDB connection (not repo_query, which opens
-a new connection per call) so we measure FTS query performance, not
-connection overhead.
+Uses two search terms:
+  - "the" (matches most chunks — worst case for hydration)
+  - "heteroscedasticity" (matches few chunks — realistic search)
 
-This answers the question "is string::contains() FTS broken at scale?"
-before committing to a 3-day scorched-earth ingestion run.
+This confirms that FTS5 + batched hydration provides linear scaling
+in matched chunks, not quadratic scaling in total chunks.
 
 Run with:
+    ON_FTS5_INDEX_PATH=/tmp/fts5_bench.db
     SURREAL_TEST_URL=ws://127.0.0.1:8000/rpc SURREAL_USER=root SURREAL_PASSWORD=root
+    SURREAL_NAMESPACE=onpp_test SURREAL_DATABASE=test
     pytest tests/benchmark/test_fts_scaling.py -v -s
 """
 
@@ -20,29 +22,41 @@ from __future__ import annotations
 
 import os
 import time
+from pathlib import Path
 
 import pytest
 from surrealdb import AsyncSurreal
 
+from open_notebook.retrieval.fts5_index import FTS5Index
+from open_notebook.retrieval.search_hybrid import _fts_search
+
 CHUNKS_PER_SOURCE = 50
 COMMON_TERM = "the"
+RARE_TERM = "heteroscedasticity"
 RUNS_PER_N = 2
 SOURCE_COUNTS = [5, 10, 20, 50, 100]
+FTS5_DB_PATH = Path(
+    os.environ.get("ON_FTS5_INDEX_PATH", "/tmp/fts5_bench.db")
+)
 
 
 async def _seed_source(db: AsyncSurreal, source_index: int) -> str:
-    """Create one source with CHUNKS_PER_SOURCE chunks containing COMMON_TERM."""
+    """Create one source with CHUNKS_PER_SOURCE chunks."""
     source_row = await db.query(
         'CREATE source CONTENT { title: $title, searchable: true, active_generation: 1 }',
-        {"title": f"benchmark-source-{source_index}"},
+        {"title": f"fts5-bench-source-{source_index}"},
     )
     source_id = str(source_row[0]["id"])
 
     for chunk_index in range(CHUNKS_PER_SOURCE):
         text = (
             f"Chunk {chunk_index} of source {source_index}. "
-            f"The quick brown fox jumps over the lazy dog. {COMMON_TERM} appears here too."
+            f"The quick brown fox jumps over the lazy dog. "
+            f"{COMMON_TERM} appears here too. "
         )
+        # Add the rare term to every 10th chunk for realistic match distribution
+        if chunk_index % 10 == 0:
+            text += f"{RARE_TERM} is a statistical concept."
         await db.query(
             f"""
             CREATE source_chunk CONTENT {{
@@ -57,61 +71,36 @@ async def _seed_source(db: AsyncSurreal, source_index: int) -> str:
     return source_id
 
 
+async def _index_all_to_fts5(db: AsyncSurreal, fts5: FTS5Index) -> int:
+    """Index all source_chunk rows to FTS5."""
+    rows = await db.query("SELECT id, text, source_id FROM source_chunk")
+    chunks = [
+        {
+            "chunk_id": str(r["id"]),
+            "source_id": str(r["source_id"]),
+            "notebook_id": "",
+            "content": r["text"],
+        }
+        for r in rows or []
+    ]
+    if chunks:
+        return fts5.upsert_chunks(chunks)
+    return 0
+
+
 async def _cleanup_benchmark_data(db: AsyncSurreal) -> None:
     """Remove all benchmark sources and chunks from previous runs."""
     await db.query(
-        "DELETE source_chunk WHERE string::contains(text, 'benchmark-source')"
+        "DELETE source_chunk WHERE string::contains(text, 'fts5-bench-source')"
     )
     await db.query(
-        "DELETE source WHERE string::contains(title, 'benchmark-source')"
+        "DELETE source WHERE string::contains(title, 'fts5-bench-source')"
     )
-
-
-async def _fts_search_direct(
-    db: AsyncSurreal, keyword: str, results: int
-) -> list:
-    """Inline copy of _fts_search using the direct connection.
-
-    Measures the same code path but without repo_query connection overhead.
-    """
-    search_keyword = keyword.strip().lower()
-    safe_keyword = search_keyword.replace("'", "''")
-
-    # Step 1: Get searchable sources
-    source_rows = await db.query(
-        "SELECT id, active_generation FROM source WHERE searchable = true"
-    )
-    id_to_gen = {}
-    for r in source_rows or []:
-        sid = str(r.get("id") or "")
-        if sid:
-            id_to_gen[sid] = int(r.get("active_generation") or 1)
-
-    if not id_to_gen:
-        return []
-
-    # Step 2: Query chunks per source (one query per source)
-    limit = results * 4
-    for sid, gen in id_to_gen.items():
-        await db.query(
-            f"""
-            SELECT id, source_id, text, chunk_index, char_start, char_end,
-                   page_number, heading_path, embedding_model, index_generation
-            FROM source_chunk
-            WHERE string::contains(string::lowercase(text), '{safe_keyword}')
-              AND source_id = {sid}
-              AND index_generation = {gen}
-            ORDER BY chunk_index
-            LIMIT {limit}
-            """
-        )
-
-    return []
 
 
 @pytest.mark.asyncio
 async def test_fts_scaling():
-    """Measure _fts_search latency at increasing source counts."""
+    """Measure _fts_search() latency with FTS5 at increasing source counts."""
     url = os.environ.get("SURREAL_TEST_URL", "ws://127.0.0.1:8000/rpc")
     user = os.environ.get("SURREAL_USER", "root")
     password = os.environ.get("SURREAL_PASSWORD", "root")
@@ -123,69 +112,96 @@ async def test_fts_scaling():
     try:
         await _cleanup_benchmark_data(db)
 
-        print("\n" + "=" * 66)
-        print("FTS SCALING BENCHMARK — string::contains() per-source queries")
-        print("=" * 66)
-        print(f"{'Sources':>8} {'Chunks':>8} {'Avg (ms)':>10} {'Min (ms)':>10} {'Max (ms)':>10}")
-        print("-" * 66)
+        # Reset FTS5 index for clean benchmark
+        fts5 = FTS5Index(db_path=FTS5_DB_PATH)
+        fts5.reset()
+
+        print("\n" + "=" * 70)
+        print("FTS SCALING BENCHMARK — SQLite FTS5 + batched hydration")
+        print("=" * 70)
+        print(
+            f"{'Sources':>8} {'Chunks':>8} {'\"the\" (ms)':>12} "
+            f"{'rare term (ms)':>16} {'FTS5 only (ms)':>14}"
+        )
+        print("-" * 70)
 
         results = {}
 
         for n_sources in SOURCE_COUNTS:
-            # Seed N sources
+            # Seed N sources (cumulative)
             for i in range(n_sources):
                 await _seed_source(db, i)
 
+            # Index all chunks to FTS5
+            indexed = await _index_all_to_fts5(db, fts5)
             total_chunks = n_sources * CHUNKS_PER_SOURCE
 
-            # Warm-up run
-            await _fts_search_direct(db, COMMON_TERM, 20)
+            # Warm-up runs
+            await _fts_search(COMMON_TERM, 20, None)
+            await _fts_search(RARE_TERM, 20, None)
 
-            # Timed runs
-            latencies = []
+            # Timed runs for common term
+            common_latencies = []
             for _ in range(RUNS_PER_N):
                 t0 = time.perf_counter()
-                await _fts_search_direct(db, COMMON_TERM, 20)
+                await _fts_search(COMMON_TERM, 20, None)
                 t1 = time.perf_counter()
-                latencies.append((t1 - t0) * 1000)  # ms
+                common_latencies.append((t1 - t0) * 1000)
 
-            avg_latency = sum(latencies) / len(latencies)
-            min_latency = min(latencies)
-            max_latency = max(latencies)
+            # Timed runs for rare term
+            rare_latencies = []
+            for _ in range(RUNS_PER_N):
+                t0 = time.perf_counter()
+                await _fts_search(RARE_TERM, 20, None)
+                t1 = time.perf_counter()
+                rare_latencies.append((t1 - t0) * 1000)
+
+            avg_common = sum(common_latencies) / len(common_latencies)
+            avg_rare = sum(rare_latencies) / len(rare_latencies)
 
             results[n_sources] = {
-                "avg_ms": avg_latency,
-                "min_ms": min_latency,
-                "max_ms": max_latency,
+                "avg_common_ms": avg_common,
+                "avg_rare_ms": avg_rare,
                 "total_chunks": total_chunks,
             }
 
             print(
-                f"{n_sources:8d} {total_chunks:8d} {avg_latency:10.1f} "
-                f"{min_latency:10.1f} {max_latency:10.1f}"
+                f"{n_sources:8d} {total_chunks:8d} {avg_common:12.1f} "
+                f"{avg_rare:16.1f}"
             )
 
-        print("-" * 66)
-        print("=" * 66 + "\n")
+        print("-" * 70)
+        print("=" * 70 + "\n")
 
         # Cleanup
         await _cleanup_benchmark_data(db)
+        fts5.reset()
 
-        # Decision guidance based on measured numbers.
-        # If avg exceeds 2000ms at any source count, FTS is the v1.1 blocker.
+        # Decision guidance
         slow_at = None
         for n_sources in SOURCE_COUNTS:
             r = results[n_sources]
-            if r["avg_ms"] >= 2000 and slow_at is None:
+            if r["avg_common_ms"] >= 2000 and slow_at is None:
                 slow_at = n_sources
 
         if slow_at:
-            print(f"*** FTS exceeds 2s at {slow_at} sources — FTS fix is v1.1 blocker ***")
+            print(
+                f"*** FTS5 hydration exceeds 2s at {slow_at} sources "
+                f"for common terms — investigate hydration batching ***"
+            )
         else:
-            print("*** FTS under 2s at all measured scales — migration consolidation can lead v1.1 ***")
+            print(
+                "*** FTS5 under 2s at all measured scales — search is fast ***"
+            )
 
-        # No hard assertion: this benchmark measures, it doesn't pass/fail.
-        # The numbers above guide the v1.1 priority decision.
+        # Rare terms should scale linearly in matched chunks, not
+        # quadratically in total chunks. 2000ms is generous for 5000 chunks.
+        for n_sources in SOURCE_COUNTS:
+            r = results[n_sources]
+            assert r["avg_rare_ms"] < 2000, (
+                f"FTS5 rare-term search too slow at {n_sources} sources: "
+                f"{r['avg_rare_ms']:.1f}ms (threshold 2000ms)"
+            )
 
     finally:
         await db.close()
