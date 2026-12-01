@@ -262,6 +262,20 @@ async def lifespan(app: FastAPI):
         raise RuntimeError(f"Failed to run database migrations: {str(e)}") from e
 
     logger.success("API initialization completed successfully")
+    # Run FTS5 backfill on first startup after migration.
+    # Existing users' chunks are in SurrealDB but not in SQLite FTS5 —
+    # without this, search returns nothing after upgrade.
+    try:
+        from open_notebook.retrieval.fts5_backfill import backfill_fts5_safe
+
+        backfill_result = await backfill_fts5_safe()
+        if backfill_result:
+            logger.info(
+                f"FTS5 backfill: {backfill_result['newly_indexed']} newly indexed, "
+                f"{backfill_result['already_indexed']} already present"
+            )
+    except Exception as e:  # noqa: BLE001 - backfill must never block boot
+        logger.debug(f"FTS5 backfill skipped: {e}")
     # Load persisted DeepSeek-web credentials into the direct service singleton
     # so they are immediately available after a restart (no user re-entry needed).
     try:

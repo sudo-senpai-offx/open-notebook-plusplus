@@ -4,9 +4,10 @@ FTS scaling benchmark — measures _fts_search() latency with SQLite FTS5.
 Seeds N synthetic sources × 50 chunks each, indexes them to SQLite FTS5,
 then measures _fts_search() latency at N = 5, 10, 20, 50, 100.
 
-FTS5-native: no SurrealDB hydration — results constructed directly from
-FTS5 rows (chunk_id, source_id, content, BM25 rank). Sub-millisecond at
-any scale.
+FTS5-native: results constructed directly from FTS5 rows (chunk_id,
+source_id, content, BM25 rank) with no SurrealDB hydration. Sub-millisecond
+at any scale. Each timing run asserts results are non-empty so the benchmark
+never measures an empty index.
 
 Run with:
     ON_FTS5_INDEX_PATH=/tmp/fts5_bench.db
@@ -35,6 +36,16 @@ SOURCE_COUNTS = [5, 10, 20, 50, 100]
 FTS5_DB_PATH = Path(
     os.environ.get("ON_FTS5_INDEX_PATH", "/tmp/fts5_bench.db")
 )
+
+
+def _get_fts5_bench() -> FTS5Index:
+    """Return an FTS5Index instance for benchmark FTS5-only timing.
+
+    Uses a separate instance from the module-level singleton in
+    search_hybrid so FTS5-only timing isn't contaminated by the
+    SurrealDB connection that singleton holds open.
+    """
+    return FTS5Index(db_path=FTS5_DB_PATH)
 
 
 async def _seed_source(db: AsyncSurreal, source_index: int) -> str:
@@ -122,7 +133,8 @@ async def test_fts_scaling():
         print("FTS SCALING BENCHMARK — SQLite FTS5-native (no SurrealDB hydration)")
         print("=" * 70)
         print(
-            f"{'Sources':>8} {'Chunks':>8} {'Avg (ms)':>10} {'Min (ms)':>10} {'Max (ms)':>10}"
+            f"{'Sources':>8} {'Chunks':>8} {'Avg (ms)':>10} "
+            f"{'Min (ms)':>10} {'Max (ms)':>10} {'FTS5-only (ms)':>14} {'Overhead (ms)':>14}"
         )
         print("-" * 70)
 
@@ -143,30 +155,69 @@ async def test_fts_scaling():
 
             # Timed runs for common term
             latencies = []
+            fts5_only_latencies = []
             for _ in range(RUNS_PER_N):
+                # Full-path timing: _fts_search (searchable_ids query + FTS5 lookup)
                 t0 = time.perf_counter()
-                await _fts_search(COMMON_TERM, 20, None)
+                full_results = await _fts_search(COMMON_TERM, 20, None)
+                t_full = time.perf_counter()
+                latencies.append((t_full - t0) * 1000)
+
+                # Correctness assertion: benchmark must measure real results, not empty queries
+                assert len(full_results) > 0, (
+                    f"FTS5 search returned empty results at {n_sources} sources "
+                    f"(n_sources={n_sources}, total_chunks={total_chunks}) — "
+                    f"benchmark measured nothing"
+                )
+
+                # FTS5-only timing (bypasses SurrealDB searchable_ids query)
+                fts5 = _get_fts5_bench()
+                t0 = time.perf_counter()
+                fts5_only_results = fts5.search(COMMON_TERM, None, 20)
                 t1 = time.perf_counter()
-                latencies.append((t1 - t0) * 1000)
+                fts5_only_latencies.append((t1 - t0) * 1000)
+                assert len(fts5_only_results) > 0, (
+                    f"FTS5-only search returned empty results at {n_sources} sources"
+                )
 
             avg_latency = sum(latencies) / len(latencies)
             min_latency = min(latencies)
             max_latency = max(latencies)
 
+            avg_fts5_only = sum(fts5_only_latencies) / len(fts5_only_latencies)
+            min_fts5_only = min(fts5_only_latencies)
+            max_fts5_only = max(fts5_only_latencies)
+
             results[n_sources] = {
                 "avg_ms": avg_latency,
                 "min_ms": min_latency,
                 "max_ms": max_latency,
+                "avg_fts5_only_ms": avg_fts5_only,
+                "min_fts5_only_ms": min_fts5_only,
+                "max_fts5_only_ms": max_fts5_only,
+                "hydration_overhead_ms": avg_latency - avg_fts5_only,
                 "total_chunks": total_chunks,
             }
 
             print(
                 f"{n_sources:8d} {total_chunks:8d} {avg_latency:10.2f} "
-                f"{min_latency:10.2f} {max_latency:10.2f}"
+                f"{min_latency:10.2f} {max_latency:10.2f} "
+                f"{avg_fts5_only:10.2f} {avg_latency - avg_fts5_only:10.2f}"
             )
 
         print("-" * 70)
         print("=" * 70 + "\n")
+        print(
+            f"{'Sources':>8} {'Full-path avg (ms)':>18} "
+            f"{'FTS5-only avg (ms)':>18} {'Overhead (ms)':>14}"
+        )
+        print("-" * 70)
+        for n_sources in SOURCE_COUNTS:
+            r = results[n_sources]
+            print(
+                f"{n_sources:8d} {r['avg_ms']:18.2f} "
+                f"{r['avg_fts5_only_ms']:18.2f} {r['hydration_overhead_ms']:14.2f}"
+            )
 
         # Cleanup
         await _cleanup_benchmark_data(db)
@@ -186,7 +237,7 @@ async def test_fts_scaling():
         else:
             print("*** FTS5 under 50ms at all measured scales — search is fast ***")
 
-        # Assertion: FTS5-native must be under 100ms at all scales
+        # Assertion: FTS5 full-path must be under 100ms at all scales
         for n_sources in SOURCE_COUNTS:
             r = results[n_sources]
             assert r["avg_ms"] < 100, (

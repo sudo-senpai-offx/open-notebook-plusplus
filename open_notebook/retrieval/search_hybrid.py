@@ -92,20 +92,36 @@ def _get_fts5() -> FTS5Index:
 # dominates search latency at small N. This module-level connection is
 # reused across _fts_search calls to avoid that overhead.
 #
-# Created lazily on first use, never closed (process lifetime).
+# Loop-aware: if the running event loop changes (e.g. pytest-asyncio
+# per-test loops), the connection is recreated on the new loop. This is
+# safe in production (single loop for the API's lifetime) and in tests
+# (different loop per test).
 _surreal_conn: Optional[AsyncSurreal] = None
+_surreal_conn_loop: Optional[asyncio.AbstractEventLoop] = None
 
 
 async def _get_conn() -> AsyncSurreal:
-    """Return a cached SurrealDB connection, creating it on first use."""
-    global _surreal_conn
-    if _surreal_conn is None:
+    """Return a cached SurrealDB connection, creating it on first use.
+
+    Recreates the connection if the running event loop has changed, which
+    prevents "Future attached to a different loop" errors when tests run
+    each test on a separate event loop.
+    """
+    global _surreal_conn, _surreal_conn_loop
+    current_loop = asyncio.get_running_loop()
+    if _surreal_conn is None or _surreal_conn_loop != current_loop:
+        if _surreal_conn is not None:
+            try:
+                await _surreal_conn.close()
+            except Exception:  # noqa: BLE001 - best effort cleanup
+                pass
         _surreal_conn = AsyncSurreal(get_database_url())
         await _surreal_conn.signin({
             "username": os.environ.get("SURREAL_USER"),
             "password": get_database_password(),
         })
         await _surreal_conn.use(get_database_namespace(), get_database_name())
+        _surreal_conn_loop = current_loop
     return _surreal_conn
 
 

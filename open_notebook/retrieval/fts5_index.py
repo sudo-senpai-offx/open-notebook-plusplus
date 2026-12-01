@@ -202,6 +202,26 @@ class FTS5Index:
         finally:
             pass  # keep persistent connection open
 
+    def delete_batch(self, chunk_ids: List[str]) -> int:
+        """Delete multiple FTS5 entries by chunk ids. Returns count deleted."""
+        if not chunk_ids:
+            return 0
+        self.initialize()
+        conn = self._connect()
+        try:
+            placeholders = ",".join("?" for _ in chunk_ids)
+            cursor = conn.execute(
+                f"DELETE FROM chunk_fts WHERE chunk_id IN ({placeholders})",
+                list(chunk_ids),
+            )
+            conn.commit()
+            return cursor.rowcount or 0
+        except Exception:
+            logger.exception(f"FTS5 delete_batch failed for {len(chunk_ids)} chunks")
+            raise
+        finally:
+            pass  # keep persistent connection open
+
     # ── Read operations (API process only) ────────────────────────────
 
     def search(

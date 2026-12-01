@@ -9,9 +9,15 @@ These tests catch the search/index bug class:
 
 The core invariant: a source with status=ready and populated full_text
 must be returned by search for terms appearing in that content.
+
+Each test uses unique IDs (uuid4 suffix) and scopes _fts_search via
+accessible_source_ids to its own source, so tests never depend on the
+global SurrealDB state shared across the suite.
 """
 
 from __future__ import annotations
+
+import uuid
 
 import pytest
 
@@ -19,11 +25,17 @@ from open_notebook.database.repository import repo_query
 from open_notebook.retrieval.fts5_index import FTS5Index
 from open_notebook.retrieval.search_hybrid import _fts_search
 
-# Use explicit record IDs with underscores (no hyphens to avoid quoting issues)
-SOURCE_ID_READY = "source:search_integrity_ready"
-SOURCE_ID_UNSEARCHABLE = "source:search_integrity_unsearchable"
-CHUNK_ID_READY = "source_chunk:search_integrity_ready_chunk_1"
-CHUNK_ID_UNSEARCHABLE = "source_chunk:search_integrity_unsearchable_chunk_1"
+
+def _new_ids() -> dict:
+    """Generate unique IDs for this test invocation to avoid cross-test
+    contamination in the shared SurrealDB instance."""
+    suffix = uuid.uuid4().hex[:8]
+    return {
+        "source_id_ready": f"source:search_integrity_ready_{suffix}",
+        "source_id_unsearchable": f"source:search_integrity_unsearchable_{suffix}",
+        "chunk_id_ready": f"source_chunk:search_integrity_ready_{suffix}_chunk_1",
+        "chunk_id_unsearchable": f"source_chunk:search_integrity_unsearchable_{suffix}_chunk_1",
+    }
 
 
 @pytest.mark.asyncio
@@ -32,12 +44,13 @@ async def test_ready_source_is_searchable():
 
     Inserts a source + chunk directly (bypassing the pipeline) to isolate
     the search layer from extraction/indexing bugs.
+
+    Scopes via accessible_source_ids=[source_id] so the test doesn't depend
+    on what other sources exist in the shared SurrealDB instance.
     """
-    # Clean up any leftover data from previous tests
-    await repo_query(f"DELETE {CHUNK_ID_READY}")
-    await repo_query(f"DELETE {SOURCE_ID_READY}")
-    fts5_cleanup = FTS5Index()
-    fts5_cleanup.delete_by_chunk(CHUNK_ID_READY)
+    ids = _new_ids()
+    SOURCE_ID_READY = ids["source_id_ready"]
+    CHUNK_ID_READY = ids["chunk_id_ready"]
 
     # Insert a searchable source with active_generation=1
     await repo_query(
@@ -76,22 +89,21 @@ async def test_ready_source_is_searchable():
             }
         ])
 
-        # _fts_search signature: (keyword, results, accessible_source_ids)
-        results = await _fts_search("quick brown fox", 10, None)
+        # Scope to our own source only — independent of global SurrealDB state
+        results = await _fts_search(
+            "quick brown fox", 10, [SOURCE_ID_READY]
+        )
 
-        # _fts_search returns chunk records; check their source_id field
         result_source_ids = [str(r.get("source_id", "")) for r in results]
         assert SOURCE_ID_READY in result_source_ids, (
             f"Ready source not in search results: {result_source_ids}"
         )
 
-        # Verify the chunk text actually contains the term
         found_texts = [r.get("text", "") for r in results if str(r["id"]) == CHUNK_ID_READY]
         assert found_texts, f"Chunk {CHUNK_ID_READY} not found in search results"
         assert "quick brown fox" in found_texts[0].lower()
 
     finally:
-        # Cleanup
         fts5 = FTS5Index()
         fts5.delete_by_chunk(CHUNK_ID_READY)
         await repo_query(f"DELETE {CHUNK_ID_READY}")
@@ -100,15 +112,15 @@ async def test_ready_source_is_searchable():
 
 @pytest.mark.asyncio
 async def test_unsearchable_source_not_returned():
-    """A source with searchable=false must not appear in search results."""
-@pytest.mark.asyncio
-async def test_unsearchable_source_not_returned():
-    """A source with searchable=false must not appear in search results."""
-    # Clean up any leftover data from previous tests
-    await repo_query(f"DELETE {CHUNK_ID_UNSEARCHABLE}")
-    await repo_query(f"DELETE {SOURCE_ID_UNSEARCHABLE}")
-    fts5_cleanup = FTS5Index()
-    fts5_cleanup.delete_by_chunk(CHUNK_ID_UNSEARCHABLE)
+    """A source with searchable=false must not appear in search results.
+
+    Scopes via accessible_source_ids=[source_id] so that even though the
+    source IS in the accessible set, the searchable=false filter excludes it.
+    Independent of global SurrealDB state.
+    """
+    ids = _new_ids()
+    SOURCE_ID_UNSEARCHABLE = ids["source_id_unsearchable"]
+    CHUNK_ID_UNSEARCHABLE = ids["chunk_id_unsearchable"]
 
     await repo_query(
         f"""
@@ -145,7 +157,10 @@ async def test_unsearchable_source_not_returned():
             }
         ])
 
-        results = await _fts_search("quick brown fox", 10, None)
+        # Scope to our own source — the searchable=false filter must exclude it
+        results = await _fts_search(
+            "quick brown fox", 10, [SOURCE_ID_UNSEARCHABLE]
+        )
 
         result_source_ids = [str(r.get("source_id", "")) for r in results]
         assert SOURCE_ID_UNSEARCHABLE not in result_source_ids, (
@@ -153,7 +168,6 @@ async def test_unsearchable_source_not_returned():
         )
 
     finally:
-        # Cleanup
         fts5 = FTS5Index()
         fts5.delete_by_chunk(CHUNK_ID_UNSEARCHABLE)
         await repo_query(f"DELETE {CHUNK_ID_UNSEARCHABLE}")
