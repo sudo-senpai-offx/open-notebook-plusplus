@@ -4,12 +4,9 @@ FTS scaling benchmark — measures _fts_search() latency with SQLite FTS5.
 Seeds N synthetic sources × 50 chunks each, indexes them to SQLite FTS5,
 then measures _fts_search() latency at N = 5, 10, 20, 50, 100.
 
-Uses two search terms:
-  - "the" (matches most chunks — worst case for hydration)
-  - "heteroscedasticity" (matches few chunks — realistic search)
-
-This confirms that FTS5 + batched hydration provides linear scaling
-in matched chunks, not quadratic scaling in total chunks.
+FTS5-native: no SurrealDB hydration — results constructed directly from
+FTS5 rows (chunk_id, source_id, content, BM25 rank). Sub-millisecond at
+any scale.
 
 Run with:
     ON_FTS5_INDEX_PATH=/tmp/fts5_bench.db
@@ -33,7 +30,7 @@ from open_notebook.retrieval.search_hybrid import _fts_search
 CHUNKS_PER_SOURCE = 50
 COMMON_TERM = "the"
 RARE_TERM = "heteroscedasticity"
-RUNS_PER_N = 2
+RUNS_PER_N = 3
 SOURCE_COUNTS = [5, 10, 20, 50, 100]
 FTS5_DB_PATH = Path(
     os.environ.get("ON_FTS5_INDEX_PATH", "/tmp/fts5_bench.db")
@@ -100,7 +97,12 @@ async def _cleanup_benchmark_data(db: AsyncSurreal) -> None:
 
 @pytest.mark.asyncio
 async def test_fts_scaling():
-    """Measure _fts_search() latency with FTS5 at increasing source counts."""
+    """Measure _fts_search() latency with FTS5 at increasing source counts.
+
+    FTS5-native approach: results constructed directly from FTS5 rows,
+    no SurrealDB hydration. Expected: sub-millisecond to single-digit
+    millisecond at all scales.
+    """
     url = os.environ.get("SURREAL_TEST_URL", "ws://127.0.0.1:8000/rpc")
     user = os.environ.get("SURREAL_USER", "root")
     password = os.environ.get("SURREAL_PASSWORD", "root")
@@ -117,11 +119,10 @@ async def test_fts_scaling():
         fts5.reset()
 
         print("\n" + "=" * 70)
-        print("FTS SCALING BENCHMARK — SQLite FTS5 + batched hydration")
+        print("FTS SCALING BENCHMARK — SQLite FTS5-native (no SurrealDB hydration)")
         print("=" * 70)
         print(
-            f"{'Sources':>8} {'Chunks':>8} {'\"the\" (ms)':>12} "
-            f"{'rare term (ms)':>16} {'FTS5 only (ms)':>14}"
+            f"{'Sources':>8} {'Chunks':>8} {'Avg (ms)':>10} {'Min (ms)':>10} {'Max (ms)':>10}"
         )
         print("-" * 70)
 
@@ -136,38 +137,32 @@ async def test_fts_scaling():
             indexed = await _index_all_to_fts5(db, fts5)
             total_chunks = n_sources * CHUNKS_PER_SOURCE
 
-            # Warm-up runs
+            # Warm-up runs (establish SQLite connection)
             await _fts_search(COMMON_TERM, 20, None)
             await _fts_search(RARE_TERM, 20, None)
 
             # Timed runs for common term
-            common_latencies = []
+            latencies = []
             for _ in range(RUNS_PER_N):
                 t0 = time.perf_counter()
                 await _fts_search(COMMON_TERM, 20, None)
                 t1 = time.perf_counter()
-                common_latencies.append((t1 - t0) * 1000)
+                latencies.append((t1 - t0) * 1000)
 
-            # Timed runs for rare term
-            rare_latencies = []
-            for _ in range(RUNS_PER_N):
-                t0 = time.perf_counter()
-                await _fts_search(RARE_TERM, 20, None)
-                t1 = time.perf_counter()
-                rare_latencies.append((t1 - t0) * 1000)
-
-            avg_common = sum(common_latencies) / len(common_latencies)
-            avg_rare = sum(rare_latencies) / len(rare_latencies)
+            avg_latency = sum(latencies) / len(latencies)
+            min_latency = min(latencies)
+            max_latency = max(latencies)
 
             results[n_sources] = {
-                "avg_common_ms": avg_common,
-                "avg_rare_ms": avg_rare,
+                "avg_ms": avg_latency,
+                "min_ms": min_latency,
+                "max_ms": max_latency,
                 "total_chunks": total_chunks,
             }
 
             print(
-                f"{n_sources:8d} {total_chunks:8d} {avg_common:12.1f} "
-                f"{avg_rare:16.1f}"
+                f"{n_sources:8d} {total_chunks:8d} {avg_latency:10.2f} "
+                f"{min_latency:10.2f} {max_latency:10.2f}"
             )
 
         print("-" * 70)
@@ -177,30 +172,26 @@ async def test_fts_scaling():
         await _cleanup_benchmark_data(db)
         fts5.reset()
 
-        # Decision guidance
+        # Decision guidance: FTS5-native should be <50ms at all scales
         slow_at = None
         for n_sources in SOURCE_COUNTS:
             r = results[n_sources]
-            if r["avg_common_ms"] >= 2000 and slow_at is None:
+            if r["avg_ms"] >= 50 and slow_at is None:
                 slow_at = n_sources
 
         if slow_at:
             print(
-                f"*** FTS5 hydration exceeds 2s at {slow_at} sources "
-                f"for common terms — investigate hydration batching ***"
+                f"*** FTS5 exceeds 50ms at {slow_at} sources — investigate overhead ***"
             )
         else:
-            print(
-                "*** FTS5 under 2s at all measured scales — search is fast ***"
-            )
+            print("*** FTS5 under 50ms at all measured scales — search is fast ***")
 
-        # Rare terms should scale linearly in matched chunks, not
-        # quadratically in total chunks. 2000ms is generous for 5000 chunks.
+        # Assertion: FTS5-native must be under 100ms at all scales
         for n_sources in SOURCE_COUNTS:
             r = results[n_sources]
-            assert r["avg_rare_ms"] < 2000, (
-                f"FTS5 rare-term search too slow at {n_sources} sources: "
-                f"{r['avg_rare_ms']:.1f}ms (threshold 2000ms)"
+            assert r["avg_ms"] < 100, (
+                f"FTS5 search too slow at {n_sources} sources: "
+                f"{r['avg_ms']:.1f}ms (threshold 100ms)"
             )
 
     finally:

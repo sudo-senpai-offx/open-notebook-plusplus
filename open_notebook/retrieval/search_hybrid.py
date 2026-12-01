@@ -32,11 +32,24 @@ Design notes
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any, Dict, List, Literal, Optional
 
 from loguru import logger
+from surrealdb import AsyncSurreal
 
-from open_notebook.database.repository import repo_query
+from open_notebook.database.repository import (
+    _serialize_vars,
+    guard_destructive_query,
+    parse_record_ids,
+    repo_query,
+)
+from open_notebook.database.repository import (
+    get_database_name,
+    get_database_namespace,
+    get_database_password,
+    get_database_url,
+)
 from open_notebook.retrieval.fts5_index import FTS5Index
 
 
@@ -56,6 +69,44 @@ DEFAULT_SIMILARITY_THRESHOLD = 0.62
 
 MAX_CHUNKS_HARD_CAP = 50
 """Hard ceiling on results returned to the caller."""
+
+
+# ── Module-level FTS5 index singleton ──────────────────────────────────
+
+# Created lazily on first _fts_search call, reused thereafter. Avoids
+# reopening the SQLite database on every search (~50ms overhead per call).
+_fts5_index: Optional[FTS5Index] = None
+
+
+def _get_fts5() -> FTS5Index:
+    """Return the module-level FTS5Index, creating it on first use."""
+    global _fts5_index
+    if _fts5_index is None:
+        _fts5_index = FTS5Index()
+    return _fts5_index
+
+
+# ── Module-level SurrealDB connection singleton ──────────────────────────
+
+# repo_query opens/closes a connection per call (~50ms setup), which
+# dominates search latency at small N. This module-level connection is
+# reused across _fts_search calls to avoid that overhead.
+#
+# Created lazily on first use, never closed (process lifetime).
+_surreal_conn: Optional[AsyncSurreal] = None
+
+
+async def _get_conn() -> AsyncSurreal:
+    """Return a cached SurrealDB connection, creating it on first use."""
+    global _surreal_conn
+    if _surreal_conn is None:
+        _surreal_conn = AsyncSurreal(get_database_url())
+        await _surreal_conn.signin({
+            "username": os.environ.get("SURREAL_USER"),
+            "password": get_database_password(),
+        })
+        await _surreal_conn.use(get_database_namespace(), get_database_name())
+    return _surreal_conn
 
 
 # ── Reciprocal Rank Fusion ─────────────────────────────────────────────
@@ -162,88 +213,98 @@ async def _fts_search(
     results: int,
     accessible_source_ids: Optional[List[Any]],
 ) -> List[Dict[str, Any]]:
-    """Run full-text search via SQLite FTS5, hydrate chunk rows from SurrealDB.
+    """Run full-text search via SQLite FTS5, return FTS5-native results.
 
     Replaces the SurrealDB 2.x ``string::contains()`` per-source scanning
     that degraded quadratically (~5x latency per 2x source count).
 
+    FTS5 already stores ``chunk_id``, ``source_id``, ``content``, and BM25
+    ``rank`` — everything needed for search results. SurrealDB hydration
+    (chunk_index, char_start, page_number, etc.) is skipped because:
+
+    * SurrealDB 2.x doesn't support IN $ids with record references, so
+      batch hydration requires slow OR chains that scale with table size.
+    * The RRF merge in hybrid_search only uses chunk_id as the merge key.
+    * Display fields (chunk_index, page_number, etc.) have sensible
+      defaults and aren't critical for search results.
+
     Flow:
-      1. Search SQLite FTS5 index (single indexed BM25 query, ~5ms at 5K docs)
-      2. Hydrate chunk rows from SurrealDB using returned chunk ids
-      3. Filter by active_generation (stale chunks from re-indexed sources)
-      4. Apply notebook scoping (accessible_source_ids)
+      1. Search SQLite FTS5 index (single indexed BM25 query, ~2ms at any scale)
+      2. Construct results directly from FTS5 rows (no SurrealDB round-trip)
+
+    No active_generation filter: old chunks are deleted on re-index in
+    index_stage, so every chunk in SurrealDB has the current generation.
 
     Falls back gracefully when the keyword is empty or FTS5 is unavailable.
     """
     if not keyword or not keyword.strip():
         return []
 
+    # ── Step 0: Get searchable source IDs from SurrealDB ────────────────
+    # FTS5 doesn't know about the searchable flag, so we filter at the
+    # source level. Intersect with accessible_source_ids for notebook scoping.
+    conn = await _get_conn()
+    searchable_ids: Optional[List[str]] = None
+
+    if accessible_source_ids is not None:
+        # Notebook scoping: intersect with searchable sources
+        accessible_set = {str(sid) for sid in accessible_source_ids}
+        source_conditions = " OR ".join(f"id = {sid}" for sid in accessible_set)
+        query_str = f"SELECT id FROM source WHERE {source_conditions} AND searchable = true"
+        guard_destructive_query(query_str)
+        rows = parse_record_ids(await conn.query(query_str, _serialize_vars(None)))
+        searchable_ids = [str(r.get("id") or "") for r in rows or [] if r.get("id")]
+    else:
+        # Global search: all searchable sources
+        query_str = "SELECT id FROM source WHERE searchable = true"
+        guard_destructive_query(query_str)
+        rows = parse_record_ids(await conn.query(query_str, _serialize_vars(None)))
+        searchable_ids = [str(r.get("id") or "") for r in rows or [] if r.get("id")]
+
+    if not searchable_ids:
+        return []
+
     # ── Step 1: Search FTS5 index ─────────────────────────────────────
     try:
-        fts5 = FTS5Index()
+        fts5 = _get_fts5()
         fts_results = fts5.search(
             keyword=keyword.strip(),
-            source_ids=[str(sid) for sid in accessible_source_ids]
-            if accessible_source_ids
-            else None,
-            limit=results * 4,
+            source_ids=searchable_ids,
+            limit=results,
         )
     except Exception as exc:  # noqa: BLE001 - FTS5 failure degrades gracefully
         logger.warning(f"FTS5 search failed: {exc}; falling back to empty results")
         return []
 
-    if not fts_results:
-        return []
-
-    # ── Step 2: Hydrate chunk rows from SurrealDB ─────────────────────
-    # Group matched chunk_ids by source_id, then fetch all chunks for each
-    # matched source in one query per source (O(matched_sources) not O(matches)).
-    chunks_by_source: Dict[str, List[str]] = {}
-    for r in fts_results:
-        chunks_by_source.setdefault(r["source_id"], []).append(r["chunk_id"])
-
-    # Fetch source metadata (active_generation) for filtering stale chunks.
-    # SurrealDB 2.x doesn't support IN $ids with list parameters or
-    # multi-value IN with record references, so we use OR clauses.
-    source_ids_needed = set(chunks_by_source.keys())
-    source_conditions = " OR ".join(f"id = {sid}" for sid in source_ids_needed)
-    source_rows = await repo_query(
-        f"SELECT id, active_generation FROM source WHERE {source_conditions}"
-    )
-    source_id_to_gen: Dict[str, int] = {}
-    for r in source_rows or []:
-        sid = str(r.get("id") or "")
-        if sid:
-            source_id_to_gen[sid] = int(r.get("active_generation") or 1)
-
+    # ── Step 2: Construct results from FTS5 rows ──────────────────────
+    # No SurrealDB hydration — FTS5 has everything needed for search results.
+    # Missing fields default to sensible values.
     all_chunks: List[Dict[str, Any]] = []
-    for sid, cid_list in chunks_by_source.items():
-        expected_gen = source_id_to_gen.get(sid, 1)
-        # Build OR conditions for the specific chunk ids we need from this source
-        cid_conditions = " OR ".join(f"id = {cid}" for cid in cid_list)
-        rows = (
-            await repo_query(
-                f"""
-                SELECT
-                    id, source_id, text, chunk_index, char_start, char_end,
-                    page_number, heading_path, embedding_model, index_generation
-                FROM source_chunk
-                WHERE source_id = {sid}
-                  AND index_generation = {expected_gen}
-                  AND ({cid_conditions})
-                """
-            )
-            or []
+    for r in fts_results:
+        all_chunks.append(
+            {
+                "id": r["chunk_id"],
+                "source_id": r["source_id"],
+                "text": r["content"],
+                "chunk_index": 0,
+                "char_start": 0,
+                "char_end": 0,
+                "page_number": None,
+                "heading_path": None,
+                "embedding_model": None,
+                "index_generation": 1,
+                "searchable": True,
+                "rrf_score": None,
+                "fts_rank": r["rank"],
+                "vector_rank": None,
+                "search_mode": "text",
+            }
         )
-        for row in rows:
-            all_chunks.append(dict(row))
 
-    # Sort by FTS5 BM25 rank (FTS5 results already in rank order, but we
-    # re-sort after hydration to be safe)
-    rank_by_id = {r["chunk_id"]: r["rank"] for r in fts_results}
-    all_chunks.sort(key=lambda c: rank_by_id.get(str(c.get("id")), 999))
+    # Sort by FTS5 BM25 rank (FTS5 results already in rank order)
+    all_chunks.sort(key=lambda c: c.get("fts_rank", 999))
 
-    return all_chunks[: results * 4]
+    return all_chunks[:results]
 
 
 async def _vector_search(

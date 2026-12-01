@@ -61,23 +61,36 @@ FTS5_HARD_CAP = 200
 class FTS5Index:
     """SQLite FTS5 full-text search index wrapper.
 
-    Thread-safe: each method opens its own connection (sqlite3 connections
-    are not thread-safe across threads, but this class is used from async
-    code with one event loop so that's fine).
+    Uses a persistent SQLite connection in WAL mode so concurrent reads
+    (API process) during writes (worker process) do not block.  The
+    connection is opened lazily on first use and held open for the
+    lifetime of the object — this avoids the ~20-50ms connection setup
+    cost on every search call.
+
+    Single-writer discipline: only the worker process writes to FTS5
+    (in index_stage). The API process only reads. Both open in WAL mode.
     """
 
     def __init__(self, db_path: Optional[Path | str] = None) -> None:
         self.db_path = Path(db_path) if db_path else DEFAULT_FTS5_PATH
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._initialized = False
+        self._conn: Optional[sqlite3.Connection] = None
 
     def _connect(self) -> sqlite3.Connection:
-        """Open a connection with WAL mode for concurrent read/write."""
-        conn = sqlite3.connect(str(self.db_path), timeout=30.0)
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA synchronous=NORMAL")
-        conn.row_factory = sqlite3.Row
-        return conn
+        """Open (or reuse) a persistent connection with WAL mode."""
+        if self._conn is None:
+            self._conn = sqlite3.connect(str(self.db_path), timeout=30.0)
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA synchronous=NORMAL")
+            self._conn.row_factory = sqlite3.Row
+        return self._conn
+
+    def close(self) -> None:
+        """Close the persistent connection. Call at shutdown."""
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
 
     def initialize(self) -> None:
         """Create the FTS5 table if not exist.
@@ -104,7 +117,8 @@ class FTS5Index:
             self._initialized = True
             logger.info(f"FTS5 index initialized at {self.db_path}")
         finally:
-            conn.close()
+            # Don't close the persistent connection here
+            pass
 
     def reset(self) -> None:
         """Drop and recreate the FTS5 table. Useful for backfill scripts."""
@@ -114,7 +128,7 @@ class FTS5Index:
             conn.commit()
             self._initialized = False
         finally:
-            conn.close()
+            pass  # keep persistent connection open
         self.initialize()
 
     # ── Write operations (worker process only) ────────────────────────
@@ -154,7 +168,7 @@ class FTS5Index:
             logger.exception("FTS5 upsert_chunks failed")
             raise
         finally:
-            conn.close()
+            pass  # keep persistent connection open
 
     def delete_by_source(self, source_id: str) -> int:
         """Delete all FTS5 entries for a source. Returns count deleted."""
@@ -170,7 +184,7 @@ class FTS5Index:
             logger.exception(f"FTS5 delete_by_source failed for {source_id}")
             raise
         finally:
-            conn.close()
+            pass  # keep persistent connection open
 
     def delete_by_chunk(self, chunk_id: str) -> int:
         """Delete a single FTS5 entry by chunk id. Returns count deleted."""
@@ -186,7 +200,7 @@ class FTS5Index:
             logger.exception(f"FTS5 delete_by_chunk failed for {chunk_id}")
             raise
         finally:
-            conn.close()
+            pass  # keep persistent connection open
 
     # ── Read operations (API process only) ────────────────────────────
 
@@ -222,7 +236,7 @@ class FTS5Index:
                     SELECT chunk_id, source_id, notebook_id, content,
                            bm25(chunk_fts) AS rank
                     FROM chunk_fts
-                    WHERE {match_expr}
+                    WHERE ({match_expr})
                       AND source_id IN ({placeholders})
                     ORDER BY rank
                     LIMIT ?
@@ -233,7 +247,7 @@ class FTS5Index:
                     SELECT chunk_id, source_id, notebook_id, content,
                            bm25(chunk_fts) AS rank
                     FROM chunk_fts
-                    WHERE {match_expr}
+                    WHERE ({match_expr})
                     ORDER BY rank
                     LIMIT ?
                 """
@@ -254,7 +268,7 @@ class FTS5Index:
             logger.exception(f"FTS5 search failed for keyword={keyword!r}")
             return []
         finally:
-            conn.close()
+            pass  # keep persistent connection open
 
     def count_by_source(self, source_id: str) -> int:
         """Return the number of FTS5 entries for a source."""
@@ -267,7 +281,7 @@ class FTS5Index:
             ).fetchone()
             return int(row["cnt"]) if row else 0
         finally:
-            conn.close()
+            pass  # keep persistent connection open
 
     # ── Reconciliation ────────────────────────────────────────────────
 
@@ -316,4 +330,4 @@ class FTS5Index:
             logger.exception("FTS5 reconcile failed")
             raise
         finally:
-            conn.close()
+            pass  # keep persistent connection open
