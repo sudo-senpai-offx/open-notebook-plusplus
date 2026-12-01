@@ -11,6 +11,7 @@ from open_notebook.exceptions import (
     NotFoundError,
     OpenNotebookError,
 )
+from open_notebook.review import store
 from open_notebook.services.flashcard_generator import flashcard_generator
 
 router = APIRouter()
@@ -72,7 +73,12 @@ async def list_cards(
     limit: int = Query(default=100, le=500),
 ):
     """Inbox/bank listing with status + source filters."""
-    if status is not None and status not in ("draft", "approved", "tombstoned"):
+    if status is not None and status not in (
+        "draft",
+        "approved",
+        "suspended",
+        "tombstoned",
+    ):
         raise HTTPException(status_code=400, detail="Bad status filter")
     try:
         clauses = []
@@ -289,6 +295,178 @@ async def tombstone_card(card_id: str):
         raise HTTPException(status_code=500, detail="Failed to tombstone card")
 
 
+@router.delete("/flashcards/{card_id}")
+async def delete_card(card_id: str):
+    """Permanently delete a flashcard (tombstoned cards only, or any draft).
+
+    Approved cards must be tombstoned first; this hard-deletes the record.
+    """
+    card = await _load_or_404(card_id)
+    if card.status == "approved":
+        raise HTTPException(
+            status_code=409,
+            detail="Approved cards must be tombstoned before deletion",
+        )
+    try:
+        await card.delete()
+        return {"id": card_id, "deleted": True}
+    except OpenNotebookError:
+        raise
+    except Exception as e:
+        logger.warning(f"flashcard delete failed: {e}")
+        raise HTTPException(status_code=500, detail="Failed to delete card")
+
+
+class FlashcardReviewResponse(BaseModel):
+    cards: List[dict] = Field(default_factory=list)
+    count: int = 0
+    notebook_id: Optional[str] = None
+
+
+@router.get("/flashcards/review", response_model=FlashcardReviewResponse)
+async def review_due_cards(
+    notebook_id: Optional[str] = Query(
+        None, description="Filter cards by notebook ID"
+    ),
+    limit: int = Query(50, ge=1, le=200, description="Max cards to return"),
+    new_cards_per_day: Optional[int] = Query(
+        None, ge=0, description="Max new cards to show today (cap)"
+    ),
+):
+    """Get due flashcards for review (FSRS-5 scheduler).
+
+    Returns cards where status='approved', due <= now, not buried, not
+    suspended. Uses individual FSRS columns so SurrealDB can serve the
+    query from the idx_flashcard_notebook_status_due index (migration 59).
+    Applies new_cards_per_day cap to limit new-card exposure.
+    """
+    try:
+        due = await store.list_due_cards(
+            limit=limit, notebook_id=notebook_id, new_cards_per_day=new_cards_per_day
+        )
+        cards = [
+            {
+                "id": r["id"],
+                "source_id": r.get("source_id"),
+                "model": r["model"],
+                "front": r["front"],
+                "back": r["back"],
+                "cloze_text": r.get("cloze_text"),
+                "tags": r.get("tags") or [],
+                "guid": r.get("guid"),
+                "status": "approved",
+            }
+            for r in due
+        ]
+        return FlashcardReviewResponse(
+            cards=cards,
+            count=len(cards),
+            notebook_id=notebook_id,
+        )
+    except OpenNotebookError:
+        raise
+    except Exception as e:
+        logger.warning(f"flashcard review query failed: {e}")
+        raise HTTPException(status_code=500, detail="Failed to load due cards")
+
+
+class FlashcardSearchResponse(BaseModel):
+    results: List[dict] = Field(default_factory=list)
+    total: int = 0
+    query: str
+    search_mode: str = "bm25"
+
+
+@router.get("/flashcards/search", response_model=FlashcardSearchResponse)
+async def search_flashcards(
+    q: str = Query(..., min_length=2, description="Search query (min 2 chars)"),
+    notebook_id: Optional[str] = Query(
+        None, description="Filter by notebook ID"
+    ),
+    status: Optional[str] = Query(
+        None, description="Filter by card status"
+    ),
+    limit: int = Query(20, ge=1, le=50, description="Max results"),
+    offset: int = Query(0, ge=0, description="Offset for pagination"),
+):
+    """BM25-only flashcard search (no vector leg).
+
+    Searches across flashcard.front and flashcard.back using SurrealDB
+    full-text search. No embeddings are stored on flashcards, so this is
+    deterministic and LLM-free.
+    """
+    if not q or not q.strip():
+        raise HTTPException(status_code=422, detail="Query cannot be empty")
+
+    # Build WHERE clause with parameterized bindings
+    conditions = []
+    params: dict = {"q": q.strip(), "limit": limit, "start": offset}
+
+    conditions.append("(front @@ $q OR back @@ $q)")
+
+    if notebook_id:
+        conditions.append("notebook_id = $notebook_id")
+        params["notebook_id"] = notebook_id
+
+    if status:
+        if status not in ("draft", "approved", "suspended", "tombstoned"):
+            raise HTTPException(status_code=400, detail="Bad status filter")
+        conditions.append("status = $status")
+        params["status"] = status
+
+    where = " AND ".join(conditions)
+
+    try:
+        rows = await repo_query(
+            f"""
+            SELECT id, front, back, cloze_text, tags, guid, status,
+                   notebook_id, source_id, state, due
+            FROM flashcard
+            WHERE {where}
+            ORDER BY created DESC
+            LIMIT $limit START $start
+            """,
+            params,
+        )
+        results = [
+            {
+                "id": str(r.get("id")),
+                "front": r.get("front"),
+                "back": r.get("back"),
+                "cloze_text": r.get("cloze_text"),
+                "tags": r.get("tags") or [],
+                "guid": r.get("guid"),
+                "status": r.get("status"),
+                "notebook_id": r.get("notebook_id"),
+                "source_id": r.get("source_id"),
+                "state": r.get("state"),
+                "due": str(r.get("due")) if r.get("due") else None,
+            }
+            for r in (rows or [])
+        ]
+
+        # Get total count for pagination
+        count_rows = await repo_query(
+            f"""
+            SELECT count() as total FROM flashcard WHERE {where} GROUP ALL
+            """,
+            {k: v for k, v in params.items() if k not in ("limit", "start")},
+        )
+        total = count_rows[0]["total"] if count_rows else 0
+
+        return FlashcardSearchResponse(
+            results=results,
+            total=total,
+            query=q.strip(),
+            search_mode="bm25",
+        )
+    except OpenNotebookError:
+        raise
+    except Exception as e:
+        logger.warning(f"flashcard search failed: {e}")
+        raise HTTPException(status_code=500, detail="Failed to search flashcards")
+
+
 class FlashcardGenerateRequest(BaseModel):
     notebook_id: str = Field(..., description="Notebook ID for the DeepSeek session")
     source_id: Optional[str] = Field(
@@ -337,4 +515,9 @@ async def generate_cards(request: FlashcardGenerateRequest):
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:  # noqa: BLE001
         logger.error(f"flashcard generate error: {e}")
-        raise HTTPException(status_code=500, detail=f"Flashcard generation failed: {e}")
+        return FlashcardGenerateResponse(
+            ok=False,
+            cards=[],
+            count=0,
+            error=f"Flashcard generation failed: {e}",
+        )

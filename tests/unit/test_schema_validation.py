@@ -155,3 +155,115 @@ async def test_source_save_creates_record():
     assert source.id is not None
     rows = await repo_query(f"SELECT id, title FROM {source.id}")
     assert rows and rows[0]["title"] == "sanity-test"
+
+
+# ── Test 4: ChatMessage field/DB consistency ───────────────────────────
+
+# Surfaced by recovery test 2: production uses `session: $sid` (DB field is
+# `session`, not `session_id`). ChatMessage domain model declares `session:`
+# — verify it matches the SurrealDB schema and roundtrips correctly.
+# If the domain model declared `session_id` but the DB stores `session`,
+# production code reading `message.session_id` would get None — the same
+# silent field-mismatch bug class as test_source_all_fields_roundtrip.
+
+
+@pytest.mark.asyncio
+async def test_chat_message_fields_roundtrip():
+    """Every ChatMessage field persists and reads back from SurrealDB.
+
+    Catches SCHEMAFULL silent drops: if production writes a field that
+    isn't declared via DEFINE FIELD, SurrealDB drops it and the read-back
+    will be missing that field.
+
+    Verifies the `session` field (record<chat_session>) matches between
+    domain model and DB schema — surfaced by recovery test 2 where
+    production uses `session: $sid` but no test confirmed the field name.
+    """
+    from open_notebook.domain.notebook import ChatMessage
+
+    # Create a parent session first (chat_message.session references it)
+    session_row = await repo_query(
+        'CREATE chat_session CONTENT { title: "roundtrip-test" }'
+    )
+    session_id = str(session_row[0]["id"])
+
+    kwargs = {
+        "session": session_id,
+        "seq": 1,
+        "role": "human",
+        "content": "roundtrip-test-message",
+    }
+
+    message = ChatMessage(**kwargs)
+    await message.save()
+
+    assert message.id is not None, "ChatMessage was not assigned an ID on save"
+
+    rows = await repo_query(f"SELECT * FROM {message.id}")
+    assert rows, f"ChatMessage {message.id} not found after save"
+
+    row = rows[0]
+    dropped = []
+    for name, value in kwargs.items():
+        if row.get(name) is None:
+            dropped.append(name)
+
+    assert not dropped, (
+        f"The following fields were silently dropped on write "
+        f"(likely missing DEFINE FIELD in migrations): {dropped}"
+    )
+
+
+# ── Test 5: count() as alias requires GROUP ALL ─────────────────────────
+
+# Surfaced by recovery test 3: SurrealDB 2.7.0 ignores `count() as alias`
+# without GROUP ALL — it returns per-row `count` (field name "count", not
+# the alias) and one row per document instead of one aggregated row.
+#
+# Production code that omits GROUP ALL reads the wrong field name (KeyError
+# or 0/None when the count is nonzero). Fixed in:
+#   - open_notebook/scheduler/submit.py:137 (added GROUP ALL)
+#   - api/routers/flashcards.py:451 (added GROUP ALL)
+#
+# All other production count() calls already use GROUP ALL or GROUP BY.
+
+
+@pytest.mark.asyncio
+async def test_count_alias_requires_group_all():
+    """`count() as alias` only returns the aliased field with GROUP ALL.
+
+    Without GROUP ALL, SurrealDB 2.7.0 returns per-row `count` fields
+    (ignoring the alias), so production code reading `["alias"]` gets
+    KeyError or 0 when the count is nonzero.
+    """
+    # Insert a couple of source_chunk rows (source_id is record<source>)
+    source_row = await repo_query(
+        'CREATE source CONTENT { title: "count-test-source" }'
+    )
+    source_id = str(source_row[0]["id"])
+    await repo_query(
+        f'CREATE source_chunk CONTENT {{ text: "count-test-a", chunk_index: 0, source_id: {source_id} }}'
+    )
+    await repo_query(
+        f'CREATE source_chunk CONTENT {{ text: "count-test-b", chunk_index: 1, source_id: {source_id} }}'
+    )
+
+    # With GROUP ALL: one row, aliased field name
+    with_group = await repo_query(
+        "SELECT count() as my_count FROM source_chunk GROUP ALL"
+    )
+    assert len(with_group) == 1
+    assert with_group[0]["my_count"] == 2, (
+        f"Expected my_count=2 with GROUP ALL, got {with_group[0]}"
+    )
+
+    # Without GROUP ALL: per-row count, field name is "count" not alias
+    without_group = await repo_query("SELECT count() as my_count FROM source_chunk")
+    assert len(without_group) == 2
+    # The alias is ignored — field is "count", not "my_count"
+    assert without_group[0].get("my_count") is None, (
+        f"Without GROUP ALL, alias should be ignored. Got keys: {list(without_group[0].keys())}"
+    )
+    assert without_group[0]["count"] == 1, (
+        f"Without GROUP ALL, each row has count=1. Got: {without_group[0]}"
+    )

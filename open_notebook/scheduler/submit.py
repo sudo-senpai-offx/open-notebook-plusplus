@@ -134,7 +134,7 @@ def submit_held(
         # promotion, so this is a best-effort fast path for the user.
         try:
             count_results = db.query(
-                "SELECT count() as c FROM command WHERE status = 'held' AND lane = $lane",
+                "SELECT count() as c FROM command WHERE status = 'held' AND lane = $lane GROUP ALL",
                 {"lane": lane},
             )
             queue_depth = 0
