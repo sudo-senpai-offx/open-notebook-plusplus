@@ -1,0 +1,6 @@
+timestamp,service,request_count,error_count,p95_latency_ms
+2024-01-15T10:00:00Z,api-gateway,12500,12,45
+2024-01-15T10:01:00Z,api-gateway,12800,8,42
+2024-01-15T10:02:00Z,api-gateway,12300,15,48
+2024-01-15T10:03:00Z,user-service,8900,3,28
+2024-01-15T10:04:00Z,user-service,9100,2,26

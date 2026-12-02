@@ -1,0 +1,8 @@
+{
+    "trace_id": "trace-abc123",
+    "spans": [
+        {"span_id": "span-1", "operation": "http.handler", "duration_ms": 45},
+        {"span_id": "span-2", "parent": "span-1", "operation": "db.query", "duration_ms": 12},
+        {"span_id": "span-3", "parent": "span-1", "operation": "cache.lookup", "duration_ms": 2}
+    ]
+}

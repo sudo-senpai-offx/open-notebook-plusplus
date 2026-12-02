@@ -1,0 +1,4 @@
+environment,version,deployed_at,status
+production,v2.4.1,2024-01-15T08:00:00Z,healthy
+staging,v2.5.0-rc1,2024-01-15T07:30:00Z,healthy
+production,v2.4.0,2024-01-14T20:00:00Z,rolled-back

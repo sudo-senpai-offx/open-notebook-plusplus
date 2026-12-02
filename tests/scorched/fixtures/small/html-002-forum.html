@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Forum Thread: Distributed Tracing Best Practices</title>
+</head>
+<body>
+    <h1>Forum Thread: Distributed Tracing Best Practices</h1>
+    <p><strong>User1</strong> started this thread.</p>
+    <hr>
+    <blockquote>
+        <p><strong>User2</strong> commented:</p>
+        <p>We've been using OpenTelemetry across our services and the
+        trace context propagation is key. Without it, you see orphan
+        spans and can't follow a request through the system.</p>
+    </blockquote>
+    <hr>
+    <blockquote>
+        <p><strong>User5</strong> replied:</p>
+        <p>Agreed. We sample 1% of traffic by default, 100% of errors,
+        and 100% of requests with x-debug-trace header. Captures the
+        interesting cases without drowning in data.</p>
+    </blockquote>
+    <hr>
+    <blockquote>
+        <p><strong>User3</strong> added:</p>
+        <p>What about span attributes? We add http.status_code,
+        db.system, and peer.address to every span. Makes filtering
+        much easier in the trace view.</p>
+    </blockquote>
+    <hr>
+    <blockquote>
+        <p><strong>User1</strong> responded:</p>
+        <p>Great point. We also propagate baggage for user_id and
+        request_id so we can correlate traces across service boundaries
+        even when the trace header gets dropped.</p>
+    </blockquote>
+    <hr>
+    <blockquote>
+        <p><strong>Moderator</strong> locked this thread.</p>
+        <p>Thanks for the extensive discussion everyone.</p>
+    </blockquote>
+</body>
+</html>

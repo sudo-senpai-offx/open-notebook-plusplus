@@ -1,0 +1,18 @@
+{
+    "service": "api-gateway",
+    "version": "2.4.1",
+    "endpoints": [
+        {"path": "/v1/users", "method": "GET", "timeout_ms": 5000},
+        {"path": "/v1/users", "method": "POST", "timeout_ms": 10000},
+        {"path": "/v1/orders", "method": "GET", "timeout_ms": 3000}
+    ],
+    "rate_limits": {
+        "default": 100,
+        "burst": 200,
+        "window_seconds": 60
+    },
+    "circuit_breaker": {
+        "failure_threshold": 5,
+        "reset_timeout_seconds": 30
+    }
+}
