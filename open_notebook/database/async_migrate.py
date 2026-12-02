@@ -192,12 +192,17 @@ class AsyncMigrationManager:
             await repo_query(
                 "DEFINE FIELD IF NOT EXISTS applied_at ON _sbl_migrations TYPE datetime;"
             )
-            await repo_query(
-                f"CREATE _sbl_migrations:{version} "
-                f"SET version = {version}, applied_at = time::now();",
+            # Check if version already exists before creating (avoids ERROR log)
+            existing = await repo_query(
+                f"SELECT version FROM _sbl_migrations WHERE version = {version};"
             )
+            if not existing:
+                await repo_query(
+                    f"CREATE _sbl_migrations:{version} "
+                    f"SET version = {version}, applied_at = time::now();",
+                )
         except Exception:
-            # Record may already exist; that's OK
+            # Record may already exist or table not ready; that's OK
             pass
 
     async def run_migration_up(self):
