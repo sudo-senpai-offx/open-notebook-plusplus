@@ -49,6 +49,7 @@ from open_notebook.preprocess.tools.ssconvert import (
     read_csv_native,
 )
 from open_notebook.preprocess.tools.tesseract import extract_ocr
+from open_notebook.preprocess.tools.paddleocr import extract_paddleocr
 from open_notebook.preprocess.tools.stt import resolve_model_path, transcribe_audio
 from open_notebook.preprocess.capabilities import (
     ALL_CAPABILITIES,
@@ -794,6 +795,30 @@ def _is_audio(file_path: str | None) -> bool:
     return False
 
 
+# Non-Latin ISO 639-1 codes where tesseract quality is poor and PaddleOCR
+# PP-OCRv5 (trained per-language) is the better OCR engine.
+# Covered: Tamil, Malay, Chinese, Japanese, Korean, Thai, Arabic, Hindi,
+# Bengali, Telugu, Malayalam, Kannada, Gujarati, Punjabi, Urdu, Nepali,
+# Sinhala, Burmese, Khmer, Lao.
+NON_LATIN_LANGUAGE_CODES = frozenset({
+    "ta", "ms", "zh", "zh-cn", "zh-tw", "ja", "ko", "th", "ar", "hi",
+    "bn", "te", "ml", "kn", "gu", "pa", "ur", "ne", "si", "my", "km", "lo",
+})
+
+
+def should_use_paddleocr(language: str | None) -> bool:
+    """Whether PaddleOCR should be preferred over tesseract for *language*.
+
+    Returns True when the source language uses a non-Latin script where
+    tesseract's per-language traineddata is either absent or low quality,
+    and PaddleOCR PP-OCRv5 has a dedicated recognition model.
+    """
+    if not language:
+        return False
+    code = language.strip().lower().replace("_", "-")
+    return code in NON_LATIN_LANGUAGE_CODES
+
+
 def _pdf_engine_uses_ocr(document_engine: str) -> bool:
     """Whether PDFs will be routed through Docling (and therefore OCR'd).
 
@@ -1470,12 +1495,28 @@ async def _dispatch_extract(
             )
         page_count = content_state.get("page_count") or 1
         language = content_state.get("language") or ""
-        ocr_result = await extract_ocr(
-            command_id=cmd_id or "",
-            file_path=file_path,
-            page_count=int(page_count),
-            language=language,
-        )
+        # Non-Latin scripts (Tamil, Malay, CJK, ...) use PaddleOCR when
+        # available; fall back to tesseract otherwise.
+        if should_use_paddleocr(language) and has_capability("paddleocr"):
+            ocr_result = await extract_paddleocr(
+                command_id=cmd_id or "",
+                file_path=file_path,
+                page_count=int(page_count),
+                language=language,
+            )
+        elif not has_capability("tesseract") or not has_capability("pdftoppm"):
+            raise ValueError(
+                "OCR is not installed. Install tesseract (and poppler for "
+                "pdftoppm) to extract text from scanned PDFs, or upload a "
+                "text-layer PDF."
+            )
+        else:
+            ocr_result = await extract_ocr(
+                command_id=cmd_id or "",
+                file_path=file_path,
+                page_count=int(page_count),
+                language=language,
+            )
         return _ocr_result_to_extract_dict(
             state,
             cmd_id,
@@ -1508,21 +1549,30 @@ async def _dispatch_extract(
             state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state
         )
 
-    # ── Image → tesseract OCR (Day 4, heavy lane) ──
+    # ── Image → OCR (Day 4, heavy lane) ──
     if content_type == "image" and file_path:
-        if not has_capability("tesseract"):
+        page_count = 1
+        language = content_state.get("language") or ""
+        # Non-Latin scripts use PaddleOCR when available; fall back to tesseract.
+        if should_use_paddleocr(language) and has_capability("paddleocr"):
+            ocr_result = await extract_paddleocr(
+                command_id=cmd_id or "",
+                file_path=file_path,
+                page_count=page_count,
+                language=language,
+            )
+        elif not has_capability("tesseract"):
             raise ValueError(
                 "OCR is not installed. Install tesseract to extract text from "
                 "images, or provide a text-based source."
             )
-        page_count = 1
-        language = content_state.get("language") or ""
-        ocr_result = await extract_ocr(
-            command_id=cmd_id or "",
-            file_path=file_path,
-            page_count=page_count,
-            language=language,
-        )
+        else:
+            ocr_result = await extract_ocr(
+                command_id=cmd_id or "",
+                file_path=file_path,
+                page_count=page_count,
+                language=language,
+            )
         return _ocr_result_to_extract_dict(
             state,
             cmd_id,

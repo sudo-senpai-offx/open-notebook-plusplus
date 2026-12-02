@@ -53,8 +53,12 @@ WHISPER_BINARY_CANDIDATES = ("whisper-cli", "whisper")
 WHISPER_BINARY_RESOLVED: Optional[str] = None
 
 # Optional Python packages probed via importlib.util.find_spec.
+# paddleocr is probed as an importable Python module (not a binary).
+# It depends on paddlepaddle which is a large CPU/GPU package; availability
+# does not guarantee Android 3GB budget headroom alongside Ollama.
 OPTIONAL_PACKAGES = (
     "content_core",
+    "paddleocr",
 )
 
 ALL_CAPABILITIES = NATIVE_BINARIES + OPTIONAL_PACKAGES
@@ -89,6 +93,13 @@ CAPABILITY_INSTALL_GUIDANCE: Dict[str, str] = {
         "  pip install python-docx\n"
         "  Or: pip install 'open-notebook[docx]'"
     ),
+    "paddleocr": (
+        "paddleocr is required for non-Latin script OCR (Tamil, Malay, CJK) "
+        "but was not found. Install it:\n"
+        "  pip install paddleocr paddlepaddle\n"
+        "  On Android, ensure paddlepaddle CPU build fits alongside Ollama "
+        "in your 3 GB memory budget."
+    ),
 }
 
 
@@ -111,6 +122,7 @@ class CapabilityStatus(BaseModel):
     whisper_cli: bool = False
     ffmpeg: bool = False
     content_core: bool = False
+    paddleocr: bool = False
 
     def to_dict(self) -> Dict[str, bool]:
         """Return the status as a plain dict (for /health/ready etc.)."""
