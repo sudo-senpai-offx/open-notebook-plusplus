@@ -62,6 +62,35 @@ ALL_CAPABILITIES = NATIVE_BINARIES + OPTIONAL_PACKAGES
 # Map binary/package name → Pydantic model field name (hyphens → underscores).
 _NAME_TO_FIELD = {name: name.replace("-", "_") for name in ALL_CAPABILITIES}
 
+# Install guidance for capabilities that are missing at runtime. Keys are
+# capability names (hyphenated, matching NATIVE_BINARIES/OPTIONAL_PACKAGES).
+# Values are human-readable install instructions per platform. Used by
+# require_capability() to produce actionable error messages instead of
+# generic "not installed" messages.
+CAPABILITY_INSTALL_GUIDANCE: Dict[str, str] = {
+    "pandoc": (
+        "pandoc is required for DOCX/ODT/EPUB/RTF document conversion but "
+        "was not found on PATH. Install it:\n"
+        "  Debian/Ubuntu: sudo apt install pandoc\n"
+        "  macOS:         brew install pandoc\n"
+        "  Windows:       winget install --id JohnMacFarlane.Pandoc\n"
+        "  Or download from: https://pandoc.org/installing.html"
+    ),
+    "whisper-cli": (
+        "whisper-cli is required for audio transcription but was not found "
+        "on PATH. Install whisper.cpp:\n"
+        "  macOS:         brew install whisper-cpp\n"
+        "  Or build from source: https://github.com/ggerganov/whisper.cpp\n"
+        "  Some distros package it as `whisper` instead of `whisper-cli`."
+    ),
+    "python-docx": (
+        "python-docx is required for DOCX processing but was not found. "
+        "Install it:\n"
+        "  pip install python-docx\n"
+        "  Or: pip install 'open-notebook[docx]'"
+    ),
+}
+
 
 class CapabilityStatus(BaseModel):
     """Cached probe result for every runtime capability.
@@ -236,8 +265,12 @@ def require_capability(name: str, message: Optional[str] = None) -> None:
         return
 
     if message is None:
-        message = (
-            f"'{name}' is not installed. Install the {name} binary/package "
-            f"or use a source that does not require it."
-        )
+        guidance = CAPABILITY_INSTALL_GUIDANCE.get(name)
+        if guidance:
+            message = guidance
+        else:
+            message = (
+                f"'{name}' is not installed. Install the {name} binary/package "
+                f"or use a source that does not require it."
+            )
     raise ValueError(message)

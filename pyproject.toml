@@ -76,6 +76,7 @@ dependencies = [
 
 [project.optional-dependencies]
 legacy-html = ["trafilatura>=2.0"]
+docx = ["python-docx>=1.1"]
 
 [tool.setuptools]
 package-dir = {"open_notebook" = "open_notebook"}
