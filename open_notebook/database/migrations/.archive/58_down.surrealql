@@ -1,0 +1,3 @@
+-- Down migration 58: Remove course_enrollment table.
+
+REMOVE TABLE course_enrollment;

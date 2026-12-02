@@ -1,0 +1,9 @@
+-- Down migration 49: Remove social media fields from source table.
+
+REMOVE FIELD social_platform ON source;
+REMOVE FIELD social_post_id ON source;
+REMOVE FIELD social_permalink ON source;
+REMOVE FIELD social_media_url ON source;
+REMOVE FIELD social_media_type ON source;
+REMOVE FIELD social_engagement_metrics ON source;
+REMOVE FIELD imported_from_social ON source;

@@ -1,0 +1,3 @@
+-- Down migration 52: Remove story_character table.
+
+REMOVE TABLE story_character;

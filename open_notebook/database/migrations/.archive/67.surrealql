@@ -1,0 +1,5 @@
+-- Migration 67: Add mime_type to source (needed for attachment→source migration D11).
+-- Actual attachment→source data migration is performed by Python migration runner
+-- (see T2 decision: Python runner, not SurrealQL for data transforms).
+
+DEFINE FIELD IF NOT EXISTS mime_type ON source TYPE option<string>;

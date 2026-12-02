@@ -1,0 +1,4 @@
+-- Down migration 76: Remove ask_feedback table.
+REMOVE INDEX IF EXISTS idx_ask_feedback_created ON TABLE ask_feedback;
+REMOVE INDEX IF EXISTS idx_ask_feedback_ask_id ON TABLE ask_feedback;
+REMOVE TABLE IF EXISTS ask_feedback;

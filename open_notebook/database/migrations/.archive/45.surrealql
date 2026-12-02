@@ -1,0 +1,10 @@
+-- Migration 45: Session management fields on processing_flags.
+--
+-- Adds session-level configuration for cloud/local switching, compaction
+-- thresholds, high-priority timeouts, and lazy-loading defaults.
+
+DEFINE FIELD session_cloud_local_switching ON processing_flags TYPE bool DEFAULT true;
+DEFINE FIELD session_auto_compaction_threshold ON processing_flags TYPE float DEFAULT 0.7;
+DEFINE FIELD session_auto_compaction_hard_limit ON processing_flags TYPE float DEFAULT 0.95;
+DEFINE FIELD session_high_priority_timeout_days ON processing_flags TYPE int DEFAULT 30;
+DEFINE FIELD session_lazy_load_enabled ON processing_flags TYPE bool DEFAULT true;

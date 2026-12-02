@@ -1,0 +1,23 @@
+-- Migration 46: Social media account table.
+--
+-- Stores OAuth2 credentials and metadata for connected social platform
+-- accounts (Gmail, Pinterest, Instagram, TikTok). Read-only integration:
+-- ON++ fetches content but never posts or modifies.
+
+DEFINE TABLE social_account SCHEMAFULL;
+
+DEFINE FIELD platform ON social_account TYPE string;
+DEFINE FIELD access_token ON social_account TYPE option<string>;
+DEFINE FIELD refresh_token ON social_account TYPE option<string>;
+DEFINE FIELD expires_at ON social_account TYPE option<datetime>;
+DEFINE FIELD platform_user_id ON social_account TYPE option<string>;
+DEFINE FIELD platform_username ON social_account TYPE option<string>;
+DEFINE FIELD profile_image_url ON social_account TYPE option<string>;
+DEFINE FIELD scope ON social_account TYPE option<string>;
+DEFINE FIELD last_sync_at ON social_account TYPE option<datetime>;
+DEFINE FIELD sync_error ON social_account TYPE option<string>;
+DEFINE FIELD is_active ON social_account TYPE bool DEFAULT true;
+DEFINE FIELD created ON social_account TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON social_account TYPE datetime
+    DEFAULT time::now() VALUE time::now();

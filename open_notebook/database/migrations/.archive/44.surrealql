@@ -1,0 +1,15 @@
+-- Migration 44: Session management fields on chat_session.
+--
+-- Adds context tracking, compaction state, session type, and high-priority
+-- flags to chat_session for the full session management system.
+
+DEFINE FIELD context_tokens ON chat_session TYPE int DEFAULT 0;
+DEFINE FIELD context_compacted ON chat_session TYPE bool DEFAULT false;
+DEFINE FIELD context_compacted_at ON chat_session TYPE option<datetime>;
+DEFINE FIELD session_type ON chat_session TYPE string DEFAULT "notebook";
+DEFINE FIELD is_high_priority ON chat_session TYPE bool DEFAULT false;
+DEFINE FIELD priority_timeout_days ON chat_session TYPE int DEFAULT 30;
+DEFINE FIELD context_provider_id ON chat_session TYPE option<string>;
+DEFINE FIELD lazy_load_enabled ON chat_session TYPE bool DEFAULT true;
+DEFINE FIELD stack_id ON chat_session TYPE option<string>;
+DEFINE FIELD stack_position ON chat_session TYPE int DEFAULT 0;

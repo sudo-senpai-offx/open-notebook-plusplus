@@ -1,0 +1,2 @@
+-- Migration 41_down: Drop SessionStack table.
+DROP TABLE IF EXISTS session_stack;

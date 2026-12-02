@@ -1,0 +1,6 @@
+-- Migration 39 down: drop the chat_message edit metadata fields.
+
+REMOVE FIELD edit_count ON chat_message;
+REMOVE FIELD edited_at ON chat_message;
+REMOVE FIELD original_content ON chat_message;
+REMOVE FIELD updated ON chat_message;

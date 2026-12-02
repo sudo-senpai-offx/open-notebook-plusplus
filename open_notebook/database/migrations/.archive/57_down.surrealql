@@ -1,0 +1,3 @@
+-- Down migration 57: Remove course_draft table.
+
+REMOVE TABLE course_draft;

@@ -12,7 +12,6 @@ DEFINE FIELD IF NOT EXISTS created ON TABLE episode_profile TYPE datetime DEFAUL
 DEFINE FIELD IF NOT EXISTS updated ON TABLE episode_profile TYPE datetime DEFAULT time::now();
 
 -- Create Speaker Profile table
-remove table speaker_profile;
 DEFINE TABLE IF NOT EXISTS speaker_profile SCHEMAFULL;
 DEFINE FIELD IF NOT EXISTS name ON TABLE speaker_profile TYPE string;
 DEFINE FIELD IF NOT EXISTS description ON TABLE speaker_profile TYPE option<string>;
@@ -27,16 +26,19 @@ DEFINE FIELD IF NOT EXISTS created ON TABLE speaker_profile TYPE datetime DEFAUL
 DEFINE FIELD IF NOT EXISTS updated ON TABLE speaker_profile TYPE datetime DEFAULT time::now();
 
 
+-- Ensure command table exists (SurrealDB 4.x requires explicit table creation)
+DEFINE TABLE IF NOT EXISTS command SCHEMAFULL;
+
 -- Enhance PodcastEpisode table
 DEFINE TABLE IF NOT EXISTS episode SCHEMAFULL;
 DEFINE FIELD IF NOT EXISTS created ON episode DEFAULT time::now() VALUE $before OR time::now();
 DEFINE FIELD IF NOT EXISTS updated ON episode DEFAULT time::now() VALUE time::now();
 DEFINE FIELD IF NOT EXISTS name ON TABLE episode TYPE string;
 DEFINE FIELD IF NOT EXISTS briefing ON TABLE episode TYPE option<string>;
-DEFINE FIELD IF NOT EXISTS episode_profile ON TABLE episode FLEXIBLE TYPE object;
-DEFINE FIELD IF NOT EXISTS speaker_profile ON TABLE episode FLEXIBLE TYPE object;
-DEFINE FIELD IF NOT EXISTS transcript ON TABLE episode FLEXIBLE TYPE option<object>;
-DEFINE FIELD IF NOT EXISTS outline ON TABLE episode FLEXIBLE TYPE option<object>;
+DEFINE FIELD IF NOT EXISTS episode_profile ON TABLE episode TYPE object FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS speaker_profile ON TABLE episode TYPE object FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS transcript ON TABLE episode TYPE option<object> FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS outline ON TABLE episode TYPE option<object> FLEXIBLE;
 DEFINE FIELD IF NOT EXISTS command ON TABLE episode TYPE option<record<command>>;
 DEFINE FIELD IF NOT EXISTS content ON TABLE episode TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS audio_file ON TABLE episode TYPE option<string>;

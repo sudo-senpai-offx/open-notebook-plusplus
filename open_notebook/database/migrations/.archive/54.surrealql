@@ -1,0 +1,18 @@
+-- Migration 54: Story session table.
+--
+-- Tracks a user's progress through a story.
+-- Records visited nodes and choices made.
+
+DEFINE TABLE story_session;
+
+DEFINE FIELD story_id ON story_session TYPE string;
+DEFINE FIELD current_node ON story_session TYPE option<string>;
+DEFINE FIELD visited_nodes ON story_session TYPE array DEFAULT [];
+DEFINE FIELD choices_made ON story_session TYPE object DEFAULT {};
+DEFINE FIELD is_completed ON story_session TYPE bool DEFAULT false;
+DEFINE FIELD completed_at ON story_session TYPE option<datetime>;
+DEFINE FIELD total_seconds ON story_session TYPE int DEFAULT 0;
+DEFINE FIELD created ON story_session TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON story_session TYPE datetime
+    DEFAULT time::now() VALUE time::now();

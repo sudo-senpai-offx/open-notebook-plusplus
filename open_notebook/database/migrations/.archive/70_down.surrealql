@@ -1,0 +1,15 @@
+-- Down migration 70: Remove undo snapshot fields from review_history.
+REMOVE FIELD state_before ON review_history;
+REMOVE FIELD state_after ON review_history;
+REMOVE FIELD due_before ON review_history;
+REMOVE FIELD due_after ON review_history;
+REMOVE FIELD reps_before ON review_history;
+REMOVE FIELD reps_after ON review_history;
+REMOVE FIELD lapses_before ON review_history;
+REMOVE FIELD lapses_after ON review_history;
+REMOVE FIELD last_review_before ON review_history;
+REMOVE FIELD last_review_after ON review_history;
+REMOVE FIELD elapsed_days_before ON review_history;
+REMOVE FIELD elapsed_days_after ON review_history;
+REMOVE FIELD scheduled_days_before ON review_history;
+REMOVE FIELD scheduled_days_after ON review_history;

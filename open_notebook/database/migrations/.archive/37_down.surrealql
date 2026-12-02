@@ -1,0 +1,4 @@
+-- Migration 37 down: drop the DeepSeek session series tracking table.
+
+REMOVE TABLE IF EXISTS deepseek_sessions;
+REMOVE FIELD IF EXISTS deepseek_session_series_id ON chat_session;

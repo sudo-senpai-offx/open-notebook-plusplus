@@ -1,0 +1,21 @@
+-- Migration 74: transformation_run table (Batch C).
+-- Tracks every transformation execution for caching, history, and replay.
+
+DEFINE TABLE IF NOT EXISTS transformation_run SCHEMAFULL;
+
+DEFINE FIELD template_id ON transformation_run TYPE option<record<transformation>>;
+DEFINE FIELD input_hash ON transformation_run TYPE string;
+DEFINE FIELD model_tier ON transformation_run TYPE string; -- cloud | cloud_free | local
+DEFINE FIELD model ON transformation_run TYPE string;
+DEFINE FIELD status ON transformation_run TYPE string DEFAULT "pending"; -- pending|running|completed|failed
+DEFINE FIELD input_chunk_ids ON transformation_run TYPE array<string> DEFAULT [];
+DEFINE FIELD output_source_id ON transformation_run TYPE option<record<source>>;
+DEFINE FIELD error_message ON transformation_run TYPE option<string>;
+DEFINE FIELD created ON transformation_run TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD completed_at ON transformation_run TYPE option<datetime>;
+DEFINE FIELD is_sandbox ON transformation_run TYPE bool DEFAULT false;
+
+DEFINE INDEX idx_transformation_run_input_hash ON transformation_run FIELDS input_hash;
+DEFINE INDEX idx_transformation_run_status ON transformation_run FIELDS status;
+DEFINE INDEX idx_transformation_run_created ON transformation_run FIELDS created;

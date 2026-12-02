@@ -1,0 +1,3 @@
+-- Down migration 50: Remove season field from episode table.
+
+REMOVE FIELD season ON episode;

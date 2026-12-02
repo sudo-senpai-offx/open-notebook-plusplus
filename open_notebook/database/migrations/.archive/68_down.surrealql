@@ -1,0 +1,3 @@
+-- Down migration 68: Remove deprecated_at from attachments.
+
+DEFINE FIELD deprecated_at ON attachments DROP;

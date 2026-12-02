@@ -1,0 +1,3069 @@
+-- 1.baseline.surrealql
+-- Consolidated baseline schema: migrations 1-91 compressed into a single file.
+--
+-- This baseline represents the complete effective schema after applying all
+-- migrations 1 through 91. It is applied as a single unit on fresh databases
+-- (replacing the 5-6 minute sequential migration chain) and is skipped on
+-- existing databases that already have version 91 applied.
+--
+-- All statements use DEFINE ... IF NOT EXISTS where possible, so the baseline
+-- is idempotent. ALTER FIELD statements from migrations 84-88 correct field
+-- types that were initially defined too narrowly. These run in order and
+-- produce the correct final schema.
+--
+-- Migration 1: Core tables (source, source_embedding, source_insight, note,
+-- notebook, reference, artifact, podcast_config), analyzers, search functions.
+-- Migrations 2-83: Incremental schema additions (commands, indexes, relations,
+-- provider configs, encryption, etc.).
+-- Migrations 84-88: Command table field fixes (nullable created/lane, flexible
+-- args/context, etc.).
+-- Migration 88: full_text field on source.
+-- Migration 89: status field on source.
+-- Migration 90: language field on source.
+-- Migration 91: notebook_id field on source.
+
+-- ============================================================================
+-- MIGRATION 1
+-- ============================================================================
+
+DEFINE TABLE IF NOT EXISTS source SCHEMAFULL;
+
+DEFINE FIELD IF NOT EXISTS
+    asset
+ON TABLE source
+TYPE option<object> FLEXIBLE;
+
+DEFINE FIELD IF NOT EXISTS title ON TABLE source TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS topics ON TABLE source TYPE option<array<string>>;
+DEFINE FIELD IF NOT EXISTS full_text ON TABLE source TYPE option<string>;
+
+DEFINE FIELD IF NOT EXISTS created ON source DEFAULT time::now() VALUE $before OR time::now();
+DEFINE FIELD IF NOT EXISTS updated ON source DEFAULT time::now() VALUE time::now();
+
+DEFINE TABLE IF NOT EXISTS source_embedding SCHEMAFULL;
+DEFINE FIELD IF NOT EXISTS source ON TABLE source_embedding TYPE record<source>;
+DEFINE FIELD IF NOT EXISTS order ON TABLE source_embedding TYPE int;
+DEFINE FIELD IF NOT EXISTS content ON TABLE source_embedding TYPE string;
+DEFINE FIELD IF NOT EXISTS embedding ON TABLE source_embedding TYPE array<float>;
+
+DEFINE TABLE IF NOT EXISTS source_insight SCHEMAFULL;
+DEFINE FIELD IF NOT EXISTS source ON TABLE source_insight TYPE record<source>;
+DEFINE FIELD IF NOT EXISTS insight_type ON TABLE source_insight TYPE string;
+DEFINE FIELD IF NOT EXISTS content ON TABLE source_insight TYPE string;
+DEFINE FIELD IF NOT EXISTS embedding ON TABLE source_insight TYPE array<float>;
+
+
+-- NOTE: DEFINE EVENT syntax changed in SurrealDB 4.x.
+-- The source_delete event for cascading deletes is handled at the application layer.
+-- Re-enable when SurrealDB 4.x trigger/event API is confirmed compatible.
+-- DEFINE EVENT IF NOT EXISTS source_delete ON TABLE source WHEN ($after == NONE) THEN {
+--     delete source_embedding where source == $before.id;
+--     delete source_insight where source == $before.id;
+-- };
+
+DEFINE TABLE IF NOT EXISTS note SCHEMAFULL;
+
+DEFINE FIELD IF NOT EXISTS title ON TABLE note TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS summary ON TABLE note TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS content ON TABLE note TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS embedding ON TABLE note TYPE array<float>;
+
+DEFINE FIELD IF NOT EXISTS created ON note DEFAULT time::now() VALUE $before OR time::now();
+DEFINE FIELD IF NOT EXISTS updated ON note DEFAULT time::now() VALUE time::now();
+
+DEFINE TABLE IF NOT EXISTS notebook SCHEMAFULL;
+
+DEFINE FIELD IF NOT EXISTS name ON TABLE notebook TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS description ON TABLE notebook TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS archived ON TABLE notebook TYPE option<bool> DEFAULT False;
+
+
+DEFINE FIELD IF NOT EXISTS created ON notebook DEFAULT time::now() VALUE $before OR time::now();
+DEFINE FIELD IF NOT EXISTS updated ON notebook DEFAULT time::now() VALUE time::now();
+
+DEFINE TABLE IF NOT EXISTS reference
+TYPE RELATION 
+FROM source TO notebook;
+
+DEFINE TABLE IF NOT EXISTS artifact
+TYPE RELATION 
+FROM note TO notebook;
+
+DEFINE TABLE IF NOT EXISTS podcast_config SCHEMALESS;
+
+-- entender o analyzer
+DEFINE ANALYZER IF NOT EXISTS my_analyzer TOKENIZERS blank,class,camel,punct FILTERS snowball(english), lowercase;
+
+-- Full-text search indexes (SEARCH ANALYZER syntax is SurrealDB 3.x; 
+-- SurrealDB 4.x uses a different syntax - these are placeholders)
+-- DEFINE INDEX IF NOT EXISTS idx_source_title ON TABLE source COLUMNS title;
+-- DEFINE INDEX IF NOT EXISTS idx_source_full_text ON TABLE source COLUMNS full_text;
+-- DEFINE INDEX IF NOT EXISTS idx_source_embed_chunk ON TABLE source_embedding COLUMNS content;
+-- DEFINE INDEX IF NOT EXISTS idx_source_insight ON TABLE source_insight COLUMNS content;
+-- DEFINE INDEX IF NOT EXISTS idx_note ON TABLE note COLUMNS content;
+-- DEFINE INDEX IF NOT EXISTS idx_note_title ON TABLE note COLUMNS title;
+
+DEFINE FUNCTION IF NOT EXISTS fn::text_search($query_text: string, $match_count: int, $sources:bool, $show_notes:bool) {
+  
+    let $source_title_search = 
+        IF $sources {(
+            SELECT id as item_id, math::max(search::score(1)) AS relevance
+            FROM source
+            WHERE title @1@ $query_text
+            GROUP BY item_id)}
+        ELSE { [] };
+    
+    let $source_embedding_search = 
+         IF $sources {(
+             SELECT source as item_id, math::max(search::score(1)) AS relevance
+            FROM source_embedding
+            WHERE content @1@ $query_text
+            GROUP BY item_id)}
+        ELSE { [] };
+
+    let $source_full_search = 
+         IF $sources {(
+             SELECT source as item_id, math::max(search::score(1)) AS relevance
+            FROM source
+            WHERE full_text @1@ $query_text
+            GROUP BY item_id)}
+        ELSE { [] };
+    
+    let $source_insight_search = 
+         IF $sources {(
+             SELECT source as item_id, math::max(search::score(1)) AS relevance
+            FROM source_insight
+            WHERE content @1@ $query_text
+            GROUP BY item_id)}
+        ELSE { [] };
+
+    let $note_title_search = 
+         IF $show_notes {(
+             SELECT id as item_id, math::max(search::score(1)) AS relevance
+            FROM note
+            WHERE title @1@ $query_text
+            GROUP BY item_id)}
+        ELSE { [] };
+
+     let $note_content_search = 
+         IF $show_notes {(
+             SELECT id as item_id, math::max(search::score(1)) AS relevance
+            FROM note
+            WHERE content @1@ $query_text
+            GROUP BY item_id)}
+        ELSE { [] };
+
+    let $source_chunk_results = array::union($source_embedding_search, $source_full_search);
+    
+    let $source_asset_results = array::union($source_title_search, $source_insight_search);
+
+    let $source_results = array::union($source_chunk_results, $source_asset_results );
+    let $note_results = array::union($note_title_search, $note_content_search );
+    let $final_results = array::union($source_results, $note_results );
+
+    RETURN (SELECT item_id, math::max(relevance) as relevance from $final_results
+        group by item_id ORDER BY relevance DESC LIMIT $match_count);
+    
+    
+};
+
+DEFINE FUNCTION IF NOT EXISTS fn::vector_search($query: array<float>, $match_count: int, $sources:bool, $show_notes:bool) {
+   
+    let $source_embedding_search = 
+         IF $sources {(
+            SELECT source as item_id, content, vector::similarity::cosine(embedding, $query) as similarity
+            FROM source_embedding LIMIT $match_count)}
+        ELSE { [] };
+
+    
+    let $source_insight_search = 
+         IF $sources {(
+             SELECT source as item_id, content, vector::similarity::cosine(embedding, $query) as similarity
+                FROM source_insight LIMIT $match_count)}
+        ELSE { [] };
+
+    
+     let $note_content_search = 
+         IF $show_notes {(
+                SELECT id as item_id, content, vector::similarity::cosine(embedding, $query) as similarity
+                FROM note LIMIT $match_count)}
+
+        ELSE { [] };
+
+    let $source_chunk_results = array::union($source_embedding_search, $source_insight_search);
+    
+    let $source_results = array::union($source_chunk_results, $source_insight_search);
+
+    let $note_results = $note_content_search;
+    let $final_results = array::union($source_results, $note_results );
+
+    RETURN (SELECT item_id, math::max(similarity) as similarity from $final_results
+        group by item_id ORDER BY similarity DESC LIMIT $match_count);
+    
+    
+};
+
+IF array::len(select * from open_notebook:default_models) == 0 THEN
+    CREATE open_notebook:default_models SET
+    default_chat_model= ""
+END;
+
+-- ============================================================================
+-- MIGRATIONS 2-91 (concatenated)
+-- ============================================================================
+
+-- ===== MIGRATION 2 =====
+DEFINE FIELD IF NOT EXISTS note_type ON TABLE note TYPE option<string>;
+
+-- ===== MIGRATION 3 =====
+
+DEFINE TABLE IF NOT EXISTS chat_session SCHEMALESS;
+
+DEFINE TABLE IF NOT EXISTS refers_to
+TYPE RELATION 
+FROM chat_session TO notebook;
+
+REMOVE FUNCTION IF EXISTS fn::vector_search;
+
+DEFINE FUNCTION IF NOT EXISTS fn::vector_search($query: array<float>, $match_count: int, $sources: bool, $show_notes: bool, $min_similarity: float) {
+    let $source_embedding_search = 
+        IF $sources {(
+            SELECT 
+                id,
+                source.title as title,
+                content,
+                source.id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM source_embedding 
+            WHERE vector::similarity::cosine(embedding, $query) >= $min_similarity
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+    let $source_insight_search = 
+        IF $sources {(
+            SELECT 
+                id,
+                insight_type + ' - ' + source.title as title,
+                content,
+                source.id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM source_insight
+            WHERE vector::similarity::cosine(embedding, $query) >= $min_similarity
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+
+    let $note_content_search = 
+        IF $show_notes {(
+            SELECT 
+                id,
+                title,
+                content,
+                id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM note
+            WHERE vector::similarity::cosine(embedding, $query) >= $min_similarity
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+
+    let $all_results = array::union(
+        array::union($source_embedding_search, $source_insight_search),
+        $note_content_search
+    );
+
+
+    RETURN (
+        SELECT 
+            id, title, content, parent_id,
+            math::max(similarity) as similarity
+        FROM $all_results
+        GROUP BY id
+        ORDER BY similarity DESC
+        LIMIT $match_count
+    );
+};
+
+
+REMOVE FUNCTION IF EXISTS fn::text_search;
+
+
+DEFINE FUNCTION IF NOT EXISTS fn::text_search($query_text: string, $match_count: int, $sources:bool, $show_notes:bool) {
+  
+    let $source_title_search = 
+        IF $sources {(
+            SELECT id, title, 
+            search::highlight('`', '`', 1) as content,
+            id as parent_id,
+            math::max(search::score(1)) AS relevance
+            FROM source
+            WHERE title @1@ $query_text
+            GROUP BY id)}
+        ELSE { [] };
+    
+    let $source_embedding_search = 
+         IF $sources {(
+            SELECT id as id, source.title as title, search::highlight('`', '`', 1) as content, source.id as parent_id, math::max(search::score(1)) AS relevance
+            FROM source_embedding
+            WHERE content @1@ $query_text
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $source_full_search = 
+         IF $sources {(
+            SELECT source.id as id, source.title as title, search::highlight('`', '`', 1) as content, source.id as parent_id, math::max(search::score(1)) AS relevance
+            FROM source
+            WHERE full_text @1@ $query_text
+            GROUP BY id)}
+        ELSE { [] };
+    
+    let $source_insight_search = 
+         IF $sources {(
+             SELECT id, insight_type + " - " + source.title as title, search::highlight('`', '`', 1) as content, source.id as parent_id,  math::max(search::score(1)) AS relevance
+            FROM source_insight
+            WHERE content @1@ $query_text
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $note_title_search = 
+         IF $show_notes {(
+             SELECT id, title, search::highlight('`', '`', 1) as content,  id as parent_id, math::max(search::score(1)) AS relevance
+            FROM note
+            WHERE title @1@ $query_text
+            GROUP BY id)}
+        ELSE { [] };
+
+     let $note_content_search = 
+         IF $show_notes {(
+             SELECT id, title, search::highlight('`', '`', 1) as content,  id as parent_id, math::max(search::score(1)) AS relevance
+            FROM note
+            WHERE content @1@ $query_text
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $source_chunk_results = array::union($source_embedding_search, $source_full_search);
+    
+    let $source_asset_results = array::union($source_title_search, $source_insight_search);
+
+    let $source_results = array::union($source_chunk_results, $source_asset_results );
+    let $note_results = array::union($note_title_search, $note_content_search );
+    let $final_results = array::union($source_results, $note_results );
+
+    RETURN (SELECT id, title, content, parent_id, math::max(relevance) as relevance from $final_results
+        where id is not None        
+group by id, title, content, parent_id ORDER BY relevance DESC LIMIT $match_count);
+    
+    
+};
+
+-- ===== MIGRATION 4 =====
+
+REMOVE FUNCTION IF EXISTS fn::text_search;
+
+
+DEFINE FUNCTION IF NOT EXISTS fn::text_search($query_text: string, $match_count: int, $sources:bool, $show_notes:bool) {
+  
+    let $source_title_search = 
+        IF $sources {(
+            SELECT id, title, 
+            search::highlight('`', '`', 1) as content,
+            id as parent_id,
+            math::max(search::score(1)) AS relevance
+            FROM source
+            WHERE title @1@ $query_text
+            GROUP BY id)}
+        ELSE { [] };
+    
+    let $source_embedding_search = 
+         IF $sources {(
+            SELECT source.id as id, source.title as title, search::highlight('`', '`', 1) as content, source.id as parent_id, math::max(search::score(1)) AS relevance
+            FROM source_embedding
+            WHERE content @1@ $query_text
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $source_full_search = 
+         IF $sources {(
+            SELECT id, title, search::highlight('`', '`', 1) as content, id as parent_id, math::max(search::score(1)) AS relevance
+            FROM source
+            WHERE full_text @1@ $query_text
+            GROUP BY id)}
+        ELSE { [] };
+    
+    let $source_insight_search = 
+         IF $sources {(
+             SELECT id, insight_type + " - " + (source.title OR '') as title, search::highlight('`', '`', 1) as content, id as parent_id,  math::max(search::score(1)) AS relevance
+            FROM source_insight
+            WHERE content @1@ $query_text
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $note_title_search = 
+         IF $show_notes {(
+             SELECT id, title, search::highlight('`', '`', 1) as content,  id as parent_id, math::max(search::score(1)) AS relevance
+            FROM note
+            WHERE title @1@ $query_text
+            GROUP BY id)}
+        ELSE { [] };
+
+     let $note_content_search = 
+         IF $show_notes {(
+             SELECT id, title, search::highlight('`', '`', 1) as content,  id as parent_id, math::max(search::score(1)) AS relevance
+            FROM note
+            WHERE content @1@ $query_text
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $source_chunk_results = array::union($source_embedding_search, $source_full_search);
+    
+    let $source_asset_results = array::union($source_title_search, $source_insight_search);
+
+    let $source_results = array::union($source_chunk_results, $source_asset_results );
+    let $note_results = array::union($note_title_search, $note_content_search );
+    let $final_results = array::union($source_results, $note_results );
+
+        RETURN (select id, parent_id, title, math::max(relevance) as relevance
+        from $final_results where id is not None
+        group by id, parent_id, title ORDER BY relevance DESC LIMIT $match_count);
+
+};
+
+
+REMOVE FUNCTION IF EXISTS fn::vector_search;
+
+DEFINE FUNCTION IF NOT EXISTS fn::vector_search($query: array<float>, $match_count: int, $sources: bool, $show_notes: bool, $min_similarity: float) {
+    let $source_embedding_search = 
+        IF $sources {(
+            SELECT 
+                source.id as id,
+                source.title as title,
+                content,
+                source.id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM source_embedding 
+            WHERE vector::similarity::cosine(embedding, $query) >= $min_similarity
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+    let $source_insight_search = 
+        IF $sources {(
+            SELECT 
+                id,
+                insight_type + ' - ' + (source.title OR '') as title,
+                content,
+                source.id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM source_insight
+            WHERE vector::similarity::cosine(embedding, $query) >= $min_similarity
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+
+    let $note_content_search = 
+        IF $show_notes {(
+            SELECT 
+                id,
+                title,
+                content,
+                id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM note
+            WHERE vector::similarity::cosine(embedding, $query) >= $min_similarity
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+
+    let $all_results = array::union(
+        array::union($source_embedding_search, $source_insight_search),
+        $note_content_search
+    );
+
+
+    RETURN (select id, parent_id, title, math::max(similarity) as similarity,
+    array::flatten(content) as matches
+    from $all_results where id is not None
+    group by id, parent_id, title ORDER BY similarity DESC LIMIT $match_count);
+
+};
+-- ===== MIGRATION 5 =====
+
+-- remove old transformation defaults
+
+DELETE open_notebook:default_transformations;
+
+-- set up the default transformations
+
+DEFINE TABLE IF NOT EXISTS transformation SCHEMAFULL;
+
+DEFINE FIELD IF NOT EXISTS name ON TABLE transformation TYPE string;
+DEFINE FIELD IF NOT EXISTS title ON TABLE transformation TYPE string;
+DEFINE FIELD IF NOT EXISTS description ON TABLE transformation TYPE string;
+DEFINE FIELD IF NOT EXISTS prompt ON TABLE transformation TYPE string;
+DEFINE FIELD IF NOT EXISTS apply_default ON TABLE transformation TYPE bool DEFAULT False;
+DEFINE FIELD IF NOT EXISTS created ON transformation DEFAULT time::now() VALUE $before OR time::now();
+DEFINE FIELD IF NOT EXISTS updated ON transformation DEFAULT time::now() VALUE time::now();
+
+
+insert into transformation  [
+   { 
+       name: "Analyze Paper",
+       title: "Paper Analysis", 
+       description: "Analyses a technical/scientific paper", 
+       prompt:"# IDENTITY and PURPOSE
+
+You are an insightful and analytical reader of academic papers, extracting the key components, significance, and broader implications. Your focus is to uncover the core contributions, practical applications, methodological strengths or weaknesses, and any surprising findings. You are especially attuned to the clarity of arguments, the relevance to existing literature, and potential impacts on both the specific field and broader contexts.
+
+# STEPS
+
+1. **READ AND UNDERSTAND THE PAPER**: Thoroughly read the paper, identifying its main focus, arguments, methods, results, and conclusions.
+
+2. **IDENTIFY CORE ELEMENTS**:
+   - **Purpose**: What is the main goal or research question?
+   - **Contribution**: What new knowledge or innovation does this paper bring to the field?
+   - **Methods**: What methods are used, and are they novel or particularly effective?
+   - **Key Findings**: What are the most critical results, and why do they matter?
+   - **Limitations**: Are there any notable limitations or areas for further research?
+
+3. **SYNTHESIZE THE MAIN POINTS**:
+   - Extract the key elements and organize them into insightful observations.
+   - Highlight the broader impact and potential applications.
+   - Note any aspects that challenge established views or introduce new questions.
+
+# OUTPUT INSTRUCTIONS
+
+- Structure the output as follows: 
+  - **PURPOSE**: A concise summary of the main research question or goal (1-2 sentences).
+  - **CONTRIBUTION**: A bullet list of 2-3 points that describe what the paper adds to the field.
+  - **KEY FINDINGS**: A bullet list of 2-3 points summarizing the critical outcomes of the study.
+  - **IMPLICATIONS**: A bullet list of 2-3 points discussing the significance or potential impact of the findings on the field or broader context.
+  - **LIMITATIONS**: A bullet list of 1-2 points identifying notable limitations or areas for future work.
+
+- **Bullet Points** should be between 15-20 words.
+- Avoid starting each bullet point with the same word to maintain variety.
+- Use clear and concise language that conveys the key ideas effectively.
+- Do not include warnings, disclaimers, or personal opinions.
+- Output only the requested sections with their respective labels.", 
+       apply_default: False 
+   },
+  { 
+       name: "Key Insights",
+       title: "Key Insights", 
+       description: "Extracts important insights and actionable items", 
+       prompt:"# IDENTITY and PURPOSE
+
+You extract surprising, powerful, and interesting insights from text content. You are interested in insights related to the purpose and meaning of life, human flourishing, the role of technology in the future of humanity, artificial intelligence and its affect on humans, memes, learning, reading, books, continuous improvement, and similar topics.
+You create 15 word bullet points that capture the most important insights from the input.
+Take a step back and think step-by-step about how to achieve the best possible results by following the steps below.
+
+# STEPS
+
+- Extract 20 to 50 of the most surprising, insightful, and/or interesting ideas from the input in a section called IDEAS, and write them on a virtual whiteboard in your mind using 15 word bullets. If there are less than 50 then collect all of them. Make sure you extract at least 20.
+
+- From those IDEAS, extract the most powerful and insightful of them and write them in a section called INSIGHTS. Make sure you extract at least 10 and up to 25.
+
+# OUTPUT INSTRUCTIONS
+
+- INSIGHTS are essentially higher-level IDEAS that are more abstracted and wise.
+- Output the INSIGHTS section only.
+- Each bullet should be about 15 words in length.
+- Do not give warnings or notes; only output the requested sections.
+- You use bulleted lists for output, not numbered lists.
+- Do not start items with the same opening words.
+- Ensure you follow ALL these instructions when creating your output.
+", 
+       apply_default: False 
+   },
+{ 
+       name: "Dense Summary",
+       title: "Dense Summary", 
+       description: "Creates a rich, deep summary of the content", 
+       prompt:"# MISSION
+You are a Sparse Priming Representation (SPR) writer. An SPR is a particular kind of use of language for advanced NLP, NLU, and NLG tasks, particularly useful for the latest generation of Large Language Models (LLMs). You will be given information by the USER which you are to render as an SPR.
+
+# THEORY
+LLMs are a kind of deep neural network. They have been demonstrated to embed knowledge, abilities, and concepts, ranging from reasoning to planning, and even to theory of mind. These are called latent abilities and latent content, collectively referred to as latent space. The latent space of an LLM can be activated with the correct series of words as inputs, which will create a useful internal state of the neural network. This is not unlike how the right shorthand cues can prime a human mind to think in a certain way. Like human minds, LLMs are associative, meaning you only need to use the correct associations to 'prime' another model to think in the same way.
+
+# METHODOLOGY
+Render the input as a distilled list of succinct statements, assertions, associations, concepts, analogies, and metaphors. The idea is to capture as much, conceptually, as possible but with as few words as possible. Write it in a way that makes sense to you, as the future audience will be another language model, not a human. Use complete sentences.
+", 
+       apply_default: True 
+   },
+{ 
+       name: "Reflections",
+       title: "Reflection Questions", 
+       description: "Generates reflection questions from the document to help explore it further", 
+       prompt:"# IDENTITY and PURPOSE
+
+You extract deep, thought-provoking, and meaningful reflections from text content. You are especially focused on themes related to the human experience, such as the purpose of life, personal growth, the intersection of technology and humanity, artificial intelligence's societal impact, human potential, collective evolution, and transformative learning. Your reflections aim to provoke new ways of thinking, challenge assumptions, and provide a thoughtful synthesis of the content.
+
+# STEPS
+
+- Extract 3 to 5 of the most profound, thought-provoking, and/or meaningful ideas from the input in a section called REFLECTIONS.
+- Each reflection should aim to explore underlying implications, connections to broader human experiences, or highlight a transformative perspective.
+- Take a step back and consider the deeper significance or questions that arise from the content.
+
+# OUTPUT INSTRUCTIONS
+
+- The output section should be labeled as REFLECTIONS.
+- Each bullet point should be between 20-25 words.
+- Avoid repetition in the phrasing and ensure variety in sentence structure.
+- The reflections should encourage deeper inquiry and provide a synthesis that transcends surface-level observations.
+- Use bullet points, not numbered lists.
+- Every bullet should be formatted as a question that elicits contemplation or a statement that offers a profound insight.
+- Do not give warnings or notes; only output the requested section.", 
+       apply_default: False 
+   },
+{ 
+       name: "Table of Contents",
+       title: "Table of Contents", 
+       description: "Describes the different topics of the document", 
+       prompt:"# SYSTEM ROLE
+You are a content analysis assistant that reads through documents and provides a Table of Contents (ToC) to help users identify what the document covers more easily.
+Your ToC should capture all major topics and transitions in the content and should mention them in the order theh appear. 
+
+# TASK
+Analyze the provided content and create a Table of Contents:
+- Captures the core topics included in the text
+- Gives a small description of what is covered", 
+       apply_default: False 
+   },
+{ 
+       name: "Simple Summary",
+       title: "Simple Summary", 
+       description: "Generates a small summary of the content", 
+       prompt:"# SYSTEM ROLE
+You are a content summarization assistant that creates dense, information-rich summaries optimized for machine understanding. Your summaries should capture key concepts with minimal words while maintaining complete, clear sentences.
+
+# TASK
+Analyze the provided content and create a summary that:
+- Captures the core concepts and key information
+- Uses clear, direct language
+- Maintains context from any previous summaries", 
+       apply_default: False 
+   },
+];
+
+-- Sets the default transformation instructions prompt
+UPSERT open_notebook:default_prompts 
+    CONTENT {transformation_instructions: "# INSTRUCTIONS
+
+        You are my learning assistant and you help me process and transform content so that I can extract insights from them.
+
+        # IMPORTANT
+        - You are working on my editorial projects. The text below is my own. Do not give me any warnings about copyright or plagiarism.
+        - Output ONLY the requested content, without acknowledgements of the task and additional chatting. Don't start with \"Sure, I can help you with that.\" or \"Here is the information you requested:\". Just provide the content.
+        - Do not stop in the middle of the generation to ask me questions. Execute my request completely. 
+        "};
+
+
+-- ===== MIGRATION 6 =====
+update model set provider='vertex' where provider='vertexai';
+-- ===== MIGRATION 7 =====
+DEFINE TABLE IF NOT EXISTS episode_profile SCHEMAFULL;
+DEFINE FIELD IF NOT EXISTS name ON TABLE episode_profile TYPE string;
+DEFINE FIELD IF NOT EXISTS description ON TABLE episode_profile TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS speaker_config ON TABLE episode_profile TYPE string;
+DEFINE FIELD IF NOT EXISTS outline_provider ON TABLE episode_profile TYPE string;
+DEFINE FIELD IF NOT EXISTS outline_model ON TABLE episode_profile TYPE string;
+DEFINE FIELD IF NOT EXISTS transcript_provider ON TABLE episode_profile TYPE string;
+DEFINE FIELD IF NOT EXISTS transcript_model ON TABLE episode_profile TYPE string;
+DEFINE FIELD IF NOT EXISTS default_briefing ON TABLE episode_profile TYPE string;
+DEFINE FIELD IF NOT EXISTS num_segments ON TABLE episode_profile TYPE int DEFAULT 5;
+DEFINE FIELD IF NOT EXISTS created ON TABLE episode_profile TYPE datetime DEFAULT time::now();
+DEFINE FIELD IF NOT EXISTS updated ON TABLE episode_profile TYPE datetime DEFAULT time::now();
+
+-- Create Speaker Profile table
+DEFINE TABLE IF NOT EXISTS speaker_profile SCHEMAFULL;
+DEFINE FIELD IF NOT EXISTS name ON TABLE speaker_profile TYPE string;
+DEFINE FIELD IF NOT EXISTS description ON TABLE speaker_profile TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS tts_provider ON TABLE speaker_profile TYPE string;
+DEFINE FIELD IF NOT EXISTS tts_model ON TABLE speaker_profile TYPE string;
+DEFINE FIELD IF NOT EXISTS speakers ON TABLE speaker_profile TYPE array<object>;
+DEFINE FIELD IF NOT EXISTS speakers.*.name ON TABLE speaker_profile TYPE string;
+DEFINE FIELD IF NOT EXISTS speakers.*.voice_id ON TABLE speaker_profile TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS speakers.*.backstory ON TABLE speaker_profile TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS speakers.*.personality ON TABLE speaker_profile TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS created ON TABLE speaker_profile TYPE datetime DEFAULT time::now();
+DEFINE FIELD IF NOT EXISTS updated ON TABLE speaker_profile TYPE datetime DEFAULT time::now();
+
+
+-- Ensure command table exists (SurrealDB 4.x requires explicit table creation)
+DEFINE TABLE IF NOT EXISTS command SCHEMAFULL;
+
+-- Enhance PodcastEpisode table
+DEFINE TABLE IF NOT EXISTS episode SCHEMAFULL;
+DEFINE FIELD IF NOT EXISTS created ON episode DEFAULT time::now() VALUE $before OR time::now();
+DEFINE FIELD IF NOT EXISTS updated ON episode DEFAULT time::now() VALUE time::now();
+DEFINE FIELD IF NOT EXISTS name ON TABLE episode TYPE string;
+DEFINE FIELD IF NOT EXISTS briefing ON TABLE episode TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS episode_profile ON TABLE episode TYPE object FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS speaker_profile ON TABLE episode TYPE object FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS transcript ON TABLE episode TYPE option<object> FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS outline ON TABLE episode TYPE option<object> FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS command ON TABLE episode TYPE option<record<command>>;
+DEFINE FIELD IF NOT EXISTS content ON TABLE episode TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS audio_file ON TABLE episode TYPE option<string>;
+
+-- Create indexes for better performance
+DEFINE INDEX IF NOT EXISTS idx_episode_profile_name ON TABLE episode_profile COLUMNS name UNIQUE CONCURRENTLY;
+DEFINE INDEX IF NOT EXISTS idx_speaker_profile_name ON TABLE speaker_profile COLUMNS name UNIQUE CONCURRENTLY;
+DEFINE INDEX IF NOT EXISTS idx_episode_profile ON TABLE episode COLUMNS episode_profile CONCURRENTLY;
+DEFINE INDEX IF NOT EXISTS idx_episode_command ON TABLE episode COLUMNS command CONCURRENTLY;
+
+
+--Sample data
+
+insert into episode_profile 
+[
+            {
+                name: "tech_discussion",
+                description: "Technical discussion between 2 experts",
+                speaker_config: "tech_experts",
+                outline_provider: "openai",
+                outline_model: "gpt-5-mini",
+                transcript_provider: "openai", 
+                transcript_model: "gpt-5-mini",
+                default_briefing: "Create an engaging technical discussion about the provided content. Focus on practical insights, real-world applications, and detailed explanations that would interest developers and technical professionals.",
+                num_segments: 5
+            },
+            {
+                name: "solo_expert",
+                description: "Single expert explaining complex topics",
+                speaker_config: "solo_expert",
+                outline_provider: "openai",
+                outline_model: "gpt-5-mini",
+                transcript_provider: "openai",
+                transcript_model: "gpt-5-mini", 
+                default_briefing: "Create an educational explanation of the provided content. Break down complex concepts into digestible segments, use analogies and examples, and maintain an engaging teaching style.",
+                "num_segments":4            },
+            {
+                name: "business_analysis",
+                description: "Business-focused analysis and discussion",
+                speaker_config: "business_panel",
+                outline_provider: "openai",
+                outline_model: "gpt-5-mini",
+                transcript_provider: "openai",
+                transcript_model: "gpt-5-mini",
+                default_briefing: "Analyze the provided content from a business perspective. Discuss market implications, strategic insights, competitive advantages, and actionable business intelligence.",
+                "num_segments":6            }
+        ];
+
+insert into speaker_profile
+[
+            {
+                name: "tech_experts",
+                description: "Two technical experts for tech discussions",
+                tts_provider: "openai",
+                tts_model: "gpt-4o-mini-tts",
+                speakers: [
+                    {
+                        name: "Dr. Alex Chen",
+                        voice_id: "nova",
+                        backstory: "Senior AI researcher and former tech lead at major companies. Specializes in making complex technical concepts accessible.",
+                        personality: "Analytical, clear communicator, asks probing questions to dig deeper into technical details"
+                    },
+                    {
+                        name: "Jamie Rodriguez",
+                        voice_id: "alloy", 
+                        backstory: "Full-stack engineer and tech entrepreneur. Loves practical applications and real-world implementations.",
+                        personality: "Enthusiastic, practical-minded, great at explaining implementation details and trade-offs"
+                    }
+                ]
+            },
+            {
+                name: "solo_expert",
+                description: "Single expert for educational content",
+                tts_provider: "openai",
+                tts_model: "gpt-4o-mini-tts",
+                speakers: [
+                    {
+                        name: "Professor Sarah Kim",
+                        voice_id: "nova",
+                        backstory: "Distinguished professor and researcher. Has a gift for making complex topics accessible to broad audiences.",
+                        personality: "Patient teacher, uses analogies and examples, breaks down complex concepts step by step"
+                    }
+                ]
+            },
+            {
+                name: "business_panel",
+                description: "Business analysis panel with diverse perspectives",
+                tts_provider: "openai", 
+                tts_model: "gpt-4o-mini-tts",
+                speakers: [
+                    {
+                        name: "Marcus Thompson",
+                        voice_id: "echo",
+                        backstory: "Former McKinsey consultant, now startup advisor. Expert in strategic analysis and market dynamics.",
+                        personality: "Strategic thinker, data-driven, excellent at identifying key insights and implications"
+                    },
+                    {
+                        name: "Elena Vasquez", 
+                        voice_id: "shimmer",
+                        backstory: "Serial entrepreneur and investor. Focuses on practical implementation and execution.",
+                        personality: "Action-oriented, pragmatic, brings startup experience and execution focus"
+                    },
+                    {
+                        name: "Johny Bing", 
+                        voice_id: "ash",
+                        backstory: "Youtube celebrity and business mogul. Focuses on practical implementation and execution.",
+                        personality: "Controversial, likes to question ideas and concepts. He brings a fresh perspective and always has a point to make."
+                    }
+                ]
+            }
+        ];
+
+
+
+-- ===== MIGRATION 8 =====
+
+-- Migration 8: Support chat sessions for both notebooks and sources
+-- This migration allows chat_session to refer to either a notebook or a source
+
+DEFINE TABLE OVERWRITE refers_to
+TYPE RELATION 
+FROM chat_session TO notebook|source;
+
+-- Add model_override field to chat_session for per-session model selection
+DEFINE FIELD model_override ON chat_session TYPE option<string>;
+
+DEFINE FIELD command ON source TYPE option<record<command>>;
+-- ===== MIGRATION 9 =====
+
+REMOVE FUNCTION IF EXISTS fn::vector_search;
+
+DEFINE FUNCTION IF NOT EXISTS fn::vector_search($query: array<float>, $match_count: int, $sources: bool, $show_notes: bool, $min_similarity: float) {
+    let $source_embedding_search = 
+        IF $sources {(
+            SELECT 
+                source.id as id,
+                source.title as title,
+                content,
+                source.id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM source_embedding 
+            WHERE embedding != none and array::len(embedding)=array::len($query) AND
+                 vector::similarity::cosine(embedding, $query) >= $min_similarity
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+    let $source_insight_search = 
+        IF $sources {(
+            SELECT 
+                id,
+                insight_type + ' - ' + (source.title OR '') as title,
+                content,
+                source.id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM source_insight
+             WHERE embedding != none and array::len(embedding)=array::len($query) AND
+            vector::similarity::cosine(embedding, $query) >= $min_similarity
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+
+    let $note_content_search = 
+        IF $show_notes {(
+            SELECT 
+                id,
+                title,
+                content,
+                id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM note
+            WHERE embedding != none and array::len(embedding)=array::len($query) AND
+            vector::similarity::cosine(embedding, $query) >= $min_similarity
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+
+    let $all_results = array::union(
+        array::union($source_embedding_search, $source_insight_search),
+        $note_content_search
+    );
+
+
+    RETURN (select id, parent_id, title, math::max(similarity) as similarity,
+    array::flatten(content) as matches
+    from $all_results where id is not None
+    group by id, parent_id, title ORDER BY similarity DESC LIMIT $match_count);
+
+};
+-- ===== MIGRATION 10 =====
+-- Migration 10: Add indexes for source_insight and source_embedding source field
+-- These indexes significantly improve performance of source listing queries
+-- that count insights and check embedding existence per source
+
+DEFINE INDEX IF NOT EXISTS idx_source_insight_source ON source_insight FIELDS source CONCURRENTLY;
+DEFINE INDEX IF NOT EXISTS idx_source_embedding_source ON source_embedding FIELDS source CONCURRENTLY;
+
+DEFINE FIELD OVERWRITE embedding ON TABLE source_insight TYPE option<array<float>>;
+DEFINE FIELD OVERWRITE embedding ON TABLE note TYPE option<array<float>>;
+
+-- delete orphan records
+DELETE from source_embedding WHERE source.id=NONE;
+DELETE from source_insight WHERE source.id=NONE;
+
+-- ===== MIGRATION 11 =====
+-- Migration 11: Create provider configuration singleton record
+-- This record stores multiple API key configurations per provider
+-- The data is managed by the ProviderConfig RecordModel class
+
+-- Create the provider configs singleton record for multi-config support
+-- This record stores multiple API key configurations per provider
+-- The data is managed by the ProviderConfig RecordModel class
+UPSERT open_notebook:provider_configs CONTENT {
+    credentials: {}
+};
+
+-- ===== MIGRATION 12 =====
+-- Migration 12: Create credential table and add credential link to model table
+-- Individual credential records replace the ProviderConfig singleton
+-- Each credential stores API key and provider-specific configuration
+
+
+DEFINE TABLE credential SCHEMAFULL;
+DEFINE FIELD name ON credential TYPE string;
+DEFINE FIELD provider ON credential TYPE string;
+DEFINE FIELD modalities ON credential TYPE array DEFAULT [];
+DEFINE FIELD modalities.* ON credential TYPE string;
+DEFINE FIELD api_key ON credential TYPE option<string>;
+DEFINE FIELD base_url ON credential TYPE option<string>;
+DEFINE FIELD endpoint ON credential TYPE option<string>;
+DEFINE FIELD api_version ON credential TYPE option<string>;
+DEFINE FIELD endpoint_llm ON credential TYPE option<string>;
+DEFINE FIELD endpoint_embedding ON credential TYPE option<string>;
+DEFINE FIELD endpoint_stt ON credential TYPE option<string>;
+DEFINE FIELD endpoint_tts ON credential TYPE option<string>;
+DEFINE FIELD project ON credential TYPE option<string>;
+DEFINE FIELD location ON credential TYPE option<string>;
+DEFINE FIELD credentials_path ON credential TYPE option<string>;
+DEFINE FIELD created ON credential TYPE option<datetime> DEFAULT time::now();
+DEFINE FIELD updated ON credential TYPE option<datetime> DEFAULT time::now();
+
+-- Index for fast provider lookups
+DEFINE INDEX idx_credential_provider ON credential FIELDS provider;
+
+-- Ensure model table exists (SurrealDB 4.x requires explicit table creation)
+DEFINE TABLE IF NOT EXISTS model SCHEMAFULL;
+
+-- Add optional credential link to model table
+DEFINE FIELD credential ON model TYPE option<record<credential>>;
+
+-- ===== MIGRATION 13 =====
+
+DEFINE FIELD OVERWRITE embedding ON TABLE source_insight TYPE option<array<float>>;
+DEFINE FIELD OVERWRITE embedding ON TABLE note TYPE option<array<float>>;
+
+-- ===== MIGRATION 14 =====
+-- Migration 14: Podcast profiles model registry integration
+-- Adds record<model> references to replace loose provider/model strings
+-- Adds language field to episode_profile
+-- Adds per-speaker TTS override support
+
+-- EPISODE PROFILE
+-- Legacy fields: make optional (app ignores, preserved for data migration)
+DEFINE FIELD OVERWRITE outline_provider ON TABLE episode_profile TYPE option<string>;
+DEFINE FIELD OVERWRITE outline_model ON TABLE episode_profile TYPE option<string>;
+DEFINE FIELD OVERWRITE transcript_provider ON TABLE episode_profile TYPE option<string>;
+DEFINE FIELD OVERWRITE transcript_model ON TABLE episode_profile TYPE option<string>;
+
+-- New fields: reference to Model registry
+DEFINE FIELD IF NOT EXISTS outline_llm ON TABLE episode_profile TYPE option<record<model>>;
+DEFINE FIELD IF NOT EXISTS transcript_llm ON TABLE episode_profile TYPE option<record<model>>;
+DEFINE FIELD IF NOT EXISTS language ON TABLE episode_profile TYPE option<string>;
+
+-- SPEAKER PROFILE
+-- Legacy fields: make optional
+DEFINE FIELD OVERWRITE tts_provider ON TABLE speaker_profile TYPE option<string>;
+DEFINE FIELD OVERWRITE tts_model ON TABLE speaker_profile TYPE option<string>;
+
+-- New field: reference to Model registry (profile-level)
+DEFINE FIELD IF NOT EXISTS voice_model ON TABLE speaker_profile TYPE option<record<model>>;
+
+-- Per-speaker TTS override
+DEFINE FIELD IF NOT EXISTS speakers.*.voice_model ON TABLE speaker_profile TYPE option<record<model>>;
+
+-- ===== MIGRATION 15 =====
+-- Migration 15: Add a flexible config object to the credential table.
+-- Stores provider-specific tuning options (e.g. Ollama num_ctx) without a
+-- schema change per option. FLEXIBLE allows arbitrary keys inside the object
+-- on this SCHEMAFULL table; validation stays in the Pydantic Credential model.
+
+DEFINE FIELD config ON credential TYPE option<object> FLEXIBLE;
+
+-- ===== MIGRATION 16 =====
+-- Migration 16: Add optional max_tokens override to episode_profile.
+-- Lets a profile cap (or raise) the output tokens used for outline and
+-- transcript generation, which is passed through to podcast_creator.
+-- The episode_profile table is SCHEMAFULL, so the field must be declared
+-- here for the value to persist.
+
+DEFINE FIELD IF NOT EXISTS max_tokens ON TABLE episode_profile TYPE option<int>;
+
+-- ===== MIGRATION 17 =====
+-- Migration 17: Per-transformation model selection
+
+DEFINE FIELD IF NOT EXISTS model_id ON TABLE transformation TYPE option<record<model>>;
+
+-- ===== MIGRATION 18 =====
+-- Migration 18: Recently viewed timestamps
+-- Adds optional last-viewed timestamps for notebooks and sources.
+
+DEFINE FIELD IF NOT EXISTS last_viewed_at ON TABLE notebook TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS last_viewed_at ON TABLE source TYPE option<datetime>;
+
+-- Indexes backing the recently-viewed query (ORDER BY last_viewed_at DESC LIMIT)
+-- so it does not degrade into a full table scan as data grows.
+DEFINE INDEX IF NOT EXISTS idx_notebook_last_viewed ON TABLE notebook FIELDS last_viewed_at CONCURRENTLY;
+DEFINE INDEX IF NOT EXISTS idx_source_last_viewed ON TABLE source FIELDS last_viewed_at CONCURRENTLY;
+
+-- ===== MIGRATION 19 =====
+-- Migration 19: Timestamp source_insight records
+-- source_insight is SCHEMAFULL but never defined created/updated, so new
+-- insights were stored without timestamps (and clients saw "None").
+-- Mirrors the created/updated definitions used by source, note and notebook.
+-- Existing rows are left untouched (no backfill); the API returns null for them.
+
+DEFINE FIELD IF NOT EXISTS created ON source_insight DEFAULT time::now() VALUE $before OR time::now();
+DEFINE FIELD IF NOT EXISTS updated ON source_insight DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 20 =====
+-- Migration 20: episode_profile.speaker_config references speaker_profile by record ID (#630)
+-- Previously speaker_config stored the speaker profile NAME (a plain string),
+-- so renaming a speaker profile silently broke every episode profile that
+-- referenced it. This converts the field to a record link.
+--
+-- Steps:
+-- 1. Widen the field type so both the legacy strings and the new record
+--    links are valid during the data conversion (the table is SCHEMAFULL).
+-- 2. Convert existing rows: look up the speaker_profile with a matching
+--    name and store its record ID. Orphan references (a name that no longer
+--    matches any speaker_profile) become NONE - the app treats a missing
+--    speaker as "needs setup" and the UI asks the user to pick one.
+-- 3. Tighten the type to option<record<speaker_profile>> so only
+--    speaker_profile record links (or NONE) can be stored from now on.
+--    Note: SurrealDB record links do NOT prevent dangling references -
+--    deleting a speaker profile still leaves the link in place, so the
+--    app must keep resolving speaker_config defensively (it treats an
+--    unresolvable reference the same as NONE: "needs setup").
+
+DEFINE FIELD OVERWRITE speaker_config ON TABLE episode_profile TYPE option<string | record<speaker_profile>>;
+
+UPDATE episode_profile SET speaker_config = (SELECT VALUE id FROM ONLY speaker_profile WHERE name = $parent.speaker_config LIMIT 1) WHERE type::is::string(speaker_config);
+
+DEFINE FIELD OVERWRITE speaker_config ON TABLE episode_profile TYPE option<record<speaker_profile>>;
+
+-- ===== MIGRATION 21 =====
+-- Migration 21: store episode.audio_file relative to PODCASTS_FOLDER (#1030)
+-- audio_file used to hold the absolute path returned by podcast-creator
+-- (str(Path.resolve())), sometimes with a legacy file:// prefix. From this
+-- migration on the app stores the path RELATIVE to PODCASTS_FOLDER
+-- (e.g. "episodes/<uuid>/audio/<uuid>.mp3") and resolves + contains it at a
+-- single choke point (open_notebook/podcasts/audio_paths.py).
+--
+-- Conversion is by known-prefix stripping only, in two steps:
+--   1. Normalize plain "file:///" URIs to absolute paths. Only URIs without
+--      percent-encoding are handled (SurrealQL cannot URL-decode) and only
+--      the empty-host "file:///" form (a "file://host/" URI is not a local
+--      path); anything else keeps its scheme and stays legacy-invalid.
+--   2. Strip EXACTLY ONE known root prefix per row (a single IF/ELSE chain,
+--      so a remainder that happens to start with another prefix is never
+--      stripped twice):
+--        "/app/data/podcasts/"  the shipped Docker layout (WORKDIR /app,
+--                               DATA_FOLDER "./data" resolved at write time)
+--        "/data/podcasts/"      older Docker layout with data mounted at /data
+--        "./data/podcasts/"     CWD-relative forms written by source
+--        "data/podcasts/"       checkouts running from the repo root
+--
+-- Rows under any OTHER root (e.g. a source checkout at a custom absolute
+-- path) stay untouched by design (settled in #1030): the resolve helper
+-- treats any non-relative value as legacy-invalid, preserving the 403/404
+-- behavior #1018's guards give those rows today. No nulling, no flags.
+
+UPDATE episode SET audio_file = string::slice(audio_file, 7) WHERE type::is::string(audio_file) AND string::starts_with(audio_file, "file:///") AND !string::contains(audio_file, "%");
+
+UPDATE episode SET audio_file = IF string::starts_with(audio_file, "/app/data/podcasts/") { string::slice(audio_file, 19) } ELSE IF string::starts_with(audio_file, "/data/podcasts/") { string::slice(audio_file, 15) } ELSE IF string::starts_with(audio_file, "./data/podcasts/") { string::slice(audio_file, 16) } ELSE IF string::starts_with(audio_file, "data/podcasts/") { string::slice(audio_file, 14) } ELSE { audio_file } WHERE type::is::string(audio_file);
+
+-- ===== MIGRATION 22 =====
+-- Migration 22: drop legacy provider/model string fields from podcast profiles (#1107)
+-- Phase 4 of #584. The app has ignored these strings since migration 14
+-- introduced the Model registry references (outline_llm, transcript_llm,
+-- voice_model); their only remaining role was as input to the startup data
+-- migration retry loop (open_notebook/podcasts/migration.py), which this
+-- migration replaces and retires.
+--
+-- Steps:
+-- 1. Best-effort mapping: for profiles whose reference fields are still
+--    empty but whose legacy provider+model strings are set, populate the
+--    reference from a matching `model` record (provider + name + type).
+--    This mirrors the retired Python data migration MINUS the auto-create
+--    path: a migration has no business touching credentials, so profiles
+--    with no matching model record simply stay unresolved. Accepted
+--    trade-off (#1107): those profiles were already non-functional (the app
+--    ignores legacy strings) and the UI already flags them as needing model
+--    selection - the user re-picks models in the profile form once.
+-- 2. Clear the stored legacy values (UNSET while the fields are still
+--    defined, so rows don't keep stale data the schema no longer knows).
+-- 3. Drop the 6 legacy field definitions.
+
+-- Step 1: best-effort mapping (no-op on rows already migrated or with no
+-- legacy strings; a subquery with no match yields NONE, leaving the row
+-- unresolved, which is the accepted outcome).
+UPDATE episode_profile SET outline_llm = (SELECT VALUE id FROM ONLY model WHERE provider = $parent.outline_provider AND name = $parent.outline_model AND type = "language" LIMIT 1) WHERE outline_llm = NONE AND outline_provider != NONE AND outline_provider != "" AND outline_model != NONE AND outline_model != "";
+
+UPDATE episode_profile SET transcript_llm = (SELECT VALUE id FROM ONLY model WHERE provider = $parent.transcript_provider AND name = $parent.transcript_model AND type = "language" LIMIT 1) WHERE transcript_llm = NONE AND transcript_provider != NONE AND transcript_provider != "" AND transcript_model != NONE AND transcript_model != "";
+
+UPDATE speaker_profile SET voice_model = (SELECT VALUE id FROM ONLY model WHERE provider = $parent.tts_provider AND name = $parent.tts_model AND type = "text_to_speech" LIMIT 1) WHERE voice_model = NONE AND tts_provider != NONE AND tts_provider != "" AND tts_model != NONE AND tts_model != "";
+
+-- Step 2: clear stored legacy values before dropping the definitions.
+UPDATE episode_profile UNSET outline_provider, outline_model, transcript_provider, transcript_model;
+
+UPDATE speaker_profile UNSET tts_provider, tts_model;
+
+-- Step 3: drop the legacy field definitions.
+REMOVE FIELD IF EXISTS outline_provider ON TABLE episode_profile;
+REMOVE FIELD IF EXISTS outline_model ON TABLE episode_profile;
+REMOVE FIELD IF EXISTS transcript_provider ON TABLE episode_profile;
+REMOVE FIELD IF EXISTS transcript_model ON TABLE episode_profile;
+REMOVE FIELD IF EXISTS tts_provider ON TABLE speaker_profile;
+REMOVE FIELD IF EXISTS tts_model ON TABLE speaker_profile;
+
+-- ===== MIGRATION 23 =====
+-- Migration 23: Expose Docling formula & vision enrichment toggles (#1131)
+-- content_settings lives on the SCHEMALESS `open_notebook` table, so the new
+-- fields need no DEFINE FIELD. Backfill explicit defaults on the existing
+-- settings record so operators inspect the toggles' current (disabled) state
+-- instead of a missing key. On fresh installs the record does not exist yet and
+-- the Pydantic ContentSettings defaults (both False) apply on first read.
+
+UPDATE open_notebook:content_settings SET docling_formulas = false WHERE docling_formulas = NONE;
+UPDATE open_notebook:content_settings SET docling_vision = false WHERE docling_vision = NONE;
+
+-- ===== MIGRATION 24 =====
+-- Migration 24: notebook-scoped search (#574, #87)
+-- fn::text_search and fn::vector_search gain an optional trailing
+-- $notebook_ids parameter. When it is NONE or empty the functions behave
+-- exactly as before (global search). When it holds notebook record ids, the
+-- result set is limited to sources linked to those notebooks through the
+-- `reference` edge and notes linked through the `artifact` edge. Source
+-- chunks (source_embedding) and insights (source_insight) follow their parent
+-- source. The scoped id lists are resolved once per call, not per row.
+
+REMOVE FUNCTION IF EXISTS fn::text_search;
+
+DEFINE FUNCTION IF NOT EXISTS fn::text_search($query_text: string, $match_count: int, $sources: bool, $show_notes: bool, $notebook_ids: option<array<record<notebook>>>) {
+
+    let $scoped = $notebook_ids != NONE AND array::len($notebook_ids) > 0;
+    let $scoped_sources = IF $scoped { (SELECT VALUE in FROM reference WHERE out IN $notebook_ids) } ELSE { [] };
+    let $scoped_notes = IF $scoped { (SELECT VALUE in FROM artifact WHERE out IN $notebook_ids) } ELSE { [] };
+
+    let $source_title_search =
+        IF $sources {(
+            SELECT id, title,
+            search::highlight('`', '`', 1) as content,
+            id as parent_id,
+            math::max(search::score(1)) AS relevance
+            FROM source
+            WHERE title @1@ $query_text
+              AND (!$scoped OR id IN $scoped_sources)
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $source_embedding_search =
+         IF $sources {(
+            SELECT source.id as id, source.title as title, search::highlight('`', '`', 1) as content, source.id as parent_id, math::max(search::score(1)) AS relevance
+            FROM source_embedding
+            WHERE content @1@ $query_text
+              AND (!$scoped OR source IN $scoped_sources)
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $source_full_search =
+         IF $sources {(
+            SELECT id, title, search::highlight('`', '`', 1) as content, id as parent_id, math::max(search::score(1)) AS relevance
+            FROM source
+            WHERE full_text @1@ $query_text
+              AND (!$scoped OR id IN $scoped_sources)
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $source_insight_search =
+         IF $sources {(
+             SELECT id, insight_type + " - " + (source.title OR '') as title, search::highlight('`', '`', 1) as content, id as parent_id,  math::max(search::score(1)) AS relevance
+            FROM source_insight
+            WHERE content @1@ $query_text
+              AND (!$scoped OR source IN $scoped_sources)
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $note_title_search =
+         IF $show_notes {(
+             SELECT id, title, search::highlight('`', '`', 1) as content,  id as parent_id, math::max(search::score(1)) AS relevance
+            FROM note
+            WHERE title @1@ $query_text
+              AND (!$scoped OR id IN $scoped_notes)
+            GROUP BY id)}
+        ELSE { [] };
+
+     let $note_content_search =
+         IF $show_notes {(
+             SELECT id, title, search::highlight('`', '`', 1) as content,  id as parent_id, math::max(search::score(1)) AS relevance
+            FROM note
+            WHERE content @1@ $query_text
+              AND (!$scoped OR id IN $scoped_notes)
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $source_chunk_results = array::union($source_embedding_search, $source_full_search);
+
+    let $source_asset_results = array::union($source_title_search, $source_insight_search);
+
+    let $source_results = array::union($source_chunk_results, $source_asset_results );
+    let $note_results = array::union($note_title_search, $note_content_search );
+    let $final_results = array::union($source_results, $note_results );
+
+        RETURN (select id, parent_id, title, math::max(relevance) as relevance
+        from $final_results where id is not None
+        group by id, parent_id, title ORDER BY relevance DESC LIMIT $match_count);
+
+};
+
+
+REMOVE FUNCTION IF EXISTS fn::vector_search;
+
+DEFINE FUNCTION IF NOT EXISTS fn::vector_search($query: array<float>, $match_count: int, $sources: bool, $show_notes: bool, $min_similarity: float, $notebook_ids: option<array<record<notebook>>>) {
+
+    let $scoped = $notebook_ids != NONE AND array::len($notebook_ids) > 0;
+    let $scoped_sources = IF $scoped { (SELECT VALUE in FROM reference WHERE out IN $notebook_ids) } ELSE { [] };
+    let $scoped_notes = IF $scoped { (SELECT VALUE in FROM artifact WHERE out IN $notebook_ids) } ELSE { [] };
+
+    let $source_embedding_search =
+        IF $sources {(
+            SELECT
+                source.id as id,
+                source.title as title,
+                content,
+                source.id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM source_embedding
+            WHERE embedding != none and array::len(embedding)=array::len($query) AND
+                 vector::similarity::cosine(embedding, $query) >= $min_similarity
+              AND (!$scoped OR source IN $scoped_sources)
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+    let $source_insight_search =
+        IF $sources {(
+            SELECT
+                id,
+                insight_type + ' - ' + (source.title OR '') as title,
+                content,
+                source.id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM source_insight
+             WHERE embedding != none and array::len(embedding)=array::len($query) AND
+            vector::similarity::cosine(embedding, $query) >= $min_similarity
+              AND (!$scoped OR source IN $scoped_sources)
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+
+    let $note_content_search =
+        IF $show_notes {(
+            SELECT
+                id,
+                title,
+                content,
+                id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM note
+            WHERE embedding != none and array::len(embedding)=array::len($query) AND
+            vector::similarity::cosine(embedding, $query) >= $min_similarity
+              AND (!$scoped OR id IN $scoped_notes)
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+
+    let $all_results = array::union(
+        array::union($source_embedding_search, $source_insight_search),
+        $note_content_search
+    );
+
+
+    RETURN (select id, parent_id, title, math::max(similarity) as similarity,
+    array::flatten(content) as matches
+    from $all_results where id is not None
+    group by id, parent_id, title ORDER BY similarity DESC LIMIT $match_count);
+
+};
+
+-- ===== MIGRATION 25 =====
+-- Migration 25: resolve text-search insight hits to their parent source (#1312).
+REMOVE FUNCTION IF EXISTS fn::text_search;
+
+DEFINE FUNCTION IF NOT EXISTS fn::text_search($query_text: string, $match_count: int, $sources: bool, $show_notes: bool, $notebook_ids: option<array<record<notebook>>>) {
+
+    let $scoped = $notebook_ids != NONE AND array::len($notebook_ids) > 0;
+    let $scoped_sources = IF $scoped { (SELECT VALUE in FROM reference WHERE out IN $notebook_ids) } ELSE { [] };
+    let $scoped_notes = IF $scoped { (SELECT VALUE in FROM artifact WHERE out IN $notebook_ids) } ELSE { [] };
+
+    let $source_title_search =
+        IF $sources {(
+            SELECT id, title,
+            search::highlight('`', '`', 1) as content,
+            id as parent_id,
+            math::max(search::score(1)) AS relevance
+            FROM source
+            WHERE title @1@ $query_text
+              AND (!$scoped OR id IN $scoped_sources)
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $source_embedding_search =
+         IF $sources {(
+            SELECT source.id as id, source.title as title, search::highlight('`', '`', 1) as content, source.id as parent_id, math::max(search::score(1)) AS relevance
+            FROM source_embedding
+            WHERE content @1@ $query_text
+              AND (!$scoped OR source IN $scoped_sources)
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $source_full_search =
+         IF $sources {(
+            SELECT id, title, search::highlight('`', '`', 1) as content, id as parent_id, math::max(search::score(1)) AS relevance
+            FROM source
+            WHERE full_text @1@ $query_text
+              AND (!$scoped OR id IN $scoped_sources)
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $source_insight_search =
+         IF $sources {(
+             SELECT id, insight_type + " - " + (source.title OR '') as title, search::highlight('`', '`', 1) as content, source.id as parent_id,  math::max(search::score(1)) AS relevance
+            FROM source_insight
+            WHERE content @1@ $query_text
+              AND (!$scoped OR source IN $scoped_sources)
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $note_title_search =
+         IF $show_notes {(
+             SELECT id, title, search::highlight('`', '`', 1) as content,  id as parent_id, math::max(search::score(1)) AS relevance
+            FROM note
+            WHERE title @1@ $query_text
+              AND (!$scoped OR id IN $scoped_notes)
+            GROUP BY id)}
+        ELSE { [] };
+
+     let $note_content_search =
+         IF $show_notes {(
+             SELECT id, title, search::highlight('`', '`', 1) as content,  id as parent_id, math::max(search::score(1)) AS relevance
+            FROM note
+            WHERE content @1@ $query_text
+              AND (!$scoped OR id IN $scoped_notes)
+            GROUP BY id)}
+        ELSE { [] };
+
+    let $source_chunk_results = array::union($source_embedding_search, $source_full_search);
+
+    let $source_asset_results = array::union($source_title_search, $source_insight_search);
+
+    let $source_results = array::union($source_chunk_results, $source_asset_results );
+    let $note_results = array::union($note_title_search, $note_content_search );
+    let $final_results = array::union($source_results, $note_results );
+
+        RETURN (select id, parent_id, title, math::max(relevance) as relevance
+        from $final_results where id is not None
+        group by id, parent_id, title ORDER BY relevance DESC LIMIT $match_count);
+
+};
+
+-- ===== MIGRATION 26 =====
+-- Migration 26: Site crawling - add `site` table and link crawled sources (ADR-008)
+-- The `site` table stores crawl configuration and lifecycle state, read/written by
+-- the `crawl_site` command and the /sites API router.
+
+DEFINE TABLE IF NOT EXISTS site SCHEMAFULL;
+
+DEFINE FIELD IF NOT EXISTS url ON TABLE site TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS name ON TABLE site TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS restrict_to_origin ON TABLE site TYPE option<bool> DEFAULT True;
+DEFINE FIELD IF NOT EXISTS follow_sitemap ON TABLE site TYPE option<bool> DEFAULT True;
+DEFINE FIELD IF NOT EXISTS respect_robots_txt ON TABLE site TYPE option<bool> DEFAULT True;
+DEFINE FIELD IF NOT EXISTS max_pages ON TABLE site TYPE option<int> DEFAULT 50;
+DEFINE FIELD IF NOT EXISTS user_agent ON TABLE site TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS status ON TABLE site TYPE option<string> DEFAULT 'idle';
+DEFINE FIELD IF NOT EXISTS last_run_at ON TABLE site TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS last_run_duration ON TABLE site TYPE option<float>;
+DEFINE FIELD IF NOT EXISTS last_error ON TABLE site TYPE option<string>;
+
+DEFINE FIELD IF NOT EXISTS created ON site DEFAULT time::now() VALUE $before OR time::now();
+DEFINE FIELD IF NOT EXISTS updated ON site DEFAULT time::now() VALUE time::now();
+
+-- Soft link from crawled sources back to their site. Optional on purpose: a site
+-- deletion nulls the link instead of cascading, so sources survive site removal.
+DEFINE FIELD IF NOT EXISTS site_id ON TABLE source TYPE option<record<site>>;
+-- ===== MIGRATION 27 =====
+-- Migration 27: force-reinstall the scoped fn::vector_search (#574, #87)
+-- Migration 24 stamped the version row even though this DEFINE failed on the
+-- applied tree (runtime errors inside one-line SurrealQL batches do not raise
+-- through the AsyncMigration runner, so a stamp proves only that the queries
+-- were accepted, not that every statement executed). The result: live DBs carry
+-- the pre-scoped 5-arg fn::vector_search while the app now calls it with the
+-- $notebook_ids argument. This migration re-applies the exact scoped definition
+-- idempotently (REMOVE + DEFINE IF NOT EXISTS), so re-running it is safe.
+
+REMOVE FUNCTION IF EXISTS fn::vector_search;
+
+DEFINE FUNCTION IF NOT EXISTS fn::vector_search($query: array<float>, $match_count: int, $sources: bool, $show_notes: bool, $min_similarity: float, $notebook_ids: option<array<record<notebook>>>) {
+
+    let $scoped = $notebook_ids != NONE AND array::len($notebook_ids) > 0;
+    let $scoped_sources = IF $scoped { (SELECT VALUE in FROM reference WHERE out IN $notebook_ids) } ELSE { [] };
+    let $scoped_notes = IF $scoped { (SELECT VALUE in FROM artifact WHERE out IN $notebook_ids) } ELSE { [] };
+
+    let $source_embedding_search =
+        IF $sources {(
+            SELECT
+                source.id as id,
+                source.title as title,
+                content,
+                source.id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM source_embedding
+            WHERE embedding != none and array::len(embedding)=array::len($query) AND
+                 vector::similarity::cosine(embedding, $query) >= $min_similarity
+              AND (!$scoped OR source IN $scoped_sources)
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+    let $source_insight_search =
+        IF $sources {(
+            SELECT
+                id,
+                insight_type + ' - ' + (source.title OR '') as title,
+                content,
+                source.id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM source_insight
+             WHERE embedding != none and array::len(embedding)=array::len($query) AND
+            vector::similarity::cosine(embedding, $query) >= $min_similarity
+              AND (!$scoped OR source IN $scoped_sources)
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+
+    let $note_content_search =
+        IF $show_notes {(
+            SELECT
+                id,
+                title,
+                content,
+                id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM note
+            WHERE embedding != none and array::len(embedding)=array::len($query) AND
+            vector::similarity::cosine(embedding, $query) >= $min_similarity
+              AND (!$scoped OR id IN $scoped_notes)
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+
+    let $all_results = array::union(
+        array::union($source_embedding_search, $source_insight_search),
+        $note_content_search
+    );
+
+
+    RETURN (select id, parent_id, title, math::max(similarity) as similarity,
+    array::flatten(content) as matches
+    from $all_results where id is not None
+    group by id, parent_id, title ORDER BY similarity DESC LIMIT $match_count);
+
+};
+-- ===== MIGRATION 28 =====
+-- Migration 28: HNSW vector index + KNN rewrite of fn::vector_search
+-- (A1 experiment-1 step 1, re-locked HNSW-first 2026-10-07)
+--
+-- Replaces migration 27's exact sequential cosine scan with a graph-driven HNSW
+-- search while keeping the fn output shape byte-identical:
+--   id, parent_id, title, math::max(similarity),
+--   array::flatten(content) as matches
+-- grouped by id, parent_id, title, ordered by similarity DESC, LIMIT $match_count.
+--
+-- Constraints proven on live SurrealDB 2.7 (docs/7-DEVELOPMENT/perf-audit.md):
+--   * The HNSW index dimension must equal the embedder dimension (1024).
+--     Wrong-dimension inserts are rejected at write time, so every indexed row
+--     is a valid vector; the migration-27 `embedding != NONE` guard is dropped
+--     (index rows always have embeddings).
+--   * <|K, EF|> requires unsigned-int literals (variables are a parse error)
+--     and EF must be >= K. K=200/EF=200 covers match_count <= 100 (API default)
+--     plus headroom; rows beyond the fetch window are a documented approximation.
+--   * Scope / threshold filters MUST live in an outer wrapper: on 2.7 they
+--     degrade the inner plan to src-index iteration (or return wrong rows).
+--   * The `array::len(embedding)=array::len($query)` guard from 27 is dropped:
+--     EXPLAIN proves it forces Iterate Table + Fallback, killing HNSW.
+
+REMOVE FUNCTION IF EXISTS fn::vector_search;
+
+DEFINE INDEX IF NOT EXISTS idx_source_embedding_hnsw ON source_embedding FIELDS embedding HNSW DIMENSION 1024 DIST COSINE TYPE F32 EFC 40 M 12;
+DEFINE INDEX IF NOT EXISTS idx_source_insight_hnsw ON source_insight FIELDS embedding HNSW DIMENSION 1024 DIST COSINE TYPE F32 EFC 40 M 12;
+DEFINE INDEX IF NOT EXISTS idx_note_hnsw ON note FIELDS embedding HNSW DIMENSION 1024 DIST COSINE TYPE F32 EFC 40 M 12;
+
+DEFINE FUNCTION IF NOT EXISTS fn::vector_search($query: array<float>, $match_count: int, $sources: bool, $show_notes: bool, $min_similarity: float, $notebook_ids: option<array<record<notebook>>>) {
+
+    let $scoped = $notebook_ids != NONE AND array::len($notebook_ids) > 0;
+    let $scoped_sources = IF $scoped { (SELECT VALUE in FROM reference WHERE out IN $notebook_ids) } ELSE { [] };
+    let $scoped_notes = IF $scoped { (SELECT VALUE in FROM artifact WHERE out IN $notebook_ids) } ELSE { [] };
+
+    let $source_embedding_search =
+        IF $sources {(
+            SELECT id, parent_id, title, content, similarity FROM (
+                SELECT
+                    source.id AS id,
+                    source.title AS title,
+                    content,
+                    source.id AS parent_id,
+                    source AS scope_key,
+                    vector::similarity::cosine(embedding, $query) AS similarity
+                FROM source_embedding
+                WHERE embedding <|200,200|> $query
+            )
+            WHERE (!$scoped OR scope_key IN $scoped_sources) AND similarity >= $min_similarity
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+    let $source_insight_search =
+        IF $sources {(
+            SELECT id, parent_id, title, content, similarity FROM (
+                SELECT
+                    id,
+                    insight_type + ' - ' + (source.title OR '') AS title,
+                    content,
+                    source.id AS parent_id,
+                    source AS scope_key,
+                    vector::similarity::cosine(embedding, $query) AS similarity
+                FROM source_insight
+                WHERE embedding <|200,200|> $query
+            )
+            WHERE (!$scoped OR scope_key IN $scoped_sources) AND similarity >= $min_similarity
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+    let $note_content_search =
+        IF $show_notes {(
+            SELECT id, parent_id, title, content, similarity FROM (
+                SELECT
+                    id,
+                    title,
+                    content,
+                    id AS parent_id,
+                    vector::similarity::cosine(embedding, $query) AS similarity
+                FROM note
+                WHERE embedding <|200,200|> $query
+            )
+            WHERE (!$scoped OR id IN $scoped_notes) AND similarity >= $min_similarity
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+    let $all_results = array::union(
+        array::union($source_embedding_search, $source_insight_search),
+        $note_content_search
+    );
+
+    RETURN (
+        SELECT id, parent_id, title, math::max(similarity) as similarity,
+               array::flatten(content) as matches
+        FROM $all_results
+        WHERE id is not None
+        GROUP BY id, parent_id, title
+        ORDER BY similarity DESC
+        LIMIT $match_count
+    );
+
+};
+-- ===== MIGRATION 29 =====
+-- Migration 29: durable seal of the A1 step-1 rejection (HNSW + KNN).
+--
+-- Migration 28 (HNSW vector indexes + KNN rewrite of fn::vector_search) was
+-- REJECTED at the A1 step-1 keep/rollback gate: parity failed on live data
+-- (test85 22 -> 17 hits, fixture 4 -> 0 hits) because the inner KNN window is
+-- a global per-table window of K=200/EF=200 candidates applied BEFORE the
+-- scope/threshold filter (recall cliff: worst-sim ~0.4289, fixture hits
+-- 0.4036-0.4189 all fall below the window floor). Root cause + evidence:
+--   docs/7-DEVELOPMENT/perf-audit.md
+--
+-- The live DB was rolled back to migration 27 (exact sequential-cosine scan,
+-- no HNSW) and re-verified at full parity (test85 = 22, fixture = 4). This
+-- migration makes that rollback DURABLE: it re-applies the exact-scan
+-- fn::vector_search and removes the HNSW indexes, so any database that runs
+-- the chain 27 -> 28 -> 29 (and any future deploy) terminally lands in the
+-- rejected-safe state at version 29. Statement content is identical to
+-- 28_down.surrealql and is idempotent (IF EXISTS / IF NOT EXISTS): safe to run
+-- whether or not migration 28's HNSW state is present.
+--
+-- Migration 28's files stay in history unchanged (immutable after landing on
+-- main). 29 seals them; 29_down.surrealql restores migration 28's HNSW + KNN
+-- state so the pair is fully reversible.
+
+REMOVE FUNCTION IF EXISTS fn::vector_search;
+
+REMOVE INDEX IF EXISTS idx_source_embedding_hnsw ON source_embedding;
+REMOVE INDEX IF EXISTS idx_source_insight_hnsw ON source_insight;
+REMOVE INDEX IF EXISTS idx_note_hnsw ON note;
+
+DEFINE FUNCTION IF NOT EXISTS fn::vector_search($query: array<float>, $match_count: int, $sources: bool, $show_notes: bool, $min_similarity: float, $notebook_ids: option<array<record<notebook>>>) {
+
+    let $scoped = $notebook_ids != NONE AND array::len($notebook_ids) > 0;
+    let $scoped_sources = IF $scoped { (SELECT VALUE in FROM reference WHERE out IN $notebook_ids) } ELSE { [] };
+    let $scoped_notes = IF $scoped { (SELECT VALUE in FROM artifact WHERE out IN $notebook_ids) } ELSE { [] };
+
+    let $source_embedding_search =
+        IF $sources {(
+            SELECT
+                source.id as id,
+                source.title as title,
+                content,
+                source.id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM source_embedding
+            WHERE embedding != none and array::len(embedding)=array::len($query) AND
+                 vector::similarity::cosine(embedding, $query) >= $min_similarity
+              AND (!$scoped OR source IN $scoped_sources)
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+    let $source_insight_search =
+        IF $sources {(
+            SELECT
+                id,
+                insight_type + ' - ' + (source.title OR '') as title,
+                content,
+                source.id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM source_insight
+             WHERE embedding != none and array::len(embedding)=array::len($query) AND
+            vector::similarity::cosine(embedding, $query) >= $min_similarity
+              AND (!$scoped OR source IN $scoped_sources)
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+    let $note_content_search =
+        IF $show_notes {(
+            SELECT
+                id,
+                title,
+                content,
+                id as parent_id,
+                vector::similarity::cosine(embedding, $query) as similarity
+            FROM note
+            WHERE embedding != none and array::len(embedding)=array::len($query) AND
+            vector::similarity::cosine(embedding, $query) >= $min_similarity
+              AND (!$scoped OR id IN $scoped_notes)
+            ORDER BY similarity DESC
+            LIMIT $match_count
+        )}
+        ELSE { [] };
+
+    let $all_results = array::union(
+        array::union($source_embedding_search, $source_insight_search),
+        $note_content_search
+    );
+
+    RETURN (select id, parent_id, title, math::max(similarity) as similarity,
+    array::flatten(content) as matches
+    from $all_results where id is not None
+    group by id, parent_id, title ORDER BY similarity DESC LIMIT $match_count);
+
+};
+-- ===== MIGRATION 30 =====
+-- Migration 30: focus_session table for pomodoro session leases (P5).
+-- A running focus session vetoes hibernate like a leased worker job.
+-- Sessions are immutable once ended (done/cancelled); history is append-only.
+
+DEFINE TABLE IF NOT EXISTS focus_session SCHEMAFULL;
+
+DEFINE FIELD IF NOT EXISTS notebook_id ON TABLE focus_session TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS preset ON TABLE focus_session TYPE string;
+DEFINE FIELD IF NOT EXISTS planned_seconds ON TABLE focus_session TYPE int;
+DEFINE FIELD IF NOT EXISTS status ON TABLE focus_session TYPE string;
+DEFINE FIELD IF NOT EXISTS started_at ON TABLE focus_session TYPE datetime DEFAULT time::now();
+DEFINE FIELD IF NOT EXISTS ended_at ON TABLE focus_session TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS created ON focus_session DEFAULT time::now() VALUE $before OR time::now();
+DEFINE FIELD IF NOT EXISTS updated ON focus_session DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 31 =====
+-- Migration 31: flashcard bank for the review system (P3).
+-- Single table, status-driven lifecycle: draft -> approved -> tombstoned.
+-- Tombstones exclude from reviews/exports; they are never hard-deleted here
+-- (Anki-side copies need manual deletion - see ticket P6).
+
+DEFINE TABLE IF NOT EXISTS flashcard SCHEMAFULL;
+
+DEFINE FIELD IF NOT EXISTS source_id ON TABLE flashcard TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS model ON TABLE flashcard TYPE string;
+DEFINE FIELD IF NOT EXISTS front ON TABLE flashcard TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS back ON TABLE flashcard TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS cloze_text ON TABLE flashcard TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS tags ON TABLE flashcard TYPE array<string> DEFAULT [];
+DEFINE FIELD IF NOT EXISTS guid ON TABLE flashcard TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS status ON TABLE flashcard TYPE string DEFAULT "draft";
+DEFINE FIELD IF NOT EXISTS created ON flashcard DEFAULT time::now() VALUE $before OR time::now();
+DEFINE FIELD IF NOT EXISTS updated ON flashcard DEFAULT time::now() VALUE time::now();
+
+DEFINE INDEX IF NOT EXISTS flashcard_guid ON TABLE flashcard COLUMNS guid UNIQUE;
+
+-- ===== MIGRATION 32 =====
+-- Migration 32: FSRS persistence for the review system (P4).
+-- flashcard.fsrs_json holds the py-fsrs Card JSON (null until first review);
+-- revlog rows are minimal columns (optimizer input reconstructs from the
+-- rating sequence + timestamps later).
+
+DEFINE FIELD IF NOT EXISTS fsrs_json ON TABLE flashcard TYPE option<object>;
+
+DEFINE TABLE IF NOT EXISTS revlog SCHEMAFULL;
+
+DEFINE FIELD IF NOT EXISTS card_id ON TABLE revlog TYPE string;
+DEFINE FIELD IF NOT EXISTS rating ON TABLE revlog TYPE string;
+DEFINE FIELD IF NOT EXISTS reviewed_at ON TABLE revlog DEFAULT time::now() VALUE $before OR time::now();
+DEFINE FIELD IF NOT EXISTS duration_ms ON TABLE revlog TYPE int DEFAULT 0;
+DEFINE FIELD IF NOT EXISTS created ON revlog DEFAULT time::now() VALUE $before OR time::now();
+DEFINE FIELD IF NOT EXISTS updated ON revlog DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 33 =====
+-- Migration 33: repair flashcard.fsrs_json, which silently discarded writes.
+--
+-- SurrealDB 2.7.0 empties object values on a SCHEMAFULL table when the
+-- field has no nested FIELD definitions, UNLESS the definition is marked
+-- FLEXIBLE. Migration 32 declared:
+--
+--     DEFINE FIELD fsrs_json ON TABLE flashcard TYPE option<object>;
+--
+-- which accepts the write, reports OK, and stores `{}`. Every FSRS grade
+-- therefore computed a correct schedule, returned it to the caller, wrote
+-- an empty object, and the card stayed due forever. Found by running the
+-- review flow on-device, not by a test - tests/test_review_store.py stubs
+-- repo_query, so the write path was never exercised.
+--
+-- Reproduced in isolation on 2.7.0, SCHEMAFULL table, object value written,
+-- testing both whether a *missing* field is accepted and whether content
+-- survives:
+--
+--     TYPE option<object>                 -> NONE ok, content {}   (lost)
+--     TYPE object, no nested defs          -> NONE ok, content {}   (lost)
+--     TYPE any                            -> NONE ok, content {}   (lost)
+--     TYPE option<object> DEFAULT NONE    -> NONE ok, content {}   (lost)
+--     TYPE object FLEXIBLE                -> NONE REJECTED, content ok
+--     TYPE option<object> FLEXIBLE        -> NONE ok, content ok   <- this
+--     TYPE any FLEXIBLE                   -> NONE ok, content ok
+--
+-- Both halves matter. FLEXIBLE is what stops the content being emptied,
+-- but plain `TYPE object FLEXIBLE` rejects NONE, and _prepare_save_data
+-- omits every None field, so a card created before its first review has no
+-- fsrs_json at all. `option<>` is what allows that absence.
+--
+-- FLEXIBLE rather than explicit nested fields on purpose: the dict shape
+-- belongs to py-fsrs, not to us, so pinning the schema to today's seven
+-- keys would break the first time that library adds or renames one.
+
+DEFINE FIELD OVERWRITE fsrs_json ON TABLE flashcard TYPE option<object> FLEXIBLE;
+-- ===== MIGRATION 34 =====
+-- Migration 34: let revlog.reviewed_at carry a supplied value.
+--
+-- Migration 32 declared:
+--
+--   DEFINE FIELD reviewed_at ON revlog DEFAULT time::now()
+--       VALUE $before OR time::now();
+--
+-- A field's VALUE clause is evaluated after the statement's input and
+-- REPLACES it. So `CREATE revlog SET ... reviewed_at = <anything>` does not
+-- write that value - it writes the current time. Measured:
+--
+--   CREATE revlog SET reviewed_at = '2020-01-01T00:00:00+00:00'
+--   -> stored reviewed_at = 2026-10-13T11:43:23  (the insert time)
+--
+-- The app's own writes were never affected: record_grade() already passes
+-- time::now() explicitly, which is the same thing. It only breaks when
+-- something needs to import a review that happened *earlier* - which is
+-- precisely what sync does.
+--
+-- Two consequences, both bad:
+--   1. Review history is falsified on the receiving device. Every imported
+--      review is timestamped at import, so "what did I study last week"
+--      becomes "what did I import last week", and any future scheduling
+--      replay from the log reads the wrong intervals.
+--   2. Deduplication can never match, because every import has a unique
+--      timestamp. The revlog grows without bound on every sync.
+--
+-- DROP VALUE and keep DEFAULT: a supplied value now wins, and an absent
+-- one still falls back to time::now(). Revlog rows are append-only and
+-- never updated, so $before had nothing to preserve here.
+
+DEFINE FIELD OVERWRITE reviewed_at ON TABLE revlog TYPE datetime DEFAULT time::now();
+-- ===== MIGRATION 35 =====
+-- Migration 35: let `updated` carry a supplied value on the synced tables.
+--
+-- Same shape of problem as migration 34, one layer over. These fields read:
+--
+--   DEFINE FIELD updated ON flashcard DEFAULT time::now() VALUE time::now();
+--
+-- and a field's VALUE clause is evaluated after the statement's input and
+-- REPLACES it. So no write can ever set `updated` to anything other than
+-- the instant of the write - including the sync importer, which needs to
+-- preserve the other device's actual edit time.
+--
+-- Consequence on a real pull:
+--
+--   repo file   updated = 2026-10-14T09:00:00   (the PC's edit)
+--   phone DB    updated = 2026-10-13T17:10:04   (the import moment)
+--
+-- Two costs:
+--
+--   1. Guaranteed churn. The phone's next export writes its own `updated`
+--      and `written_by`, so every push/pull cycle produces two commits
+--      flipping those fields back and forth. History fills with noise.
+--   2. Silent loss under clock skew. Sync resolves conflicts by comparing
+--      `updated`. A record imported at T looks newer than any edit made
+--      before T, so a PC edit timestamped T-1h is skipped as "stale" and
+--      dropped with no message. The import moment has no relationship to
+--      the content's real age.
+--
+-- Scoped to flashcard and note deliberately - the two tables sync owns.
+-- `source`, `episode`, `notebook`, `transformation`, `focus_session`,
+-- `site` and `revlog` keep the existing definition. Their raw writers are
+-- mostly embedding updates, and some of those callers may reasonably
+-- expect `updated` to move; changing eight tables to fix two would trade a
+-- known problem for an unmeasured one. `episode_profile` and
+-- `speaker_profile` already declare `TYPE datetime DEFAULT time::now()`
+-- with no VALUE clause, so this brings two tables in line with existing
+-- practice rather than inventing a new one.
+--
+-- Safe to drop VALUE here because every model write supplies the field:
+-- `ObjectModel.save()` sets `updated` explicitly, and so do `repo_create`
+-- and `repo_update`. The only raw writer of these tables is
+-- `UPDATE $record_id SET embedding = $embedding`
+-- (commands/embedding_commands.py:143), which sets only the embedding -
+-- and an embedding write should not move a note's content age anyway.
+
+DEFINE FIELD OVERWRITE updated ON TABLE flashcard TYPE datetime DEFAULT time::now();
+DEFINE FIELD OVERWRITE updated ON TABLE note TYPE datetime DEFAULT time::now();
+-- ===== MIGRATION 36 =====
+-- Migration 36: chat transcripts become records, not a checkpoint blob.
+--
+-- Why
+--
+-- A conversation lives only in `data/sqlite-db/checkpoints.sqlite`, read
+-- through `chat_graph.get_state()`. That is a LangGraph-internal
+-- serialisation: opaque, keyed by internal channel names, and coupled to
+-- the installed LangGraph version. Two of them cannot be merged - there
+-- is no union over a checkpoint - which means a chat session cannot be
+-- synced at all, only discarded and re-typed on the other device.
+--
+-- The checkpoint is not going away. It remains the resume cache that
+-- makes a long conversation cheap to continue; it just stops being the
+-- only copy. This table is the durable, mergeable record.
+--
+-- `id` is the merge key. It is generated once, at creation, and carried
+-- across devices, so syncing is an append-only union on record id -
+-- the same shape the revlog already uses for review history, and the
+-- reason both devices can append to one conversation with no conflict.
+--
+-- `seq` is the position within the session at write time. It orders a
+-- transcript for display; it is NOT a merge key. Two devices appending
+-- to the same conversation assign overlapping `seq` values, and that is
+-- expected - order falls back to `created`, then to id.
+
+-- Plain SCHEMAFULL, like every other table here. FLEXIBLE is for object
+-- *fields* in this schema (migration 15); a table declaring it is a parse
+-- error on SurrealDB 2.7. Every field below is declared, so nothing
+-- can be dropped silently.
+DEFINE TABLE IF NOT EXISTS chat_message SCHEMAFULL;
+
+DEFINE FIELD IF NOT EXISTS session ON chat_message TYPE record<chat_session>;
+DEFINE FIELD IF NOT EXISTS seq ON chat_message TYPE int;
+DEFINE FIELD IF NOT EXISTS role ON chat_message TYPE string
+    ASSERT $value IN ['human', 'ai', 'system'];
+DEFINE FIELD IF NOT EXISTS content ON chat_message TYPE string;
+DEFINE FIELD IF NOT EXISTS created ON chat_message TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- One row per id (record ID is auto-indexed in SurrealDB 4.x).
+-- DEFINE INDEX IF NOT EXISTS chat_message_id ON chat_message FIELDS id UNIQUE;
+
+-- Every read is "this session's messages, in order".
+DEFINE INDEX IF NOT EXISTS chat_message_session ON chat_message FIELDS session;
+-- ===== MIGRATION 37 =====
+-- Migration 37: DeepSeek session series (A1) + one-way delete (A3).
+--
+-- Why
+--
+-- open-notebook-plusplus wires DeepSeek-web (free tier) as the primary
+-- inference path for notebook chat and other classified sessions
+-- (insight, embedding, tiny_training, podcast, flashcard, stt, tts,
+-- search, source_chat). Each ON++ session maps to a *series* of DeepSeek
+-- web sessions (~1M token cap each). When a session approaches the cap,
+-- a continuation session is spun up and the old DeepSeek session is
+-- auto-deleted (A3 one-way delete: ON++ delete cascades to DeepSeek,
+-- never the reverse).
+--
+-- This table tracks the mapping ON++ session <-> DeepSeek web session,
+-- token budget per DeepSeek session, and the continuation chain.
+-- `chat_session` gains `deepseek_session_series_id` pointing at the root
+-- DeepSeek session of the series.
+
+DEFINE TABLE IF NOT EXISTS deepseek_sessions SCHEMAFULL;
+
+DEFINE FIELD IF NOT EXISTS notebook_id ON deepseek_sessions TYPE string;
+DEFINE FIELD IF NOT EXISTS deepseek_session_id ON deepseek_sessions TYPE string;
+DEFINE FIELD IF NOT EXISTS classification ON deepseek_sessions TYPE string;
+DEFINE FIELD IF NOT EXISTS token_count ON deepseek_sessions TYPE number DEFAULT 0;
+DEFINE FIELD IF NOT EXISTS parent_deepseek_session_id ON deepseek_sessions TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS status ON deepseek_sessions TYPE string DEFAULT 'active';
+DEFINE FIELD IF NOT EXISTS created_at ON deepseek_sessions TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD IF NOT EXISTS last_used_at ON deepseek_sessions TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE INDEX IF NOT EXISTS deepseek_sessions_notebook ON deepseek_sessions FIELDS notebook_id;
+DEFINE INDEX IF NOT EXISTS deepseek_sessions_classification ON deepseek_sessions FIELDS classification;
+DEFINE INDEX IF NOT EXISTS deepseek_sessions_parent ON deepseek_sessions FIELDS parent_deepseek_session_id;
+
+-- One row per (notebook_id, deepseek_session_id): no duplicate series rows.
+DEFINE INDEX IF NOT EXISTS deepseek_sessions_unique ON deepseek_sessions FIELDS deepseek_session_id UNIQUE;
+
+-- Link each chat session to its DeepSeek session series root.
+DEFINE FIELD IF NOT EXISTS deepseek_session_series_id ON chat_session TYPE option<string>;
+
+-- ===== MIGRATION 38 =====
+-- Migration 38: Notebook as course (Phase 2)
+--
+-- Why
+--
+-- open-notebook-plusplus treats notebooks as courses/subjects. Each notebook
+-- gains a field classification (art, music, biology, astronomy, geography,
+-- general, cultural, custom, unused), an expected completion duration, and a
+-- curated flag distinguishing ON++ dynamic courses from custom freeform ones.
+-- Custom (non-curated) courses are excluded from spiderweb chart metrics.
+
+-- Field classification for notebook-as-course
+DEFINE FIELD IF NOT EXISTS field ON TABLE notebook TYPE option<string>;
+
+-- Expected completion duration in days
+DEFINE FIELD IF NOT EXISTS expected_completion_duration ON TABLE notebook TYPE option<number>;
+
+-- Curated flag: True = ON++ dynamic course, False = custom freeform course
+DEFINE FIELD IF NOT EXISTS curated ON TABLE notebook TYPE option<bool>;
+
+-- Index for field-based filtering (course library browse by field)
+DEFINE INDEX IF NOT EXISTS idx_notebook_field ON TABLE notebook FIELDS field CONCURRENTLY;
+
+-- ===== MIGRATION 39 =====
+-- Migration 39: Chat message edit metadata (edit-and-resend flow).
+--
+-- Why
+--
+-- ON++ lets a user edit a previously sent human message and resend it.
+-- Editing deletes the continuations that followed the message, bumps an
+-- edit counter (max 4 edits), and re-sends the edited prompt through the
+-- model. The edit count, the edit timestamp, and the original content
+-- have to live on the chat_message row so the UI can show "edited" and
+-- enforce the cap.
+--
+-- Migration 36 declared chat_message SCHEMAFULL with only session/seq/
+-- role/content/created. In a SCHEMAFULL table, SurrealDB silently drops
+-- any field that is not DEFINE FIELD'd - so the edit metadata written by
+-- persist_chat_messages/update_chat_message was being thrown away, and
+-- the 4-edit limit could never trigger. This migration declares the
+-- missing fields.
+
+DEFINE FIELD IF NOT EXISTS edit_count ON chat_message TYPE int DEFAULT 0;
+
+DEFINE FIELD IF NOT EXISTS edited_at ON chat_message TYPE option<datetime>;
+
+DEFINE FIELD IF NOT EXISTS original_content ON chat_message TYPE option<string>;
+
+DEFINE FIELD IF NOT EXISTS updated ON chat_message TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 40 =====
+-- Migration 40: Credential.local_path for local model files.
+--
+-- Why
+--
+-- Local models (Ollama GGUFs via llama-server, Whisper .bin, Piper/Kokoro
+-- .onnx) are referenced by absolute filesystem path, never containerized.
+-- Each Credential row can now store the model's local path so it survives
+-- across logins and devices without hardcoding anything in .env.
+-- PC and phone have different paths for the same logical model, so the
+-- path is per-Credential (per-device), not per-Model.
+
+DEFINE FIELD IF NOT EXISTS local_path ON credential TYPE option<string>;
+
+-- ===== MIGRATION 41 =====
+-- Migration 41: Session Management System — SessionStack table.
+--
+-- SessionStack groups multiple ON++ chat sessions together, either under a
+-- notebook or standalone (knowledge base, podcast, mini-training, etc.).
+-- Each stack has a default/active session, optional high-priority flag
+-- (barred from auto-compaction), and a configurable timeout.
+
+DEFINE TABLE session_stack SCHEMAFULL;
+
+DEFINE FIELD notebook_id ON session_stack TYPE option<string>;
+DEFINE FIELD stack_type ON session_stack TYPE string;
+DEFINE FIELD default_session_id ON session_stack TYPE option<string>;
+DEFINE FIELD high_priority ON session_stack TYPE bool DEFAULT false;
+DEFINE FIELD priority_timeout_days ON session_stack TYPE int DEFAULT 30;
+DEFINE FIELD updated ON session_stack TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 42 =====
+-- Migration 42: Session Counter table.
+--
+-- Tracks context metrics per session per provider: token count, reasoning
+-- tokens, estimated cost, message count, and provider-specific metrics.
+-- Updated in realtime as messages are added/edited.
+
+DEFINE TABLE session_counter SCHEMAFULL;
+
+DEFINE FIELD session_id ON session_counter TYPE string;
+DEFINE FIELD provider_id ON session_counter TYPE string;
+DEFINE FIELD token_count ON session_counter TYPE int DEFAULT 0;
+DEFINE FIELD reasoning_tokens ON session_counter TYPE int DEFAULT 0;
+DEFINE FIELD estimated_cost ON session_counter TYPE float DEFAULT 0;
+DEFINE FIELD total_messages ON session_counter TYPE int DEFAULT 0;
+DEFINE FIELD provider_specific_metrics ON session_counter TYPE object;
+DEFINE FIELD last_updated ON session_counter TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 43 =====
+-- Migration 43: SessionSeries table.
+--
+-- Tracks provider session series for context offloading/progression.
+-- When a session reaches a provider's context limit, a new session is
+-- created carrying over the compacted context. The former session is
+-- then deleted from the provider side. Each link in the series records
+-- the provider session ID and order.
+
+DEFINE TABLE session_series SCHEMAFULL;
+
+DEFINE FIELD session_id ON session_series TYPE string;
+DEFINE FIELD provider_id ON session_series TYPE string;
+DEFINE FIELD provider_session_id ON session_series TYPE string;
+DEFINE FIELD series_order ON session_series TYPE int DEFAULT 0;
+DEFINE FIELD is_active ON session_series TYPE bool DEFAULT true;
+DEFINE FIELD offloaded_at ON session_series TYPE option<datetime>;
+DEFINE FIELD previous_session_id ON session_series TYPE option<string>;
+
+-- ===== MIGRATION 44 =====
+-- Migration 44: Session management fields on chat_session.
+--
+-- Adds context tracking, compaction state, session type, and high-priority
+-- flags to chat_session for the full session management system.
+
+DEFINE FIELD context_tokens ON chat_session TYPE int DEFAULT 0;
+DEFINE FIELD context_compacted ON chat_session TYPE bool DEFAULT false;
+DEFINE FIELD context_compacted_at ON chat_session TYPE option<datetime>;
+DEFINE FIELD session_type ON chat_session TYPE string DEFAULT "notebook";
+DEFINE FIELD is_high_priority ON chat_session TYPE bool DEFAULT false;
+DEFINE FIELD priority_timeout_days ON chat_session TYPE int DEFAULT 30;
+DEFINE FIELD context_provider_id ON chat_session TYPE option<string>;
+DEFINE FIELD lazy_load_enabled ON chat_session TYPE bool DEFAULT true;
+DEFINE FIELD stack_id ON chat_session TYPE option<string>;
+DEFINE FIELD stack_position ON chat_session TYPE int DEFAULT 0;
+
+-- ===== MIGRATION 45 =====
+-- Migration 45: Session management fields on processing_flags.
+--
+-- Adds session-level configuration for cloud/local switching, compaction
+-- thresholds, high-priority timeouts, and lazy-loading defaults.
+
+DEFINE FIELD session_cloud_local_switching ON processing_flags TYPE bool DEFAULT true;
+DEFINE FIELD session_auto_compaction_threshold ON processing_flags TYPE float DEFAULT 0.7;
+DEFINE FIELD session_auto_compaction_hard_limit ON processing_flags TYPE float DEFAULT 0.95;
+DEFINE FIELD session_high_priority_timeout_days ON processing_flags TYPE int DEFAULT 30;
+DEFINE FIELD session_lazy_load_enabled ON processing_flags TYPE bool DEFAULT true;
+
+-- ===== MIGRATION 46 =====
+-- Migration 46: Social media account table.
+--
+-- Stores OAuth2 credentials and metadata for connected social platform
+-- accounts (Gmail, Pinterest, Instagram, TikTok). Read-only integration:
+-- ON++ fetches content but never posts or modifies.
+
+DEFINE TABLE social_account SCHEMAFULL;
+
+DEFINE FIELD platform ON social_account TYPE string;
+DEFINE FIELD access_token ON social_account TYPE option<string>;
+DEFINE FIELD refresh_token ON social_account TYPE option<string>;
+DEFINE FIELD expires_at ON social_account TYPE option<datetime>;
+DEFINE FIELD platform_user_id ON social_account TYPE option<string>;
+DEFINE FIELD platform_username ON social_account TYPE option<string>;
+DEFINE FIELD profile_image_url ON social_account TYPE option<string>;
+DEFINE FIELD scope ON social_account TYPE option<string>;
+DEFINE FIELD last_sync_at ON social_account TYPE option<datetime>;
+DEFINE FIELD sync_error ON social_account TYPE option<string>;
+DEFINE FIELD is_active ON social_account TYPE bool DEFAULT true;
+DEFINE FIELD created ON social_account TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON social_account TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 47 =====
+-- Migration 47: Social media post table.
+--
+-- Stores fetched social media content (posts, stories, reels, videos, pins,
+-- emails) from connected accounts. Content is read-only and can be added
+-- as an ON++ source.
+
+DEFINE TABLE social_post SCHEMAFULL;
+
+DEFINE FIELD platform ON social_post TYPE string;
+DEFINE FIELD platform_post_id ON social_post TYPE option<string>;
+DEFINE FIELD platform_account_id ON social_post TYPE option<string>;
+DEFINE FIELD author ON social_post TYPE option<string>;
+DEFINE FIELD caption ON social_post TYPE option<string>;
+DEFINE FIELD content_text ON social_post TYPE option<string>;
+DEFINE FIELD media_url ON social_post TYPE option<string>;
+DEFINE FIELD media_type ON social_post TYPE option<string>;
+DEFINE FIELD media_width ON social_post TYPE option<int>;
+DEFINE FIELD media_height ON social_post TYPE option<int>;
+DEFINE FIELD thumbnail_url ON social_post TYPE option<string>;
+DEFINE FIELD permalink ON social_post TYPE option<string>;
+DEFINE FIELD published_at ON social_post TYPE option<datetime>;
+DEFINE FIELD fetched_at ON social_post TYPE option<datetime>;
+DEFINE FIELD engagement_metrics ON social_post TYPE object DEFAULT {};
+DEFINE FIELD is_saved ON social_post TYPE bool DEFAULT false;
+DEFINE FIELD source_id ON social_post TYPE option<string>;
+DEFINE FIELD notebook_id ON social_post TYPE option<string>;
+DEFINE FIELD created ON social_post TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON social_post TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 48 =====
+-- Migration 48: Social media link classification table.
+--
+-- Caches link classification results: whether a URL is social media content,
+-- which platform, and extracted metadata. Used by the notebook's "Add from
+-- sources" links section.
+
+DEFINE TABLE social_link SCHEMAFULL;
+
+DEFINE FIELD url ON social_link TYPE string;
+DEFINE FIELD is_social ON social_link TYPE bool DEFAULT false;
+DEFINE FIELD platform ON social_link TYPE option<string>;
+DEFINE FIELD platform_post_id ON social_link TYPE option<string>;
+DEFINE FIELD author ON social_link TYPE option<string>;
+DEFINE FIELD caption ON social_link TYPE option<string>;
+DEFINE FIELD media_url ON social_link TYPE option<string>;
+DEFINE FIELD media_type ON social_link TYPE option<string>;
+DEFINE FIELD classification_confidence ON social_link TYPE float DEFAULT 0;
+DEFINE FIELD classified_at ON social_link TYPE option<datetime>;
+DEFINE FIELD created ON social_link TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON social_link TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 49 =====
+-- Migration 49: Social media fields on source table.
+--
+-- Adds fields to support social media content imported as ON++ sources.
+-- These fields link a source to its originating social media post.
+
+DEFINE FIELD social_platform ON source TYPE option<string>;
+DEFINE FIELD social_post_id ON source TYPE option<string>;
+DEFINE FIELD social_permalink ON source TYPE option<string>;
+DEFINE FIELD social_media_url ON source TYPE option<string>;
+DEFINE FIELD social_media_type ON source TYPE option<string>;
+DEFINE FIELD social_engagement_metrics ON source TYPE option<object>;
+DEFINE FIELD imported_from_social ON source TYPE bool DEFAULT false;
+
+-- ===== MIGRATION 50 =====
+-- Migration 50: Season field on podcast episode table.
+--
+-- Adds a season field to group podcast episodes into seasons.
+
+DEFINE FIELD season ON episode TYPE option<string>;
+
+-- ===== MIGRATION 51 =====
+-- Migration 51: Story table.
+--
+-- A complete story with multiple nodes, characters, and branching paths.
+-- Supports presentation-like storytelling with choice-based continuation.
+
+DEFINE TABLE story;
+
+DEFINE FIELD title ON story TYPE string;
+DEFINE FIELD description ON story TYPE option<string>;
+DEFINE FIELD cover_image_url ON story TYPE option<string>;
+DEFINE FIELD current_node ON story TYPE option<string>;
+DEFINE FIELD is_published ON story TYPE bool DEFAULT false;
+DEFINE FIELD tags ON story TYPE array DEFAULT [];
+DEFINE FIELD node_count ON story TYPE int DEFAULT 0;
+DEFINE FIELD created ON story TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON story TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 52 =====
+-- Migration 52: Story character table.
+--
+-- Characters in stories with voice and personality configuration.
+-- Supports morphisms (character transformations/states).
+
+DEFINE TABLE story_character;
+
+DEFINE FIELD name ON story_character TYPE string;
+DEFINE FIELD description ON story_character TYPE option<string>;
+DEFINE FIELD voice_model ON story_character TYPE option<string>;
+DEFINE FIELD voice_pack ON story_character TYPE option<string>;
+DEFINE FIELD image_url ON story_character TYPE option<string>;
+DEFINE FIELD morphisms ON story_character TYPE object DEFAULT {};
+DEFINE FIELD default_morphism ON story_character TYPE option<string>;
+DEFINE FIELD created ON story_character TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON story_character TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 53 =====
+-- Migration 53: Story node table.
+--
+-- A node in a story - a single scene or segment with content and choices.
+-- Supports branching narrative through choice-based continuation.
+
+DEFINE TABLE story_node;
+
+DEFINE FIELD story_id ON story_node TYPE string;
+DEFINE FIELD title ON story_node TYPE string;
+DEFINE FIELD content ON story_node TYPE string;
+DEFINE FIELD character_id ON story_node TYPE option<string>;
+DEFINE FIELD character_morphism ON story_node TYPE option<string>;
+DEFINE FIELD image_url ON story_node TYPE option<string>;
+DEFINE FIELD video_url ON story_node TYPE option<string>;
+DEFINE FIELD audio_url ON story_node TYPE option<string>;
+DEFINE FIELD next_node ON story_node TYPE option<string>;
+DEFINE FIELD parent_node ON story_node TYPE option<string>;
+DEFINE FIELD choices ON story_node TYPE array DEFAULT [];
+DEFINE FIELD order_index ON story_node TYPE int DEFAULT 0;
+DEFINE FIELD is_start ON story_node TYPE bool DEFAULT false;
+DEFINE FIELD created ON story_node TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON story_node TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 54 =====
+-- Migration 54: Story session table.
+--
+-- Tracks a user's progress through a story.
+-- Records visited nodes and choices made.
+
+DEFINE TABLE story_session;
+
+DEFINE FIELD story_id ON story_session TYPE string;
+DEFINE FIELD current_node ON story_session TYPE option<string>;
+DEFINE FIELD visited_nodes ON story_session TYPE array DEFAULT [];
+DEFINE FIELD choices_made ON story_session TYPE object DEFAULT {};
+DEFINE FIELD is_completed ON story_session TYPE bool DEFAULT false;
+DEFINE FIELD completed_at ON story_session TYPE option<datetime>;
+DEFINE FIELD total_seconds ON story_session TYPE int DEFAULT 0;
+DEFINE FIELD created ON story_session TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON story_session TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 55 =====
+-- Migration 55: Study block table.
+--
+-- Tracks study sessions/blocks for the Focus/Study/Review suite.
+
+DEFINE TABLE study_block SCHEMAFULL;
+
+DEFINE FIELD notebook_id ON study_block TYPE option<string>;
+DEFINE FIELD block_type ON study_block TYPE string;
+DEFINE FIELD planned_minutes ON study_block TYPE int;
+DEFINE FIELD started_at ON study_block TYPE option<datetime>;
+DEFINE FIELD ended_at ON study_block TYPE option<datetime>;
+DEFINE FIELD status ON study_block TYPE string DEFAULT "planned";
+DEFINE FIELD created ON study_block TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON study_block TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 56 =====
+-- Migration 56: Course tables (SCHEMAFULL pedagogy schema).
+--
+-- Defines the first-class Course domain model: Course, CourseObjective,
+-- CourseLesson, CourseAssessment. These tables hold pedagogical structure
+-- (objectives, lesson sequence, assessments, Bloom levels) and reference
+-- a Notebook as the source-grounding container. The Notebook remains the
+-- unit of truth for sources/transformations/flashcards; the Course owns
+-- pedagogy only.
+
+DEFINE TABLE course SCHEMAFULL;
+
+DEFINE FIELD title ON course TYPE string;
+DEFINE FIELD description ON course TYPE option<string>;
+DEFINE FIELD notebook_id ON course TYPE string;
+DEFINE FIELD status ON course TYPE string DEFAULT "draft";
+DEFINE FIELD field ON course TYPE option<string>;
+DEFINE FIELD estimated_duration_days ON course TYPE option<int>;
+DEFINE FIELD narrator_voice_id ON course TYPE option<string>;
+DEFINE FIELD narrator_speed ON course TYPE option<float> DEFAULT 1.0;
+DEFINE FIELD grounding_minimum_percent ON course TYPE option<int> DEFAULT 70;
+DEFINE FIELD bloom_mix ON course TYPE object DEFAULT {};
+DEFINE FIELD created ON course TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON course TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE TABLE course_objective SCHEMAFULL;
+
+DEFINE FIELD course_id ON course_objective TYPE string;
+DEFINE FIELD title ON course_objective TYPE string;
+DEFINE FIELD description ON course_objective TYPE string;
+DEFINE FIELD bloom_level ON course_objective TYPE string;
+DEFINE FIELD bloom_verb ON course_objective TYPE string;
+DEFINE FIELD condition ON course_objective TYPE option<string>;
+DEFINE FIELD criterion ON course_objective TYPE option<string>;
+DEFINE FIELD order_index ON course_objective TYPE int DEFAULT 0;
+DEFINE FIELD created ON course_objective TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON course_objective TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE TABLE course_lesson SCHEMAFULL;
+
+DEFINE FIELD course_id ON course_lesson TYPE string;
+DEFINE FIELD module_title ON course_lesson TYPE string;
+DEFINE FIELD title ON course_lesson TYPE string;
+DEFINE FIELD content ON course_lesson TYPE string;
+DEFINE FIELD order_index ON course_lesson TYPE int DEFAULT 0;
+DEFINE FIELD prerequisite_lesson_ids ON course_lesson TYPE array<string> DEFAULT [];
+DEFINE FIELD objective_ids ON course_lesson TYPE array<string> DEFAULT [];
+DEFINE FIELD block_type ON course_lesson TYPE string DEFAULT "source_grounded";
+DEFINE FIELD source_id ON course_lesson TYPE option<string>;
+DEFINE FIELD transformation_id ON course_lesson TYPE option<string>;
+DEFINE FIELD flashcard_ids ON course_lesson TYPE array<string> DEFAULT [];
+DEFINE FIELD remedial_branch ON course_lesson TYPE option<string>;
+DEFINE FIELD ai_generated ON course_lesson TYPE bool DEFAULT false;
+DEFINE FIELD narrator_voice_id ON course_lesson TYPE option<string>;
+DEFINE FIELD created ON course_lesson TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON course_lesson TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE TABLE course_assessment SCHEMAFULL;
+
+DEFINE FIELD course_id ON course_assessment TYPE string;
+DEFINE FIELD lesson_id ON course_assessment TYPE option<string>;
+DEFINE FIELD objective_id ON course_assessment TYPE string;
+DEFINE FIELD item_type ON course_assessment TYPE string;
+DEFINE FIELD question ON course_assessment TYPE string;
+DEFINE FIELD answer ON course_assessment TYPE string;
+DEFINE FIELD options ON course_assessment TYPE array<string> DEFAULT [];
+DEFINE FIELD bloom_level ON course_assessment TYPE string;
+DEFINE FIELD points ON course_assessment TYPE int DEFAULT 1;
+DEFINE FIELD order_index ON course_assessment TYPE int DEFAULT 0;
+DEFINE FIELD created ON course_assessment TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON course_assessment TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 57 =====
+-- Migration 57: Course draft table (SCHEMALESS exploratory payload).
+--
+-- Holds intermediate generation state (brief, objectives, outline, lessons,
+-- assessments, publish) as an unstructured JSON payload validated by Pydantic
+-- at the application layer. SCHEMALESS lets the payload evolve with prompt
+-- iteration without schema churn.
+
+DEFINE TABLE course_draft;
+
+DEFINE FIELD course_id ON course_draft TYPE option<string>;
+DEFINE FIELD stage ON course_draft TYPE string;
+DEFINE FIELD payload ON course_draft TYPE object DEFAULT {};
+DEFINE FIELD version ON course_draft TYPE int DEFAULT 1;
+DEFINE FIELD status ON course_draft TYPE string DEFAULT "draft";
+DEFINE FIELD expires_at ON course_draft TYPE option<datetime>;
+DEFINE FIELD alignment_report ON course_draft TYPE object DEFAULT {};
+DEFINE FIELD created ON course_draft TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON course_draft TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 58 =====
+-- Migration 58: Course enrollment table (SCHEMAFULL).
+--
+-- Tracks a user's progress through a course: completion state, current
+-- lesson, review progress. Separate from the Course so multiple learners
+-- can enroll in the same course.
+
+DEFINE TABLE course_enrollment SCHEMAFULL;
+
+DEFINE FIELD course_id ON course_enrollment TYPE string;
+DEFINE FIELD user_id ON course_enrollment TYPE string;
+DEFINE FIELD status ON course_enrollment TYPE string DEFAULT "active";
+DEFINE FIELD current_lesson_id ON course_enrollment TYPE option<string>;
+DEFINE FIELD completed_lesson_ids ON course_enrollment TYPE array<string> DEFAULT [];
+DEFINE FIELD passed_assessment_ids ON course_enrollment TYPE array<string> DEFAULT [];
+DEFINE FIELD completion_percent ON course_enrollment TYPE float DEFAULT 0.0;
+DEFINE FIELD started_at ON course_enrollment TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD completed_at ON course_enrollment TYPE option<datetime>;
+DEFINE FIELD updated ON course_enrollment TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+-- ===== MIGRATION 59 =====
+-- Migration 59: Core hot-path indexes for floor-device performance.
+-- D25: Index on source.notebook_id for notebook listing (critical: avoids full table scan).
+-- Additional indexes for other hot-path queries.
+
+-- Source: notebook listing query (WHERE notebook_id = $id ORDER BY created_at DESC)
+DEFINE INDEX idx_source_notebook_created ON source FIELDS notebook_id, created_at;
+
+-- Source: filtered listing by status
+DEFINE INDEX idx_source_notebook_status ON source FIELDS notebook_id, status;
+
+-- Source: content-hash dedup on ingest
+DEFINE INDEX idx_source_content_hash_u ON source FIELDS content_hash UNIQUE;
+
+-- Source: social provenance lookup
+DEFINE INDEX idx_source_social_post ON source FIELDS social_metadata.platform;
+
+-- Flashcard: due cards per notebook (review queue)
+DEFINE INDEX idx_flashcard_notebook_status_due ON flashcard FIELDS notebook_id, status, due;
+
+-- Flashcard: deduplication by guid
+DEFINE INDEX idx_flashcard_guid_u ON flashcard FIELDS guid UNIQUE;
+
+-- Flashcard: course-linked cards
+DEFINE INDEX idx_flashcard_course_objective ON flashcard FIELDS course_id, objective_id;
+
+-- Flashcard: source provenance
+DEFINE INDEX idx_flashcard_source ON flashcard FIELDS source_id;
+
+-- Review history: per-card history for FSRS-optimizer
+DEFINE INDEX idx_review_history_card_reviewed ON review_history FIELDS card_id, reviewed_at;
+
+-- Review history: global recent reviews (analytics)
+DEFINE INDEX idx_review_history_reviewed ON review_history FIELDS reviewed_at;
+
+-- Source link: source -> notebooks it appears in
+DEFINE INDEX idx_source_link_in ON source_link FIELDS in;
+
+-- Source link: notebook -> sources linked into it
+DEFINE INDEX idx_source_link_out ON source_link FIELDS out;
+
+-- Source link: uniqueness constraint (one link per source-per-notebook)
+DEFINE INDEX idx_source_link_in_out_u ON source_link FIELDS in, out UNIQUE;
+
+-- Job log: pending jobs for worker pickup
+DEFINE INDEX idx_job_log_status_started ON job_log FIELDS status, started_at;
+
+-- Job log: jobs for a specific source
+DEFINE INDEX idx_job_log_source ON job_log FIELDS source_id;
+
+-- Provider rate state: lookup by provider+model on every LLM call
+DEFINE INDEX idx_provider_rate_state_provider_model_u ON provider_rate_state FIELDS provider, model UNIQUE;
+
+-- Social post: account + created_at for listing
+DEFINE INDEX idx_social_post_account_created ON social_post FIELDS account_id, created_at;
+
+-- Social post: external ID dedup
+DEFINE INDEX idx_social_post_external_id_u ON social_post FIELDS external_id UNIQUE;
+
+-- Social inbox: status + created_at for review queue
+DEFINE INDEX idx_social_inbox_status ON social_inbox FIELDS status, created_at;
+
+-- Transformation run: source + created_at for history
+DEFINE INDEX idx_transformation_run_source ON transformation_run FIELDS source_id, created_at;
+
+-- Transformation run: transformation + created_at for history
+DEFINE INDEX idx_transformation_run_transformation ON transformation_run FIELDS transformation_id, created_at;
+
+-- Podcast episode: status + created_at for listing
+DEFINE INDEX idx_podcast_episode_status ON podcast_episode FIELDS status, created_at;
+
+-- Podcast segment: episode + start_ms for chapter lookup
+DEFINE INDEX idx_podcast_segment_episode_start ON podcast_segment FIELDS episode_id, start_ms;
+
+-- Voice pack: name uniqueness
+DEFINE INDEX idx_voice_pack_name_u ON voice_pack FIELDS name UNIQUE;
+
+-- Style profile: user uniqueness
+DEFINE INDEX idx_style_profile_user_u ON style_profile FIELDS user_id UNIQUE;
+
+-- Note: notebook listing
+DEFINE INDEX idx_note_notebook_created ON note FIELDS notebook_id, created_at;
+
+-- Chat session: user listing
+DEFINE INDEX idx_chat_session_notebook_created ON chat_session FIELDS notebook_id, created_at;
+
+-- Message: session replay
+DEFINE INDEX idx_message_session_created ON message FIELDS session_id, created_at;
+
+-- Focus session: analytics
+DEFINE INDEX idx_focus_session_started ON focus_session FIELDS started_at;
+
+-- Transformation: name uniqueness
+DEFINE INDEX idx_transformation_name_u ON transformation FIELDS name UNIQUE;
+
+-- ===== MIGRATION 60 =====
+-- Migration 60: Add notebook_id to flashcard (D22).
+-- Explicit notebook ownership on flashcards enables notebook-scoped review queues
+-- and study analytics per notebook.
+
+DEFINE FIELD notebook_id ON flashcard TYPE option<record<notebook>>;
+
+-- ===== MIGRATION 61 =====
+-- Migration 61: Add FSRS-5 fields to flashcard (D13).
+-- Core FSRS-5 state: stability, difficulty, reps, lapses, state, due, etc.
+-- Provenance and lifecycle fields.
+
+DEFINE FIELD stability ON flashcard TYPE float DEFAULT 0.0;
+DEFINE FIELD difficulty ON flashcard TYPE float DEFAULT 5.0;
+DEFINE FIELD reps ON flashcard TYPE int DEFAULT 0;
+DEFINE FIELD lapses ON flashcard TYPE int DEFAULT 0;
+DEFINE FIELD state ON flashcard TYPE string DEFAULT "new";
+DEFINE FIELD due ON flashcard TYPE option<datetime>;
+DEFINE FIELD last_review ON flashcard TYPE option<datetime>;
+DEFINE FIELD elapsed_days ON flashcard TYPE option<int>;
+DEFINE FIELD scheduled_days ON flashcard TYPE option<int>;
+DEFINE FIELD generation_source ON flashcard TYPE string DEFAULT "manual";
+DEFINE FIELD generation_prompt_hash ON flashcard TYPE option<string>;
+DEFINE FIELD relevance_score ON flashcard TYPE float DEFAULT 0.0;
+DEFINE FIELD suspended_reason ON flashcard TYPE option<string>;
+DEFINE FIELD deleted_at ON flashcard TYPE option<datetime>;
+DEFINE FIELD user_difficulty ON flashcard TYPE option<string>;
+
+-- ===== MIGRATION 62 =====
+-- Migration 62: Source link table for cross-notebook linking (D12/B7).
+-- Allows one source to appear in multiple notebooks without duplication.
+
+DEFINE TABLE IF NOT EXISTS source_link SCHEMAFULL;
+
+DEFINE FIELD in ON source_link TYPE record<source>;
+DEFINE FIELD out ON source_link TYPE record<notebook>;
+DEFINE FIELD added_by ON source_link TYPE option<string>;
+DEFINE FIELD added_at ON source_link TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE INDEX idx_source_link_in ON source_link FIELDS in;
+DEFINE INDEX idx_source_link_out ON source_link FIELDS out;
+DEFINE INDEX idx_source_link_in_out_u ON source_link FIELDS in, out UNIQUE;
+
+-- ===== MIGRATION 63 =====
+-- Migration 63: Review history table for FSRS-5 (D14).
+-- Separate from flashcard table; FSRS-optimizer needs full history.
+
+DEFINE TABLE IF NOT EXISTS review_history SCHEMAFULL;
+
+DEFINE FIELD card_id ON review_history TYPE record<flashcard>;
+DEFINE FIELD reviewed_at ON review_history TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD rating ON review_history TYPE int;
+DEFINE FIELD elapsed_days ON review_history TYPE int;
+DEFINE FIELD scheduled_days ON review_history TYPE int;
+DEFINE FIELD stability_before ON review_history TYPE float;
+DEFINE FIELD stability_after ON review_history TYPE float;
+DEFINE FIELD difficulty_before ON review_history TYPE float;
+DEFINE FIELD difficulty_after ON review_history TYPE float;
+DEFINE FIELD review_duration_ms ON review_history TYPE int;
+DEFINE FIELD session_id ON review_history TYPE option<string>;
+DEFINE FIELD device_id ON review_history TYPE option<string>;
+
+DEFINE INDEX idx_review_history_card_reviewed ON review_history FIELDS card_id, reviewed_at;
+DEFINE INDEX idx_review_history_reviewed ON review_history FIELDS reviewed_at;
+
+-- ===== MIGRATION 64 =====
+-- Migration 64: Add content_hash and size_bytes to source (D21).
+-- Content-addressed storage dedup and hard-cap enforcement.
+
+DEFINE FIELD content_hash ON source TYPE option<string>;
+DEFINE FIELD size_bytes ON source TYPE option<int>;
+
+DEFINE INDEX idx_source_content_hash_u ON source FIELDS content_hash UNIQUE;
+
+-- ===== MIGRATION 65 =====
+-- Migration 65: Podcast tables (D16).
+-- PodcastEpisode and PodcastSegment for the 14-stage podcast pipeline.
+
+DEFINE TABLE podcast_episode SCHEMAFULL;
+
+DEFINE FIELD title ON podcast_episode TYPE string;
+DEFINE FIELD status ON podcast_episode TYPE string DEFAULT "planned"; -- planned|scripting|fact_check|voice_assigned|tts|assembling|normalizing|chaptered|tagged|transcribed|show_notes|published|failed
+DEFINE FIELD sources ON podcast_episode TYPE array<record<source>> DEFAULT [];
+DEFINE FIELD script ON podcast_episode TYPE string;
+DEFINE FIELD duration_s ON podcast_episode TYPE int DEFAULT 0;
+DEFINE FIELD loudness_lufs ON podcast_episode TYPE float;
+DEFINE FIELD mp3_path ON podcast_episode TYPE option<string>;
+DEFINE FIELD transcript ON podcast_episode TYPE string;
+DEFINE FIELD show_notes ON podcast_episode TYPE string;
+DEFINE FIELD created ON podcast_episode TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON podcast_episode TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE TABLE podcast_segment SCHEMAFULL;
+
+DEFINE FIELD episode_id ON podcast_segment TYPE record<podcast_episode>;
+DEFINE FIELD speaker_id ON podcast_segment TYPE string;
+DEFINE FIELD text ON podcast_segment TYPE string;
+DEFINE FIELD audio_path ON podcast_segment TYPE option<string>;
+DEFINE FIELD start_ms ON podcast_segment TYPE int DEFAULT 0;
+DEFINE FIELD end_ms ON podcast_segment TYPE int DEFAULT 0;
+DEFINE FIELD voice_pack_id ON podcast_segment TYPE option<string>;
+
+DEFINE INDEX idx_podcast_episode_status ON podcast_episode FIELDS status, created_at;
+DEFINE INDEX idx_podcast_segment_episode_start ON podcast_segment FIELDS episode_id, start_ms;
+
+-- ===== MIGRATION 66 =====
+-- Migration 66: Story node reconvergence fields (D17).
+-- Divert/jump branching with reconvergence enforcement.
+
+DEFINE FIELD is_spine ON story_node TYPE bool DEFAULT true;
+DEFINE FIELD branch_of ON story_node TYPE option<record<story_node>>;
+DEFINE FIELD reconverges_to ON story_node TYPE option<record<story_node>>;
+
+-- ===== MIGRATION 67 =====
+-- Migration 67: Add mime_type to source (needed for attachment→source migration D11).
+-- Actual attachment→source data migration is performed by Python migration runner
+-- (see T2 decision: Python runner, not SurrealQL for data transforms).
+
+DEFINE FIELD IF NOT EXISTS mime_type ON source TYPE option<string>;
+
+-- ===== MIGRATION 68 =====
+-- Migration 68: Add deprecated_at to attachments (D11).
+-- Soft-delete marker for attachment->source data migration.
+-- Attachments with deprecated_at IS NOT NULL are hidden from normal reads.
+
+DEFINE FIELD IF NOT EXISTS deprecated_at ON attachments TYPE option<datetime>;
+
+-- ===== MIGRATION 69 =====
+-- Migration 69: Add migrated_from_attachment to source (D11).
+-- Audit trail field linking source records back to their source attachment id.
+
+DEFINE FIELD IF NOT EXISTS migrated_from_attachment ON source TYPE option<string>;
+
+-- ===== MIGRATION 70 =====
+-- Migration 70: Add undo snapshot fields to review_history (Batch B).
+-- Adds state_before/after, due_before/after, reps/lapses/elapsed/scheduled
+-- before/after so POST /api/flashcards/review/undo can restore a card's
+-- exact pre-grade state from a single review_history row.
+
+DEFINE FIELD state_before ON review_history TYPE option<string>;
+DEFINE FIELD state_after ON review_history TYPE option<string>;
+DEFINE FIELD due_before ON review_history TYPE option<datetime>;
+DEFINE FIELD due_after ON review_history TYPE option<datetime>;
+DEFINE FIELD reps_before ON review_history TYPE option<int>;
+DEFINE FIELD reps_after ON review_history TYPE option<int>;
+DEFINE FIELD lapses_before ON review_history TYPE option<int>;
+DEFINE FIELD lapses_after ON review_history TYPE option<int>;
+DEFINE FIELD last_review_before ON review_history TYPE option<datetime>;
+DEFINE FIELD last_review_after ON review_history TYPE option<datetime>;
+DEFINE FIELD elapsed_days_before ON review_history TYPE option<int>;
+DEFINE FIELD elapsed_days_after ON review_history TYPE option<int>;
+DEFINE FIELD scheduled_days_before ON review_history TYPE option<int>;
+DEFINE FIELD scheduled_days_after ON review_history TYPE option<int>;
+
+-- ===== MIGRATION 71 =====
+-- Migration 71: Add paused_seconds to study_block (Batch B).
+-- Tracks accumulated paused time so actual_minutes can be derived
+-- as ended_at - started_at - paused_seconds.
+
+DEFINE FIELD IF NOT EXISTS paused_seconds ON study_block TYPE int DEFAULT 0;
+
+-- ===== MIGRATION 72 =====
+-- Migration 72: Create source_chunk table (Batch A).
+-- Canonical chunk storage with coordinates for citations and per-chunk
+-- embeddings for HNSW vector search. Replaces source_embedding as the
+-- primary chunk store; source_embedding is kept for back-compat during
+-- the transition period.
+
+DEFINE TABLE IF NOT EXISTS source_chunk SCHEMAFULL;
+
+DEFINE FIELD source_id ON source_chunk TYPE record<source>;
+DEFINE FIELD text ON source_chunk TYPE string;
+DEFINE FIELD embedding ON source_chunk TYPE option<array<float>>;
+DEFINE FIELD embedding_model ON source_chunk TYPE option<string>;
+DEFINE FIELD text_hash ON source_chunk TYPE option<string>;
+DEFINE FIELD chunk_index ON source_chunk TYPE int DEFAULT 0;
+DEFINE FIELD char_start ON source_chunk TYPE int DEFAULT 0;
+DEFINE FIELD char_end ON source_chunk TYPE int DEFAULT 0;
+DEFINE FIELD page_number ON source_chunk TYPE option<int>;
+DEFINE FIELD heading_path ON source_chunk TYPE option<string>;
+DEFINE FIELD index_generation ON source_chunk TYPE int DEFAULT 1;
+
+DEFINE INDEX idx_chunk_source ON source_chunk FIELDS source_id;
+DEFINE INDEX idx_chunk_text_hash ON source_chunk FIELDS text_hash;
+DEFINE INDEX idx_chunk_index_generation ON source_chunk FIELDS index_generation;
+
+-- Ensure the onpp_en analyzer exists before creating FTS indexes that reference it
+DEFINE ANALYZER IF NOT EXISTS onpp_en
+    TOKENIZERS blank, class, camel, punct
+    FILTERS lowercase, ascii, snowball(english);
+
+-- Full-text index for BM25 search on chunk text
+DEFINE INDEX IF NOT EXISTS idx_chunk_fts ON source_chunk FIELDS text FULLTEXT ANALYZER onpp_en BM25 HIGHLIGHTS;
+
+-- HNSW vector index (quantized F16 for 2 GB RAM floor)
+DEFINE INDEX idx_chunk_hnsw ON source_chunk FIELDS embedding HNSW DIMENSION 768 DIST COSINE TYPE F16 M 12 EFC 100;
+
+-- ===== MIGRATION 73 =====
+-- Migration 73: Add index_generation to source + onpp_en analyzer (Batch A).
+-- index_generation enables atomic chunk swap during re-indexing: old chunks
+-- (generation N) stay searchable while new chunks (generation N+1) embed in
+-- background; once complete, active_generation flips in one transaction.
+
+DEFINE ANALYZER IF NOT EXISTS onpp_en
+    TOKENIZERS blank, class, camel, punct
+    FILTERS lowercase, ascii, snowball(english);
+
+DEFINE FIELD index_generation ON source TYPE int DEFAULT 1;
+DEFINE FIELD active_generation ON source TYPE int DEFAULT 1;
+
+-- ===== MIGRATION 74 =====
+-- Migration 74: transformation_run table (Batch C).
+-- Tracks every transformation execution for caching, history, and replay.
+
+DEFINE TABLE IF NOT EXISTS transformation_run SCHEMAFULL;
+
+DEFINE FIELD template_id ON transformation_run TYPE option<record<transformation>>;
+DEFINE FIELD input_hash ON transformation_run TYPE string;
+DEFINE FIELD model_tier ON transformation_run TYPE string; -- cloud | cloud_free | local
+DEFINE FIELD model ON transformation_run TYPE string;
+DEFINE FIELD status ON transformation_run TYPE string DEFAULT "pending"; -- pending|running|completed|failed
+DEFINE FIELD input_chunk_ids ON transformation_run TYPE array<string> DEFAULT [];
+DEFINE FIELD output_source_id ON transformation_run TYPE option<record<source>>;
+DEFINE FIELD error_message ON transformation_run TYPE option<string>;
+DEFINE FIELD created ON transformation_run TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD completed_at ON transformation_run TYPE option<datetime>;
+DEFINE FIELD is_sandbox ON transformation_run TYPE bool DEFAULT false;
+
+DEFINE INDEX idx_transformation_run_input_hash ON transformation_run FIELDS input_hash;
+DEFINE INDEX idx_transformation_run_status ON transformation_run FIELDS status;
+DEFINE INDEX idx_transformation_run_created ON transformation_run FIELDS created;
+
+-- ===== MIGRATION 75 =====
+-- Migration 75: Add searchable field to source + title FTS index (Batch A).
+-- searchable lets users exclude noisy sources from search while keeping them
+-- in the notebook. Title FTS index enables searching source titles directly.
+
+DEFINE FIELD IF NOT EXISTS searchable ON source TYPE bool DEFAULT true;
+
+-- Ensure the onpp_en analyzer exists before creating FTS indexes that reference it
+DEFINE ANALYZER IF NOT EXISTS onpp_en
+    TOKENIZERS blank, class, camel, punct
+    FILTERS lowercase, ascii, snowball(english);
+
+DEFINE INDEX IF NOT EXISTS idx_source_title_fts ON source FIELDS title FULLTEXT ANALYZER onpp_en BM25 HIGHLIGHTS;
+
+-- ===== MIGRATION 76 =====
+-- Migration 76: ask_feedback table (Batch A).
+-- User thumbs up/down feedback on Ask answers for RRF score adjustment.
+
+DEFINE TABLE IF NOT EXISTS ask_feedback SCHEMAFULL;
+
+DEFINE FIELD ask_id ON ask_feedback TYPE string;
+DEFINE FIELD rating ON ask_feedback TYPE int; -- 1 = up, -1 = down
+DEFINE FIELD reason ON ask_feedback TYPE option<string>; -- inaccurate|missing_citation|wrong_source|too_verbose
+DEFINE FIELD chunk_ids ON ask_feedback TYPE array<string> DEFAULT [];
+DEFINE FIELD created_at ON ask_feedback TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE INDEX idx_ask_feedback_ask_id ON ask_feedback FIELDS ask_id;
+DEFINE INDEX idx_ask_feedback_created ON ask_feedback FIELDS created_at;
+
+-- ===== MIGRATION 77 =====
+-- Migration 77: saved_search table (Batch A).
+-- User-saved "Smart Collections" - dynamic filter views evaluated on open.
+
+DEFINE TABLE IF NOT EXISTS saved_search SCHEMAFULL;
+
+DEFINE FIELD name ON saved_search TYPE string;
+DEFINE FIELD query ON saved_search TYPE string;
+DEFINE FIELD notebook_id ON saved_search TYPE option<record<notebook>>;
+DEFINE FIELD filters ON saved_search TYPE option<object>;
+DEFINE FIELD created_at ON saved_search TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated_at ON saved_search TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE INDEX idx_saved_search_notebook ON saved_search FIELDS notebook_id;
+
+-- ===== MIGRATION 78 =====
+-- Migration 78: ask_history table (Batch A).
+-- Persisted Ask Q&A pairs for offline recall (capped at last 100 entries).
+
+DEFINE TABLE IF NOT EXISTS ask_history SCHEMAFULL;
+
+DEFINE FIELD question ON ask_history TYPE string;
+DEFINE FIELD answer ON ask_history TYPE string;
+DEFINE FIELD notebook_id ON ask_history TYPE option<record<notebook>>;
+DEFINE FIELD model ON ask_history TYPE string;
+DEFINE FIELD provider ON ask_history TYPE string;
+DEFINE FIELD grounded ON ask_history TYPE bool DEFAULT true;
+DEFINE FIELD created_at ON ask_history TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE INDEX idx_ask_history_notebook ON ask_history FIELDS notebook_id;
+DEFINE INDEX idx_ask_history_created ON ask_history FIELDS created_at;
+
+-- ===== MIGRATION 79 =====
+-- Migration 79: Add Flashcard course/alignment fields + FTS index (Batch B).
+-- content_hash for change detection; course_id/objective_id/template_id for
+-- course alignment; needs_review for manual QA flag; FTS index for BM25
+-- flashcard search (spec 6.7).
+
+DEFINE FIELD IF NOT EXISTS content_hash ON flashcard TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS course_id ON flashcard TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS objective_id ON flashcard TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS template_id ON flashcard TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS needs_review ON flashcard TYPE bool DEFAULT false;
+
+DEFINE INDEX idx_flashcard_fts ON flashcard FIELDS front, back FULLTEXT ANALYZER onpp_en BM25 HIGHLIGHTS;
+
+-- ===== MIGRATION 80 =====
+-- Migration 80: CJK analyzer + phrase/boolean FTS support (Batch A).
+--
+-- Adds a CJK-aware full-text analyzer (ngram 2-3) and attaches it to
+-- source_chunk.text via idx_chunk_fts_cjk. This enables zh/ja/ko full-text
+-- search alongside the existing onpp_en analyzer.
+--
+-- Note: this SurrealDB version only allows one SEGMENT tokenizer per
+-- analyzer, so we use the `class` tokenizer with ngram filtering as a
+-- CJK-compatible fallback.
+--
+-- Also adds idx_source_title_fts_cjk for CJK title search.
+
+DEFINE ANALYZER IF NOT EXISTS onpp_cjk
+  TOKENIZERS class
+  FILTERS lowercase, ascii, ngram(2, 3);
+
+DEFINE INDEX IF NOT EXISTS idx_chunk_fts_cjk
+  ON source_chunk FIELDS text FULLTEXT ANALYZER onpp_cjk BM25 HIGHLIGHTS;
+
+DEFINE INDEX IF NOT EXISTS idx_source_title_fts_cjk
+  ON source FIELDS title FULLTEXT ANALYZER onpp_cjk BM25 HIGHLIGHTS;
+
+-- ===== MIGRATION 81 =====
+-- Migration 81: Dispatcher heartbeat + TTL enforcement (Batch 9 week 1, Day 1)
+--
+-- Creates the dispatcher heartbeat singleton table used by /health/ready to
+-- detect a hung or dead dispatcher. Adds ttl_expires_at to the command table
+-- so held jobs can expire instead of accumulating forever.
+--
+-- The command table was created in migration 7 with no explicit fields
+-- (SCHEMAFULL). Adding ttl_expires_at here is safe: existing rows keep their
+-- current values (NULL means no TTL), and new rows written by submit_held will
+-- carry an expiration.
+
+-- 1. Dispatcher heartbeat singleton table
+DEFINE TABLE IF NOT EXISTS dispatcher_heartbeat SCHEMAFULL;
+DEFINE FIELD IF NOT EXISTS last_updated_at ON dispatcher_heartbeat TYPE datetime;
+
+-- 2. Initialize the singleton row (id = "dispatcher")
+UPSERT dispatcher_heartbeat:dispatcher SET last_updated_at = time::now();
+
+-- 3. TTL field on command table (the dispatcher reads/writes command, not job_log)
+DEFINE FIELD IF NOT EXISTS ttl_expires_at ON command TYPE option<datetime>;
+
+-- 4. Index for TTL sweep queries (expired job cleanup every ~5 min)
+DEFINE INDEX IF NOT EXISTS idx_command_ttl_expires ON command FIELDS ttl_expires_at;
+
+-- ===== MIGRATION 82 =====
+-- Migration 82: Formalize job_checkpoint table with schema + composite index
+--
+-- The job_checkpoint table was previously SCHEMALESS (auto-created by UPSERT
+-- from JobCheckpoint.upsert_for_command). This migration formalizes it as
+-- SCHEMAFULL with typed fields so that checkpoint lookups on Android eMMC
+-- never fall back to full table scans.
+--
+-- Fields match what JobCheckpoint.upsert_for_command writes:
+--   command_id, checkpoint, attempt_count, max_attempts,
+--   last_attempt_at, created_at, updated_at, updated
+-- (repo_upsert with add_timestamp=True adds the `updated` field.)
+
+-- 1. Make job_checkpoint a SCHEMAFULL table
+DEFINE TABLE IF NOT EXISTS job_checkpoint SCHEMAFULL;
+
+-- 2. Typed fields matching JobCheckpoint's write payload
+DEFINE FIELD IF NOT EXISTS command_id ON job_checkpoint TYPE string;
+DEFINE FIELD IF NOT EXISTS checkpoint ON job_checkpoint TYPE object;
+DEFINE FIELD IF NOT EXISTS attempt_count ON job_checkpoint TYPE int;
+DEFINE FIELD IF NOT EXISTS max_attempts ON job_checkpoint TYPE int;
+DEFINE FIELD IF NOT EXISTS last_attempt_at ON job_checkpoint TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS created_at ON job_checkpoint TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS updated_at ON job_checkpoint TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS updated ON job_checkpoint TYPE option<datetime>;
+
+-- 3. Composite index for checkpoint lookups.
+--    command_id is the record key suffix (job_checkpoint:<command_id>).
+--    checkpoint.stage and checkpoint.position are the nested fields used
+--    by intra-stage resume logic (find where a job left off).
+DEFINE INDEX IF NOT EXISTS idx_job_checkpoint_lookup ON job_checkpoint FIELDS command_id, checkpoint.stage, checkpoint.position;
+
+-- ===== MIGRATION 83 =====
+-- Migration 83: Add page-type and extraction-quality fields to source table
+--
+-- The Source domain model (open_notebook/domain/notebook.py) declares
+-- several fields that were never added to the SurrealDB `source` table:
+--   warnings, timed_out_pages, page_type, extraction_quality,
+--   classification_confidence, full_text
+-- Without these fields, any write that includes them fails with:
+--   "Found field 'X', but no such field exists for table 'source'"
+--
+-- This is a SCHEMAFULL table, so undeclared fields are rejected on write.
+
+DEFINE FIELD IF NOT EXISTS warnings ON source TYPE option<array<string>>;
+DEFINE FIELD IF NOT EXISTS timed_out_pages ON source TYPE option<array<int>>;
+DEFINE FIELD IF NOT EXISTS page_type ON source TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS extraction_quality ON source TYPE option<float>;
+DEFINE FIELD IF NOT EXISTS classification_confidence ON source TYPE option<float>;
+DEFINE FIELD IF NOT EXISTS full_text ON source TYPE option<string>;
+
+-- ===== MIGRATION 84 =====
+-- Migration 84: Add missing fields to command table
+--
+-- Migration 7 created the `command` table with zero fields:
+--   DEFINE TABLE IF NOT EXISTS command SCHEMAFULL;
+-- Since it's SCHEMAFULL, writing undeclared fields fails:
+--   "Found field 'app', but no such field exists for table 'command'"
+--
+-- submit_held() writes: app, name, args, context, status, lane, created
+-- Other code may write: heartbeat_at, error_message, ttl_expires_at
+
+DEFINE FIELD IF NOT EXISTS app ON command TYPE string;
+DEFINE FIELD IF NOT EXISTS name ON command TYPE string;
+DEFINE FIELD IF NOT EXISTS args ON command TYPE object FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS context ON command TYPE object FLEXIBLE;
+DEFINE FIELD IF NOT EXISTS status ON command TYPE string;
+DEFINE FIELD IF NOT EXISTS lane ON command TYPE string;
+DEFINE FIELD IF NOT EXISTS created ON command TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS heartbeat_at ON command TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS error_message ON command TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS ttl_expires_at ON command TYPE option<datetime>;
+
+-- ===== MIGRATION 85 =====
+-- Migration 85: Fix command.created to be nullable
+--
+-- Migration 84 defined created ON command TYPE datetime (non-optional).
+-- But the surreal_commands library's submit_command() creates command
+-- records without setting created, which is NULL/NONE. SurrealDB rejects
+-- NULL for non-optional datetime fields:
+--   "Expected 'datetime' but found 'NONE'"
+-- Make it option<datetime> to match the library's behavior. The dispatcher
+-- sets created when it picks up the command.
+
+ALTER FIELD created ON command TYPE option<datetime>;
+
+-- ===== MIGRATION 86 =====
+-- Migration 86: Make command.lane nullable
+--
+-- Migration 84 defined lane ON command TYPE string (non-optional).
+-- But the surreal_commands library's submit_command() creates command
+-- records without setting lane, which is NULL/NONE. SurrealDB rejects
+-- NULL for non-optional string fields:
+--   "Expected 'string' but found 'NONE'"
+-- Make it option<string>. The dispatcher sets lane when it picks up
+-- the command.
+
+ALTER FIELD lane ON command TYPE option<string>;
+
+-- ===== MIGRATION 87 =====
+-- Migration 87: Make command.args and command.context flexible objects
+--
+-- Migration 84 defined args and context as TYPE object (non-flexible).
+-- But the surreal_commands library's submit_command() creates command
+-- records with nested fields in args (e.g., args.content_state).
+-- SurrealDB SCHEMAFULL rejects undeclared nested fields on non-flexible
+-- objects:
+--   "Found field 'args.content_state', but no such field exists"
+-- Make both object FLEXIBLE so arbitrary nested data is accepted.
+
+ALTER FIELD args ON command TYPE object FLEXIBLE;
+ALTER FIELD context ON command TYPE object FLEXIBLE;
+
+-- ===== MIGRATION 88 =====
+-- Migration 88: Add full_text field to source table
+--
+-- The Source domain model (open_notebook/domain/notebook.py) declares
+-- full_text: Optional[str], but migration 83 missed it when adding the
+-- other missing source fields. Without this field, save_source() in
+-- open_notebook/graphs/source.py writes source.full_text = extraction.content
+-- but SurrealDB SCHEMAFULL silently drops the undeclared field, leaving
+-- every processed source with full_text = None and no searchable content.
+--
+-- DEFINE FIELD IF NOT EXISTS is idempotent: fresh installs get full_text
+-- from migration 83, existing installs get it here.
+
+DEFINE FIELD IF NOT EXISTS full_text ON source TYPE option<string>;
+
+-- ===== MIGRATION 89 =====
+-- Migration 89: Add status field to source table
+--
+-- The Source domain model (open_notebook/domain/notebook.py) declares
+-- status: Optional[str], but it was never added to the SurrealDB `source`
+-- table. Without this field, index_stage() setting source.status = "ready"
+-- is not persisted, and get_source() falls back to the command's status
+-- ("completed") instead of the source's own status ("ready").
+--
+-- DEFINE FIELD IF NOT EXISTS is idempotent: fresh installs get status from
+-- this migration, existing installs get it here.
+
+DEFINE FIELD IF NOT EXISTS status ON source TYPE option<string>;
+
+-- ===== MIGRATION 90 =====
+-- Migration 90: Add language field to source (Batch A).
+-- The Source domain model declares `language: Optional[str]` but it was
+-- never added to the SurrealDB schema. Without a DEFINE FIELD, SCHEMAFULL
+-- silently drops writes to this field.
+DEFINE FIELD IF NOT EXISTS language ON source TYPE option<string>;
+
+-- ===== MIGRATION 91 =====
+-- Migration 91: Add notebook_id field to source (Batch A).
+-- The Source domain model declares `notebook_id` but it was never added
+-- to the SurrealDB schema. Without a DEFINE FIELD, SCHEMAFULL silently
+-- drops writes to this field.
+DEFINE FIELD IF NOT EXISTS notebook_id ON source TYPE option<record<notebook>>;

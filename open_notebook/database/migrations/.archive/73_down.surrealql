@@ -1,0 +1,4 @@
+-- Down migration 73: Remove index_generation fields + onpp_en analyzer.
+REMOVE ANALYZER IF EXISTS onpp_en;
+REMOVE FIELD IF EXISTS active_generation ON TABLE source;
+REMOVE FIELD IF EXISTS index_generation ON TABLE source;

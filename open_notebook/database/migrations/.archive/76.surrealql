@@ -1,0 +1,14 @@
+-- Migration 76: ask_feedback table (Batch A).
+-- User thumbs up/down feedback on Ask answers for RRF score adjustment.
+
+DEFINE TABLE IF NOT EXISTS ask_feedback SCHEMAFULL;
+
+DEFINE FIELD ask_id ON ask_feedback TYPE string;
+DEFINE FIELD rating ON ask_feedback TYPE int; -- 1 = up, -1 = down
+DEFINE FIELD reason ON ask_feedback TYPE option<string>; -- inaccurate|missing_citation|wrong_source|too_verbose
+DEFINE FIELD chunk_ids ON ask_feedback TYPE array<string> DEFAULT [];
+DEFINE FIELD created_at ON ask_feedback TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE INDEX idx_ask_feedback_ask_id ON ask_feedback FIELDS ask_id;
+DEFINE INDEX idx_ask_feedback_created ON ask_feedback FIELDS created_at;

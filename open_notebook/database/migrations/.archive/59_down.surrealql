@@ -1,0 +1,32 @@
+-- Down migration 59: Drop core hot-path indexes.
+
+DROP INDEX IF EXISTS idx_style_profile_user_u ON style_profile;
+DROP INDEX IF EXISTS idx_voice_pack_name_u ON voice_pack;
+DROP INDEX IF EXISTS idx_podcast_segment_episode_start ON podcast_segment;
+DROP INDEX IF EXISTS idx_podcast_episode_status ON podcast_episode;
+DROP INDEX IF EXISTS idx_transformation_run_transformation ON transformation_run;
+DROP INDEX IF EXISTS idx_transformation_run_source ON transformation_run;
+DROP INDEX IF EXISTS idx_social_inbox_status ON social_inbox;
+DROP INDEX IF EXISTS idx_social_post_external_id_u ON social_post;
+DROP INDEX IF EXISTS idx_social_post_account_created ON social_post;
+DROP INDEX IF EXISTS idx_provider_rate_state_provider_model_u ON provider_rate_state;
+DROP INDEX IF EXISTS idx_job_log_source ON job_log;
+DROP INDEX IF EXISTS idx_job_log_status_started ON job_log;
+DROP INDEX IF EXISTS idx_source_link_in_out_u ON source_link;
+DROP INDEX IF EXISTS idx_source_link_out ON source_link;
+DROP INDEX IF EXISTS idx_source_link_in ON source_link;
+DROP INDEX IF EXISTS idx_flashcard_source ON flashcard;
+DROP INDEX IF EXISTS idx_flashcard_course_objective ON flashcard;
+DROP INDEX IF EXISTS idx_flashcard_guid_u ON flashcard;
+DROP INDEX IF EXISTS idx_flashcard_notebook_status_due ON flashcard;
+DROP INDEX IF EXISTS idx_review_history_reviewed ON review_history;
+DROP INDEX IF EXISTS idx_review_history_card_reviewed ON review_history;
+DROP INDEX IF EXISTS idx_source_social_post ON source;
+DROP INDEX IF EXISTS idx_source_content_hash_u ON source;
+DROP INDEX IF EXISTS idx_source_notebook_status ON source;
+DROP INDEX IF EXISTS idx_source_notebook_created ON source;
+DROP INDEX IF EXISTS idx_note_notebook_created ON note;
+DROP INDEX IF EXISTS idx_message_session_created ON message;
+DROP INDEX IF EXISTS idx_chat_session_notebook_created ON chat_session;
+DROP INDEX IF EXISTS idx_focus_session_started ON focus_session;
+DROP INDEX IF EXISTS idx_transformation_name_u ON transformation;

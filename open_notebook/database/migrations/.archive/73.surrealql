@@ -1,0 +1,11 @@
+-- Migration 73: Add index_generation to source + onpp_en analyzer (Batch A).
+-- index_generation enables atomic chunk swap during re-indexing: old chunks
+-- (generation N) stay searchable while new chunks (generation N+1) embed in
+-- background; once complete, active_generation flips in one transaction.
+
+DEFINE ANALYZER IF NOT EXISTS onpp_en
+    TOKENIZERS blank, class, camel, punct
+    FILTERS lowercase, ascii, snowball(english);
+
+DEFINE FIELD index_generation ON source TYPE int DEFAULT 1;
+DEFINE FIELD active_generation ON source TYPE int DEFAULT 1;

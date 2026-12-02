@@ -1,0 +1,4 @@
+-- Migration 44_down: Remove session management fields from chat_session.
+-- SurrealDB does not support ALTER TABLE DROP FIELD directly;
+-- these fields will simply be ignored if not written.
+-- No-op for field removal; tables remain SCHEMAFULL with extra fields allowed.

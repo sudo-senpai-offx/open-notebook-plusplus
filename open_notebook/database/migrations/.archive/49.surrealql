@@ -1,0 +1,12 @@
+-- Migration 49: Social media fields on source table.
+--
+-- Adds fields to support social media content imported as ON++ sources.
+-- These fields link a source to its originating social media post.
+
+DEFINE FIELD social_platform ON source TYPE option<string>;
+DEFINE FIELD social_post_id ON source TYPE option<string>;
+DEFINE FIELD social_permalink ON source TYPE option<string>;
+DEFINE FIELD social_media_url ON source TYPE option<string>;
+DEFINE FIELD social_media_type ON source TYPE option<string>;
+DEFINE FIELD social_engagement_metrics ON source TYPE option<object>;
+DEFINE FIELD imported_from_social ON source TYPE bool DEFAULT false;

@@ -1,0 +1,3 @@
+-- Down migration 55: Remove study_block table.
+
+REMOVE TABLE study_block;

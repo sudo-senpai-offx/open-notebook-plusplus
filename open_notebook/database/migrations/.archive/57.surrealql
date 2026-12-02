@@ -1,0 +1,20 @@
+-- Migration 57: Course draft table (SCHEMALESS exploratory payload).
+--
+-- Holds intermediate generation state (brief, objectives, outline, lessons,
+-- assessments, publish) as an unstructured JSON payload validated by Pydantic
+-- at the application layer. SCHEMALESS lets the payload evolve with prompt
+-- iteration without schema churn.
+
+DEFINE TABLE course_draft;
+
+DEFINE FIELD course_id ON course_draft TYPE option<string>;
+DEFINE FIELD stage ON course_draft TYPE string;
+DEFINE FIELD payload ON course_draft TYPE object DEFAULT {};
+DEFINE FIELD version ON course_draft TYPE int DEFAULT 1;
+DEFINE FIELD status ON course_draft TYPE string DEFAULT "draft";
+DEFINE FIELD expires_at ON course_draft TYPE option<datetime>;
+DEFINE FIELD alignment_report ON course_draft TYPE object DEFAULT {};
+DEFINE FIELD created ON course_draft TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON course_draft TYPE datetime
+    DEFAULT time::now() VALUE time::now();

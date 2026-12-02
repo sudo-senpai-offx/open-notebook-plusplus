@@ -1,0 +1,21 @@
+-- Migration 63: Review history table for FSRS-5 (D14).
+-- Separate from flashcard table; FSRS-optimizer needs full history.
+
+DEFINE TABLE IF NOT EXISTS review_history SCHEMAFULL;
+
+DEFINE FIELD card_id ON review_history TYPE record<flashcard>;
+DEFINE FIELD reviewed_at ON review_history TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD rating ON review_history TYPE int;
+DEFINE FIELD elapsed_days ON review_history TYPE int;
+DEFINE FIELD scheduled_days ON review_history TYPE int;
+DEFINE FIELD stability_before ON review_history TYPE float;
+DEFINE FIELD stability_after ON review_history TYPE float;
+DEFINE FIELD difficulty_before ON review_history TYPE float;
+DEFINE FIELD difficulty_after ON review_history TYPE float;
+DEFINE FIELD review_duration_ms ON review_history TYPE int;
+DEFINE FIELD session_id ON review_history TYPE option<string>;
+DEFINE FIELD device_id ON review_history TYPE option<string>;
+
+DEFINE INDEX idx_review_history_card_reviewed ON review_history FIELDS card_id, reviewed_at;
+DEFINE INDEX idx_review_history_reviewed ON review_history FIELDS reviewed_at;

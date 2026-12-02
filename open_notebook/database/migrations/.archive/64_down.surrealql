@@ -1,0 +1,6 @@
+-- Down migration 64: Remove content_hash and size_bytes from source.
+
+DEFINE FIELD content_hash ON source DROP;
+DEFINE FIELD size_bytes ON source DROP;
+
+DROP INDEX IF EXISTS idx_source_content_hash_u ON source;

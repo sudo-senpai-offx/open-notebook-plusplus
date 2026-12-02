@@ -1,0 +1,3 @@
+-- Down migration 60: Remove notebook_id from flashcard.
+
+DEFINE FIELD notebook_id ON flashcard TYPE option<record<notebook>> DROP;

@@ -1,0 +1,5 @@
+-- Migration 60: Add notebook_id to flashcard (D22).
+-- Explicit notebook ownership on flashcards enables notebook-scoped review queues
+-- and study analytics per notebook.
+
+DEFINE FIELD notebook_id ON flashcard TYPE option<record<notebook>>;

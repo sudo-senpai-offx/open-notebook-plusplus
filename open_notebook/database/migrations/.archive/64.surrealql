@@ -1,0 +1,7 @@
+-- Migration 64: Add content_hash and size_bytes to source (D21).
+-- Content-addressed storage dedup and hard-cap enforcement.
+
+DEFINE FIELD content_hash ON source TYPE option<string>;
+DEFINE FIELD size_bytes ON source TYPE option<int>;
+
+DEFINE INDEX idx_source_content_hash_u ON source FIELDS content_hash UNIQUE;

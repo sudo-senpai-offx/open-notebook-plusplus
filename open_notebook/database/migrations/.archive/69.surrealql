@@ -1,0 +1,4 @@
+-- Migration 69: Add migrated_from_attachment to source (D11).
+-- Audit trail field linking source records back to their source attachment id.
+
+DEFINE FIELD IF NOT EXISTS migrated_from_attachment ON source TYPE option<string>;

@@ -1,0 +1,17 @@
+-- Migration 43: SessionSeries table.
+--
+-- Tracks provider session series for context offloading/progression.
+-- When a session reaches a provider's context limit, a new session is
+-- created carrying over the compacted context. The former session is
+-- then deleted from the provider side. Each link in the series records
+-- the provider session ID and order.
+
+DEFINE TABLE session_series SCHEMAFULL;
+
+DEFINE FIELD session_id ON session_series TYPE string;
+DEFINE FIELD provider_id ON session_series TYPE string;
+DEFINE FIELD provider_session_id ON session_series TYPE string;
+DEFINE FIELD series_order ON session_series TYPE int DEFAULT 0;
+DEFINE FIELD is_active ON session_series TYPE bool DEFAULT true;
+DEFINE FIELD offloaded_at ON session_series TYPE option<datetime>;
+DEFINE FIELD previous_session_id ON session_series TYPE option<string>;

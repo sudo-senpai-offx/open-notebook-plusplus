@@ -1,0 +1,5 @@
+-- Down migration 66: Remove story node reconvergence fields.
+
+DEFINE FIELD is_spine ON story_node DROP;
+DEFINE FIELD branch_of ON story_node DROP;
+DEFINE FIELD reconverges_to ON story_node DROP;

@@ -1,0 +1,4 @@
+-- Down migration 78: Remove ask_history table.
+REMOVE INDEX IF EXISTS idx_ask_history_created ON TABLE ask_history;
+REMOVE INDEX IF EXISTS idx_ask_history_notebook ON TABLE ask_history;
+REMOVE TABLE IF EXISTS ask_history;

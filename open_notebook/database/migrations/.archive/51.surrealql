@@ -1,0 +1,18 @@
+-- Migration 51: Story table.
+--
+-- A complete story with multiple nodes, characters, and branching paths.
+-- Supports presentation-like storytelling with choice-based continuation.
+
+DEFINE TABLE story;
+
+DEFINE FIELD title ON story TYPE string;
+DEFINE FIELD description ON story TYPE option<string>;
+DEFINE FIELD cover_image_url ON story TYPE option<string>;
+DEFINE FIELD current_node ON story TYPE option<string>;
+DEFINE FIELD is_published ON story TYPE bool DEFAULT false;
+DEFINE FIELD tags ON story TYPE array DEFAULT [];
+DEFINE FIELD node_count ON story TYPE int DEFAULT 0;
+DEFINE FIELD created ON story TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON story TYPE datetime
+    DEFAULT time::now() VALUE time::now();

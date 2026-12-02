@@ -1,0 +1,3 @@
+-- Down migration 63: Drop review_history table.
+
+DROP TABLE IF EXISTS review_history;

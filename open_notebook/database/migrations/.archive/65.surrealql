@@ -1,0 +1,31 @@
+-- Migration 65: Podcast tables (D16).
+-- PodcastEpisode and PodcastSegment for the 14-stage podcast pipeline.
+
+DEFINE TABLE podcast_episode SCHEMAFULL;
+
+DEFINE FIELD title ON podcast_episode TYPE string;
+DEFINE FIELD status ON podcast_episode TYPE string DEFAULT "planned"; -- planned|scripting|fact_check|voice_assigned|tts|assembling|normalizing|chaptered|tagged|transcribed|show_notes|published|failed
+DEFINE FIELD sources ON podcast_episode TYPE array<record<source>> DEFAULT [];
+DEFINE FIELD script ON podcast_episode TYPE string;
+DEFINE FIELD duration_s ON podcast_episode TYPE int DEFAULT 0;
+DEFINE FIELD loudness_lufs ON podcast_episode TYPE float;
+DEFINE FIELD mp3_path ON podcast_episode TYPE option<string>;
+DEFINE FIELD transcript ON podcast_episode TYPE string;
+DEFINE FIELD show_notes ON podcast_episode TYPE string;
+DEFINE FIELD created ON podcast_episode TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON podcast_episode TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE TABLE podcast_segment SCHEMAFULL;
+
+DEFINE FIELD episode_id ON podcast_segment TYPE record<podcast_episode>;
+DEFINE FIELD speaker_id ON podcast_segment TYPE string;
+DEFINE FIELD text ON podcast_segment TYPE string;
+DEFINE FIELD audio_path ON podcast_segment TYPE option<string>;
+DEFINE FIELD start_ms ON podcast_segment TYPE int DEFAULT 0;
+DEFINE FIELD end_ms ON podcast_segment TYPE int DEFAULT 0;
+DEFINE FIELD voice_pack_id ON podcast_segment TYPE option<string>;
+
+DEFINE INDEX idx_podcast_episode_status ON podcast_episode FIELDS status, created_at;
+DEFINE INDEX idx_podcast_segment_episode_start ON podcast_segment FIELDS episode_id, start_ms;

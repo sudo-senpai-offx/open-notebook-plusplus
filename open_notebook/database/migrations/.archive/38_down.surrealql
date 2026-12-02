@@ -1,0 +1,6 @@
+-- Migration 38 down: drop the notebook-as-course fields.
+
+REMOVE FIELD IF EXISTS field ON notebook;
+REMOVE FIELD IF EXISTS expected_completion_duration ON notebook;
+REMOVE FIELD IF EXISTS curated ON notebook;
+REMOVE INDEX IF EXISTS idx_notebook_field ON notebook;

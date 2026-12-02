@@ -1,0 +1,4 @@
+-- Down migration 80: Remove CJK analyzer + FTS indexes.
+REMOVE INDEX IF EXISTS idx_source_title_fts_cjk ON TABLE source;
+REMOVE INDEX IF EXISTS idx_chunk_fts_cjk ON TABLE source_chunk;
+REMOVE ANALYZER IF EXISTS onpp_cjk;

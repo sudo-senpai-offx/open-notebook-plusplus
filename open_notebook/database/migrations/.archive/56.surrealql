@@ -1,0 +1,78 @@
+-- Migration 56: Course tables (SCHEMAFULL pedagogy schema).
+--
+-- Defines the first-class Course domain model: Course, CourseObjective,
+-- CourseLesson, CourseAssessment. These tables hold pedagogical structure
+-- (objectives, lesson sequence, assessments, Bloom levels) and reference
+-- a Notebook as the source-grounding container. The Notebook remains the
+-- unit of truth for sources/transformations/flashcards; the Course owns
+-- pedagogy only.
+
+DEFINE TABLE course SCHEMAFULL;
+
+DEFINE FIELD title ON course TYPE string;
+DEFINE FIELD description ON course TYPE option<string>;
+DEFINE FIELD notebook_id ON course TYPE string;
+DEFINE FIELD status ON course TYPE string DEFAULT "draft";
+DEFINE FIELD field ON course TYPE option<string>;
+DEFINE FIELD estimated_duration_days ON course TYPE option<int>;
+DEFINE FIELD narrator_voice_id ON course TYPE option<string>;
+DEFINE FIELD narrator_speed ON course TYPE option<float> DEFAULT 1.0;
+DEFINE FIELD grounding_minimum_percent ON course TYPE option<int> DEFAULT 70;
+DEFINE FIELD bloom_mix ON course TYPE object DEFAULT {};
+DEFINE FIELD created ON course TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON course TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE TABLE course_objective SCHEMAFULL;
+
+DEFINE FIELD course_id ON course_objective TYPE string;
+DEFINE FIELD title ON course_objective TYPE string;
+DEFINE FIELD description ON course_objective TYPE string;
+DEFINE FIELD bloom_level ON course_objective TYPE string;
+DEFINE FIELD bloom_verb ON course_objective TYPE string;
+DEFINE FIELD condition ON course_objective TYPE option<string>;
+DEFINE FIELD criterion ON course_objective TYPE option<string>;
+DEFINE FIELD order_index ON course_objective TYPE int DEFAULT 0;
+DEFINE FIELD created ON course_objective TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON course_objective TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE TABLE course_lesson SCHEMAFULL;
+
+DEFINE FIELD course_id ON course_lesson TYPE string;
+DEFINE FIELD module_title ON course_lesson TYPE string;
+DEFINE FIELD title ON course_lesson TYPE string;
+DEFINE FIELD content ON course_lesson TYPE string;
+DEFINE FIELD order_index ON course_lesson TYPE int DEFAULT 0;
+DEFINE FIELD prerequisite_lesson_ids ON course_lesson TYPE array<string> DEFAULT [];
+DEFINE FIELD objective_ids ON course_lesson TYPE array<string> DEFAULT [];
+DEFINE FIELD block_type ON course_lesson TYPE string DEFAULT "source_grounded";
+DEFINE FIELD source_id ON course_lesson TYPE option<string>;
+DEFINE FIELD transformation_id ON course_lesson TYPE option<string>;
+DEFINE FIELD flashcard_ids ON course_lesson TYPE array<string> DEFAULT [];
+DEFINE FIELD remedial_branch ON course_lesson TYPE option<string>;
+DEFINE FIELD ai_generated ON course_lesson TYPE bool DEFAULT false;
+DEFINE FIELD narrator_voice_id ON course_lesson TYPE option<string>;
+DEFINE FIELD created ON course_lesson TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON course_lesson TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE TABLE course_assessment SCHEMAFULL;
+
+DEFINE FIELD course_id ON course_assessment TYPE string;
+DEFINE FIELD lesson_id ON course_assessment TYPE option<string>;
+DEFINE FIELD objective_id ON course_assessment TYPE string;
+DEFINE FIELD item_type ON course_assessment TYPE string;
+DEFINE FIELD question ON course_assessment TYPE string;
+DEFINE FIELD answer ON course_assessment TYPE string;
+DEFINE FIELD options ON course_assessment TYPE array<string> DEFAULT [];
+DEFINE FIELD bloom_level ON course_assessment TYPE string;
+DEFINE FIELD points ON course_assessment TYPE int DEFAULT 1;
+DEFINE FIELD order_index ON course_assessment TYPE int DEFAULT 0;
+DEFINE FIELD created ON course_assessment TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON course_assessment TYPE datetime
+    DEFAULT time::now() VALUE time::now();

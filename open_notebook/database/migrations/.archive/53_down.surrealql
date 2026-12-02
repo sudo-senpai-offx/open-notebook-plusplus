@@ -1,0 +1,3 @@
+-- Down migration 53: Remove story_node table.
+
+REMOVE TABLE story_node;

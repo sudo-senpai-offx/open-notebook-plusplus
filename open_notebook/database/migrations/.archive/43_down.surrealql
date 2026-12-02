@@ -1,0 +1,2 @@
+-- Migration 43_down: Drop SessionSeries table.
+DROP TABLE IF EXISTS session_series;

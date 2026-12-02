@@ -25,5 +25,8 @@ DEFINE FIELD updated ON credential TYPE option<datetime> DEFAULT time::now();
 -- Index for fast provider lookups
 DEFINE INDEX idx_credential_provider ON credential FIELDS provider;
 
+-- Ensure model table exists (SurrealDB 4.x requires explicit table creation)
+DEFINE TABLE IF NOT EXISTS model SCHEMAFULL;
+
 -- Add optional credential link to model table
 DEFINE FIELD credential ON model TYPE option<record<credential>>;

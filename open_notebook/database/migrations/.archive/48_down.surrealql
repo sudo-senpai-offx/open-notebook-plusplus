@@ -1,0 +1,3 @@
+-- Down migration 48: Remove social_link table.
+
+REMOVE TABLE social_link;

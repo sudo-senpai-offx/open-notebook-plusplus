@@ -1,0 +1,3 @@
+-- Down migration 67: Remove mime_type from source.
+
+DEFINE FIELD mime_type ON source DROP;

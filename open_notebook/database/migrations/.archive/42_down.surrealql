@@ -1,0 +1,2 @@
+-- Migration 42_down: Drop SessionCounter table.
+DROP TABLE IF EXISTS session_counter;

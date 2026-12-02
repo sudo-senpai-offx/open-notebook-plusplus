@@ -1,0 +1,19 @@
+-- Migration 70: Add undo snapshot fields to review_history (Batch B).
+-- Adds state_before/after, due_before/after, reps/lapses/elapsed/scheduled
+-- before/after so POST /api/flashcards/review/undo can restore a card's
+-- exact pre-grade state from a single review_history row.
+
+DEFINE FIELD state_before ON review_history TYPE option<string>;
+DEFINE FIELD state_after ON review_history TYPE option<string>;
+DEFINE FIELD due_before ON review_history TYPE option<datetime>;
+DEFINE FIELD due_after ON review_history TYPE option<datetime>;
+DEFINE FIELD reps_before ON review_history TYPE option<int>;
+DEFINE FIELD reps_after ON review_history TYPE option<int>;
+DEFINE FIELD lapses_before ON review_history TYPE option<int>;
+DEFINE FIELD lapses_after ON review_history TYPE option<int>;
+DEFINE FIELD last_review_before ON review_history TYPE option<datetime>;
+DEFINE FIELD last_review_after ON review_history TYPE option<datetime>;
+DEFINE FIELD elapsed_days_before ON review_history TYPE option<int>;
+DEFINE FIELD elapsed_days_after ON review_history TYPE option<int>;
+DEFINE FIELD scheduled_days_before ON review_history TYPE option<int>;
+DEFINE FIELD scheduled_days_after ON review_history TYPE option<int>;

@@ -1,0 +1,16 @@
+-- Migration 55: Study block table.
+--
+-- Tracks study sessions/blocks for the Focus/Study/Review suite.
+
+DEFINE TABLE study_block SCHEMAFULL;
+
+DEFINE FIELD notebook_id ON study_block TYPE option<string>;
+DEFINE FIELD block_type ON study_block TYPE string;
+DEFINE FIELD planned_minutes ON study_block TYPE int;
+DEFINE FIELD started_at ON study_block TYPE option<datetime>;
+DEFINE FIELD ended_at ON study_block TYPE option<datetime>;
+DEFINE FIELD status ON study_block TYPE string DEFAULT "planned";
+DEFINE FIELD created ON study_block TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON study_block TYPE datetime
+    DEFAULT time::now() VALUE time::now();

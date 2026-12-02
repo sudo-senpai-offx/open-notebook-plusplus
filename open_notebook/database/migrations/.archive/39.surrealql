@@ -1,0 +1,26 @@
+-- Migration 39: Chat message edit metadata (edit-and-resend flow).
+--
+-- Why
+--
+-- ON++ lets a user edit a previously sent human message and resend it.
+-- Editing deletes the continuations that followed the message, bumps an
+-- edit counter (max 4 edits), and re-sends the edited prompt through the
+-- model. The edit count, the edit timestamp, and the original content
+-- have to live on the chat_message row so the UI can show "edited" and
+-- enforce the cap.
+--
+-- Migration 36 declared chat_message SCHEMAFULL with only session/seq/
+-- role/content/created. In a SCHEMAFULL table, SurrealDB silently drops
+-- any field that is not DEFINE FIELD'd - so the edit metadata written by
+-- persist_chat_messages/update_chat_message was being thrown away, and
+-- the 4-edit limit could never trigger. This migration declares the
+-- missing fields.
+
+DEFINE FIELD IF NOT EXISTS edit_count ON chat_message TYPE int DEFAULT 0;
+
+DEFINE FIELD IF NOT EXISTS edited_at ON chat_message TYPE option<datetime>;
+
+DEFINE FIELD IF NOT EXISTS original_content ON chat_message TYPE option<string>;
+
+DEFINE FIELD IF NOT EXISTS updated ON chat_message TYPE datetime
+    DEFAULT time::now() VALUE time::now();

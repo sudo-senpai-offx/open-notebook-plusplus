@@ -1,0 +1,19 @@
+-- Migration 61: Add FSRS-5 fields to flashcard (D13).
+-- Core FSRS-5 state: stability, difficulty, reps, lapses, state, due, etc.
+-- Provenance and lifecycle fields.
+
+DEFINE FIELD stability ON flashcard TYPE float DEFAULT 0.0;
+DEFINE FIELD difficulty ON flashcard TYPE float DEFAULT 5.0;
+DEFINE FIELD reps ON flashcard TYPE int DEFAULT 0;
+DEFINE FIELD lapses ON flashcard TYPE int DEFAULT 0;
+DEFINE FIELD state ON flashcard TYPE string DEFAULT "new";
+DEFINE FIELD due ON flashcard TYPE option<datetime>;
+DEFINE FIELD last_review ON flashcard TYPE option<datetime>;
+DEFINE FIELD elapsed_days ON flashcard TYPE option<int>;
+DEFINE FIELD scheduled_days ON flashcard TYPE option<int>;
+DEFINE FIELD generation_source ON flashcard TYPE string DEFAULT "manual";
+DEFINE FIELD generation_prompt_hash ON flashcard TYPE option<string>;
+DEFINE FIELD relevance_score ON flashcard TYPE float DEFAULT 0.0;
+DEFINE FIELD suspended_reason ON flashcard TYPE option<string>;
+DEFINE FIELD deleted_at ON flashcard TYPE option<datetime>;
+DEFINE FIELD user_difficulty ON flashcard TYPE option<string>;

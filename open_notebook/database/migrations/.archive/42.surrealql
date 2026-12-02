@@ -1,0 +1,17 @@
+-- Migration 42: Session Counter table.
+--
+-- Tracks context metrics per session per provider: token count, reasoning
+-- tokens, estimated cost, message count, and provider-specific metrics.
+-- Updated in realtime as messages are added/edited.
+
+DEFINE TABLE session_counter SCHEMAFULL;
+
+DEFINE FIELD session_id ON session_counter TYPE string;
+DEFINE FIELD provider_id ON session_counter TYPE string;
+DEFINE FIELD token_count ON session_counter TYPE int DEFAULT 0;
+DEFINE FIELD reasoning_tokens ON session_counter TYPE int DEFAULT 0;
+DEFINE FIELD estimated_cost ON session_counter TYPE float DEFAULT 0;
+DEFINE FIELD total_messages ON session_counter TYPE int DEFAULT 0;
+DEFINE FIELD provider_specific_metrics ON session_counter TYPE object;
+DEFINE FIELD last_updated ON session_counter TYPE datetime
+    DEFAULT time::now() VALUE time::now();

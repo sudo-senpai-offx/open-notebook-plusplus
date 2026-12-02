@@ -1,0 +1,3 @@
+-- Down migration 77: Remove saved_search table.
+REMOVE INDEX IF EXISTS idx_saved_search_notebook ON TABLE saved_search;
+REMOVE TABLE IF EXISTS saved_search;

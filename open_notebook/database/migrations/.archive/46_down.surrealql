@@ -1,0 +1,3 @@
+-- Down migration 46: Remove social_account table.
+
+REMOVE TABLE social_account;

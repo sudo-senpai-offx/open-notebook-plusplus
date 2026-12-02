@@ -1,0 +1,3 @@
+-- Down migration 75: Remove searchable field + title FTS index.
+REMOVE INDEX IF EXISTS idx_source_title_fts ON TABLE source;
+REMOVE FIELD IF EXISTS searchable ON TABLE source;

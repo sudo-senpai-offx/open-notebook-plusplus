@@ -1,0 +1,4 @@
+-- Down migration 65: Drop podcast tables.
+
+DROP TABLE IF EXISTS podcast_segment;
+DROP TABLE IF EXISTS podcast_episode;

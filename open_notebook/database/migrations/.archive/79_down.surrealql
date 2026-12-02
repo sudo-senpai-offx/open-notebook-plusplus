@@ -1,0 +1,7 @@
+-- Down migration 79: Remove Flashcard course fields + FTS index.
+REMOVE INDEX IF EXISTS idx_flashcard_fts ON TABLE flashcard;
+REMOVE FIELD IF EXISTS needs_review ON TABLE flashcard;
+REMOVE FIELD IF EXISTS template_id ON TABLE flashcard;
+REMOVE FIELD IF EXISTS objective_id ON TABLE flashcard;
+REMOVE FIELD IF EXISTS course_id ON TABLE flashcard;
+REMOVE FIELD IF EXISTS content_hash ON TABLE flashcard;

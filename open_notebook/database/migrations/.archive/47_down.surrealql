@@ -1,0 +1,3 @@
+-- Down migration 47: Remove social_post table.
+
+REMOVE TABLE social_post;

@@ -1,0 +1,5 @@
+-- Migration 50: Season field on podcast episode table.
+--
+-- Adds a season field to group podcast episodes into seasons.
+
+DEFINE FIELD season ON episode TYPE option<string>;

@@ -136,355 +136,115 @@ class AsyncMigrationRunner:
 class AsyncMigrationManager:
     """
     Main migration manager with async support.
+
+    Migration numbering:
+      - Version 1  = 1.baseline.surrealql (consolidates legacy migrations 1-91)
+      - Version 2+ = new delta migrations (open_notebook/database/migrations/2.surrealql, etc.)
+
+    Upgrade path from legacy databases (versions 1-91):
+      - The baseline schema is already applied by the old migrations.
+      - We mark version 1 as applied and skip to any new deltas.
+      - For databases at versions 1-90, archive migrations are run first
+        to bring the schema up to date before marking the baseline as applied.
     """
 
+    BASELINE_VERSION = 91  # legacy version number that baseline replaces
+    BASELINE_FILE = "open_notebook/database/migrations/1.baseline.surrealql"
+    ARCHIVE_DIR = "open_notebook/database/migrations/.archive"
+
     def __init__(self):
-        """Initialize migration manager."""
+        """Initialize migration manager with baseline + new deltas."""
+        self.baseline_migration = AsyncMigration.from_file(self.BASELINE_FILE)
+        # New delta migrations start at version 2 (index 1 in up_migrations).
+        # Currently there are no new deltas; add them here as they are created.
         self.up_migrations = [
-            AsyncMigration.from_file("open_notebook/database/migrations/1.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/2.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/3.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/4.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/5.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/6.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/7.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/8.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/9.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/10.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/11.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/12.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/13.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/14.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/15.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/16.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/17.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/18.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/19.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/20.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/21.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/22.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/23.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/24.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/25.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/26.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/27.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/28.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/29.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/30.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/31.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/32.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/33.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/34.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/35.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/36.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/37.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/38.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/39.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/40.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/41.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/42.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/43.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/44.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/45.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/46.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/47.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/48.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/49.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/50.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/51.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/52.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/53.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/54.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/55.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/56.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/57.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/58.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/59.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/60.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/61.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/62.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/63.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/64.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/65.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/66.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/67.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/68.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/69.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/70.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/71.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/72.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/73.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/74.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/75.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/76.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/77.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/78.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/79.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/80.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/81.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/82.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/83.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/84.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/85.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/86.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/87.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/88.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/89.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/90.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/91.surrealql"),
+            self.baseline_migration,  # index 0 -> version 1 (baseline)
         ]
         self.down_migrations = [
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/1_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/2_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/3_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/4_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/5_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/6_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/7_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/8_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/9_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/10_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/11_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/12_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/13_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/14_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/15_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/16_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/17_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/18_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/19_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/20_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/21_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/22_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/23_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/24_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/25_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/26_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/27_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/28_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/29_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/30_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/31_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/32_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/33_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/34_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/35_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/36_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/37_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/38_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/39_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/40_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/41_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/42_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/43_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/44_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/45_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/46_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/47_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/48_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/49_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/50_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/51_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/52_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/53_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/54_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/55_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/56_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/57_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/58_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/59_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/60_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/61_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/62_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/63_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/64_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/65_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/66_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/67_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/68_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/69_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/70_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/71_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/72_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/73_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/74_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/75_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/76_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/77_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/78_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/79_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/80_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/81_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/82_down.surrealql"
-            ),
+            # Down migrations for the baseline are not supported (baseline is
+            # a one-way consolidation). Down migrations for new deltas would
+            # go here.
         ]
         self.runner = AsyncMigrationRunner(
             up_migrations=self.up_migrations,
             down_migrations=self.down_migrations,
         )
+
+    async def _run_archive_migration(self, version: int) -> None:
+        """Run a single archived legacy migration by version number."""
+        up_path = f"{self.ARCHIVE_DIR}/{version}.surrealql"
+        down_path = f"{self.ARCHIVE_DIR}/{version}_down.surrealql"
+        import os
+
+        if not os.path.exists(up_path):
+            logger.warning(f"Archive migration {version} not found at {up_path}")
+            return
+        migration = AsyncMigration.from_file(up_path)
+        await migration.run(bump=True)
+
+    async def _ensure_version(self, version: int) -> None:
+        """Ensure a version entry exists in _sbl_migrations (idempotent)."""
+        try:
+            await repo_query("DEFINE TABLE IF NOT EXISTS _sbl_migrations SCHEMAFULL;")
+            await repo_query(
+                "DEFINE FIELD IF NOT EXISTS version ON _sbl_migrations TYPE int;"
+            )
+            await repo_query(
+                "DEFINE FIELD IF NOT EXISTS applied_at ON _sbl_migrations TYPE datetime;"
+            )
+            await repo_query(
+                f"CREATE _sbl_migrations:{version} "
+                f"SET version = {version}, applied_at = time::now();",
+            )
+        except Exception:
+            # Record may already exist; that's OK
+            pass
+
+    async def run_migration_up(self):
+        """Run all pending migrations with legacy-to-baseline transition handling."""
+        current_version = await self.get_current_version()
+        logger.info(f"Current database version: {current_version}")
+
+        if current_version == 0:
+            # Fresh database: run the baseline (consolidates legacy migrations 1-91).
+            logger.info("Fresh database detected. Running baseline schema...")
+        elif 0 < current_version <= self.BASELINE_VERSION:
+            # Legacy database on old numbering (versions 1-91).
+            # Run any remaining archive migrations to bring schema up to date.
+            if current_version < self.BASELINE_VERSION:
+                logger.info(
+                    f"Legacy database at version {current_version}. "
+                    f"Running archive migrations {current_version + 1}-{self.BASELINE_VERSION}..."
+                )
+                for v in range(current_version + 1, self.BASELINE_VERSION + 1):
+                    await self._run_archive_migration(v)
+            # Mark baseline as applied (version 1 in new numbering).
+            await self._ensure_version(1)
+            # Remove legacy version entries 2-91 so get_latest_version()
+            # returns 1, allowing new delta migrations (versions 2+) to run.
+            try:
+                await repo_query("DELETE _sbl_migrations WHERE version > 1;")
+            except Exception:
+                pass
+            current_version = 1
+            logger.info(
+                "Baseline schema marked as applied. "
+                "Proceeding to new delta migrations..."
+            )
+        else:
+            # Already on new numbering (version > 91).
+            pass
+
+        if await self.needs_migration():
+            try:
+                await self.runner.run_all()
+                new_version = await self.get_current_version()
+                logger.info(f"Migration successful. New version: {new_version}")
+            except Exception as e:
+                logger.error(f"Migration failed: {str(e)}")
+                raise
+        else:
+            logger.info("Database is already at the latest version. No migrations needed.")
 
     async def get_current_version(self) -> int:
         """Get current database version."""
@@ -500,25 +260,15 @@ class AsyncMigrationManager:
         await self.get_current_version()
 
     async def needs_migration(self) -> bool:
-        """Check if migration is needed."""
+        """Check if migration is needed.
+
+        Legacy databases (versions 1-91) always need the version-tracking
+        cleanup so that new delta migrations can be detected.
+        """
         current_version = await self.get_current_version()
+        if 0 < current_version <= self.BASELINE_VERSION:
+            return True
         return current_version < len(self.up_migrations)
-
-    async def run_migration_up(self):
-        """Run all pending migrations."""
-        current_version = await self.get_current_version()
-        logger.info(f"Current version before migration: {current_version}")
-
-        if await self.needs_migration():
-            try:
-                await self.runner.run_all()
-                new_version = await self.get_current_version()
-                logger.info(f"Migration successful. New version: {new_version}")
-            except Exception as e:
-                logger.error(f"Migration failed: {str(e)}")
-                raise
-        else:
-            logger.info("Database is already at the latest version")
 
 
 # Database version management functions

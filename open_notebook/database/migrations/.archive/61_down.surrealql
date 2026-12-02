@@ -1,0 +1,17 @@
+-- Down migration 61: Remove FSRS-5 fields from flashcard.
+
+DEFINE FIELD stability ON flashcard DROP;
+DEFINE FIELD difficulty ON flashcard DROP;
+DEFINE FIELD reps ON flashcard DROP;
+DEFINE FIELD lapses ON flashcard DROP;
+DEFINE FIELD state ON flashcard DROP;
+DEFINE FIELD due ON flashcard DROP;
+DEFINE FIELD last_review ON flashcard DROP;
+DEFINE FIELD elapsed_days ON flashcard DROP;
+DEFINE FIELD scheduled_days ON flashcard DROP;
+DEFINE FIELD generation_source ON flashcard DROP;
+DEFINE FIELD generation_prompt_hash ON flashcard DROP;
+DEFINE FIELD relevance_score ON flashcard DROP;
+DEFINE FIELD suspended_reason ON flashcard DROP;
+DEFINE FIELD deleted_at ON flashcard DROP;
+DEFINE FIELD user_difficulty ON flashcard DROP;

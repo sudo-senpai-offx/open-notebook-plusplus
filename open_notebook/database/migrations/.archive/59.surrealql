@@ -1,0 +1,93 @@
+-- Migration 59: Core hot-path indexes for floor-device performance.
+-- D25: Index on source.notebook_id for notebook listing (critical: avoids full table scan).
+-- Additional indexes for other hot-path queries.
+
+-- Source: notebook listing query (WHERE notebook_id = $id ORDER BY created_at DESC)
+DEFINE INDEX idx_source_notebook_created ON source FIELDS notebook_id, created_at;
+
+-- Source: filtered listing by status
+DEFINE INDEX idx_source_notebook_status ON source FIELDS notebook_id, status;
+
+-- Source: content-hash dedup on ingest
+DEFINE INDEX idx_source_content_hash_u ON source FIELDS content_hash UNIQUE;
+
+-- Source: social provenance lookup
+DEFINE INDEX idx_source_social_post ON source FIELDS social_metadata.platform;
+
+-- Flashcard: due cards per notebook (review queue)
+DEFINE INDEX idx_flashcard_notebook_status_due ON flashcard FIELDS notebook_id, status, due;
+
+-- Flashcard: deduplication by guid
+DEFINE INDEX idx_flashcard_guid_u ON flashcard FIELDS guid UNIQUE;
+
+-- Flashcard: course-linked cards
+DEFINE INDEX idx_flashcard_course_objective ON flashcard FIELDS course_id, objective_id;
+
+-- Flashcard: source provenance
+DEFINE INDEX idx_flashcard_source ON flashcard FIELDS source_id;
+
+-- Review history: per-card history for FSRS-optimizer
+DEFINE INDEX idx_review_history_card_reviewed ON review_history FIELDS card_id, reviewed_at;
+
+-- Review history: global recent reviews (analytics)
+DEFINE INDEX idx_review_history_reviewed ON review_history FIELDS reviewed_at;
+
+-- Source link: source -> notebooks it appears in
+DEFINE INDEX idx_source_link_in ON source_link FIELDS in;
+
+-- Source link: notebook -> sources linked into it
+DEFINE INDEX idx_source_link_out ON source_link FIELDS out;
+
+-- Source link: uniqueness constraint (one link per source-per-notebook)
+DEFINE INDEX idx_source_link_in_out_u ON source_link FIELDS in, out UNIQUE;
+
+-- Job log: pending jobs for worker pickup
+DEFINE INDEX idx_job_log_status_started ON job_log FIELDS status, started_at;
+
+-- Job log: jobs for a specific source
+DEFINE INDEX idx_job_log_source ON job_log FIELDS source_id;
+
+-- Provider rate state: lookup by provider+model on every LLM call
+DEFINE INDEX idx_provider_rate_state_provider_model_u ON provider_rate_state FIELDS provider, model UNIQUE;
+
+-- Social post: account + created_at for listing
+DEFINE INDEX idx_social_post_account_created ON social_post FIELDS account_id, created_at;
+
+-- Social post: external ID dedup
+DEFINE INDEX idx_social_post_external_id_u ON social_post FIELDS external_id UNIQUE;
+
+-- Social inbox: status + created_at for review queue
+DEFINE INDEX idx_social_inbox_status ON social_inbox FIELDS status, created_at;
+
+-- Transformation run: source + created_at for history
+DEFINE INDEX idx_transformation_run_source ON transformation_run FIELDS source_id, created_at;
+
+-- Transformation run: transformation + created_at for history
+DEFINE INDEX idx_transformation_run_transformation ON transformation_run FIELDS transformation_id, created_at;
+
+-- Podcast episode: status + created_at for listing
+DEFINE INDEX idx_podcast_episode_status ON podcast_episode FIELDS status, created_at;
+
+-- Podcast segment: episode + start_ms for chapter lookup
+DEFINE INDEX idx_podcast_segment_episode_start ON podcast_segment FIELDS episode_id, start_ms;
+
+-- Voice pack: name uniqueness
+DEFINE INDEX idx_voice_pack_name_u ON voice_pack FIELDS name UNIQUE;
+
+-- Style profile: user uniqueness
+DEFINE INDEX idx_style_profile_user_u ON style_profile FIELDS user_id UNIQUE;
+
+-- Note: notebook listing
+DEFINE INDEX idx_note_notebook_created ON note FIELDS notebook_id, created_at;
+
+-- Chat session: user listing
+DEFINE INDEX idx_chat_session_notebook_created ON chat_session FIELDS notebook_id, created_at;
+
+-- Message: session replay
+DEFINE INDEX idx_message_session_created ON message FIELDS session_id, created_at;
+
+-- Focus session: analytics
+DEFINE INDEX idx_focus_session_started ON focus_session FIELDS started_at;
+
+-- Transformation: name uniqueness
+DEFINE INDEX idx_transformation_name_u ON transformation FIELDS name UNIQUE;

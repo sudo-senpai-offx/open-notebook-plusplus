@@ -1,0 +1,16 @@
+-- Migration 78: ask_history table (Batch A).
+-- Persisted Ask Q&A pairs for offline recall (capped at last 100 entries).
+
+DEFINE TABLE IF NOT EXISTS ask_history SCHEMAFULL;
+
+DEFINE FIELD question ON ask_history TYPE string;
+DEFINE FIELD answer ON ask_history TYPE string;
+DEFINE FIELD notebook_id ON ask_history TYPE option<record<notebook>>;
+DEFINE FIELD model ON ask_history TYPE string;
+DEFINE FIELD provider ON ask_history TYPE string;
+DEFINE FIELD grounded ON ask_history TYPE bool DEFAULT true;
+DEFINE FIELD created_at ON ask_history TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE INDEX idx_ask_history_notebook ON ask_history FIELDS notebook_id;
+DEFINE INDEX idx_ask_history_created ON ask_history FIELDS created_at;

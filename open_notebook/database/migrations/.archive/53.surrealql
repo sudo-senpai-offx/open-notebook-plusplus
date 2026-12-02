@@ -1,0 +1,24 @@
+-- Migration 53: Story node table.
+--
+-- A node in a story - a single scene or segment with content and choices.
+-- Supports branching narrative through choice-based continuation.
+
+DEFINE TABLE story_node;
+
+DEFINE FIELD story_id ON story_node TYPE string;
+DEFINE FIELD title ON story_node TYPE string;
+DEFINE FIELD content ON story_node TYPE string;
+DEFINE FIELD character_id ON story_node TYPE option<string>;
+DEFINE FIELD character_morphism ON story_node TYPE option<string>;
+DEFINE FIELD image_url ON story_node TYPE option<string>;
+DEFINE FIELD video_url ON story_node TYPE option<string>;
+DEFINE FIELD audio_url ON story_node TYPE option<string>;
+DEFINE FIELD next_node ON story_node TYPE option<string>;
+DEFINE FIELD parent_node ON story_node TYPE option<string>;
+DEFINE FIELD choices ON story_node TYPE array DEFAULT [];
+DEFINE FIELD order_index ON story_node TYPE int DEFAULT 0;
+DEFINE FIELD is_start ON story_node TYPE bool DEFAULT false;
+DEFINE FIELD created ON story_node TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON story_node TYPE datetime
+    DEFAULT time::now() VALUE time::now();

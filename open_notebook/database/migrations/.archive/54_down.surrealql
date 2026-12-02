@@ -1,0 +1,3 @@
+-- Down migration 54: Remove story_session table.
+
+REMOVE TABLE story_session;

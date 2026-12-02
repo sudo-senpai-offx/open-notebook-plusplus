@@ -1,0 +1,4 @@
+-- Migration 45_down: Remove session management fields from processing_flags.
+-- SurrealDB does not support ALTER TABLE DROP FIELD directly;
+-- these fields will simply be ignored if not written.
+-- No-op for field removal; tables remain SCHEMAFULL with extra fields allowed.

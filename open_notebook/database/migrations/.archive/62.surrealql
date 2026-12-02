@@ -1,0 +1,14 @@
+-- Migration 62: Source link table for cross-notebook linking (D12/B7).
+-- Allows one source to appear in multiple notebooks without duplication.
+
+DEFINE TABLE IF NOT EXISTS source_link SCHEMAFULL;
+
+DEFINE FIELD in ON source_link TYPE record<source>;
+DEFINE FIELD out ON source_link TYPE record<notebook>;
+DEFINE FIELD added_by ON source_link TYPE option<string>;
+DEFINE FIELD added_at ON source_link TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE INDEX idx_source_link_in ON source_link FIELDS in;
+DEFINE INDEX idx_source_link_out ON source_link FIELDS out;
+DEFINE INDEX idx_source_link_in_out_u ON source_link FIELDS in, out UNIQUE;

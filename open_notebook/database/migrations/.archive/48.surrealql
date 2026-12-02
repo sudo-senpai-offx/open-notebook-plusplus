@@ -1,0 +1,22 @@
+-- Migration 48: Social media link classification table.
+--
+-- Caches link classification results: whether a URL is social media content,
+-- which platform, and extracted metadata. Used by the notebook's "Add from
+-- sources" links section.
+
+DEFINE TABLE social_link SCHEMAFULL;
+
+DEFINE FIELD url ON social_link TYPE string;
+DEFINE FIELD is_social ON social_link TYPE bool DEFAULT false;
+DEFINE FIELD platform ON social_link TYPE option<string>;
+DEFINE FIELD platform_post_id ON social_link TYPE option<string>;
+DEFINE FIELD author ON social_link TYPE option<string>;
+DEFINE FIELD caption ON social_link TYPE option<string>;
+DEFINE FIELD media_url ON social_link TYPE option<string>;
+DEFINE FIELD media_type ON social_link TYPE option<string>;
+DEFINE FIELD classification_confidence ON social_link TYPE float DEFAULT 0;
+DEFINE FIELD classified_at ON social_link TYPE option<datetime>;
+DEFINE FIELD created ON social_link TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON social_link TYPE datetime
+    DEFAULT time::now() VALUE time::now();

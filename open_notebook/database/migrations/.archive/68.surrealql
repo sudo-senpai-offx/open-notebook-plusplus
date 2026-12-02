@@ -1,0 +1,5 @@
+-- Migration 68: Add deprecated_at to attachments (D11).
+-- Soft-delete marker for attachment->source data migration.
+-- Attachments with deprecated_at IS NOT NULL are hidden from normal reads.
+
+DEFINE FIELD IF NOT EXISTS deprecated_at ON attachments TYPE option<datetime>;

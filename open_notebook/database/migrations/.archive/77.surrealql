@@ -1,0 +1,15 @@
+-- Migration 77: saved_search table (Batch A).
+-- User-saved "Smart Collections" - dynamic filter views evaluated on open.
+
+DEFINE TABLE IF NOT EXISTS saved_search SCHEMAFULL;
+
+DEFINE FIELD name ON saved_search TYPE string;
+DEFINE FIELD query ON saved_search TYPE string;
+DEFINE FIELD notebook_id ON saved_search TYPE option<record<notebook>>;
+DEFINE FIELD filters ON saved_search TYPE option<object>;
+DEFINE FIELD created_at ON saved_search TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated_at ON saved_search TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+
+DEFINE INDEX idx_saved_search_notebook ON saved_search FIELDS notebook_id;

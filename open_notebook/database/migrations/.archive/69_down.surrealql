@@ -1,0 +1,3 @@
+-- Down migration 69: Remove migrated_from_attachment from source.
+
+DEFINE FIELD migrated_from_attachment ON source DROP;

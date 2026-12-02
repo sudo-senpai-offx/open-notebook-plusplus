@@ -1,0 +1,6 @@
+-- Down migration 56: Remove course tables.
+
+REMOVE TABLE course_assessment;
+REMOVE TABLE course_lesson;
+REMOVE TABLE course_objective;
+REMOVE TABLE course;

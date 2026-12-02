@@ -1,0 +1,2 @@
+-- Down migration 71: Remove paused_seconds from study_block.
+REMOVE FIELD IF EXISTS paused_seconds ON study_block;

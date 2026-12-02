@@ -1,0 +1,7 @@
+-- Down migration 72: Remove source_chunk table and indexes.
+REMOVE INDEX IF EXISTS idx_chunk_hnsw ON TABLE source_chunk;
+REMOVE INDEX IF EXISTS idx_chunk_fts ON TABLE source_chunk;
+REMOVE INDEX IF EXISTS idx_chunk_index_generation ON TABLE source_chunk;
+REMOVE INDEX IF EXISTS idx_chunk_text_hash ON TABLE source_chunk;
+REMOVE INDEX IF EXISTS idx_chunk_source ON TABLE source_chunk;
+REMOVE TABLE IF EXISTS source_chunk;

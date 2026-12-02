@@ -1,0 +1,12 @@
+-- Migration 79: Add Flashcard course/alignment fields + FTS index (Batch B).
+-- content_hash for change detection; course_id/objective_id/template_id for
+-- course alignment; needs_review for manual QA flag; FTS index for BM25
+-- flashcard search (spec 6.7).
+
+DEFINE FIELD IF NOT EXISTS content_hash ON flashcard TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS course_id ON flashcard TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS objective_id ON flashcard TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS template_id ON flashcard TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS needs_review ON flashcard TYPE bool DEFAULT false;
+
+DEFINE INDEX idx_flashcard_fts ON flashcard FIELDS front, back FULLTEXT ANALYZER onpp_en BM25 HIGHLIGHTS;

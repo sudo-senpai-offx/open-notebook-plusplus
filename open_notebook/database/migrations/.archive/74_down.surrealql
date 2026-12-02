@@ -1,0 +1,5 @@
+-- Down migration 74: Remove transformation_run table.
+REMOVE INDEX IF EXISTS idx_transformation_run_created ON TABLE transformation_run;
+REMOVE INDEX IF EXISTS idx_transformation_run_status ON TABLE transformation_run;
+REMOVE INDEX IF EXISTS idx_transformation_run_input_hash ON TABLE transformation_run;
+REMOVE TABLE IF EXISTS transformation_run;

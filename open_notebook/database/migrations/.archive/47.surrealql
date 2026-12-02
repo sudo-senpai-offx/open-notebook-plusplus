@@ -1,0 +1,30 @@
+-- Migration 47: Social media post table.
+--
+-- Stores fetched social media content (posts, stories, reels, videos, pins,
+-- emails) from connected accounts. Content is read-only and can be added
+-- as an ON++ source.
+
+DEFINE TABLE social_post SCHEMAFULL;
+
+DEFINE FIELD platform ON social_post TYPE string;
+DEFINE FIELD platform_post_id ON social_post TYPE option<string>;
+DEFINE FIELD platform_account_id ON social_post TYPE option<string>;
+DEFINE FIELD author ON social_post TYPE option<string>;
+DEFINE FIELD caption ON social_post TYPE option<string>;
+DEFINE FIELD content_text ON social_post TYPE option<string>;
+DEFINE FIELD media_url ON social_post TYPE option<string>;
+DEFINE FIELD media_type ON social_post TYPE option<string>;
+DEFINE FIELD media_width ON social_post TYPE option<int>;
+DEFINE FIELD media_height ON social_post TYPE option<int>;
+DEFINE FIELD thumbnail_url ON social_post TYPE option<string>;
+DEFINE FIELD permalink ON social_post TYPE option<string>;
+DEFINE FIELD published_at ON social_post TYPE option<datetime>;
+DEFINE FIELD fetched_at ON social_post TYPE option<datetime>;
+DEFINE FIELD engagement_metrics ON social_post TYPE object DEFAULT {};
+DEFINE FIELD is_saved ON social_post TYPE bool DEFAULT false;
+DEFINE FIELD source_id ON social_post TYPE option<string>;
+DEFINE FIELD notebook_id ON social_post TYPE option<string>;
+DEFINE FIELD created ON social_post TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON social_post TYPE datetime
+    DEFAULT time::now() VALUE time::now();

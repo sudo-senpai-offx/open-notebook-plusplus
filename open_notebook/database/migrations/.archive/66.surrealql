@@ -1,0 +1,6 @@
+-- Migration 66: Story node reconvergence fields (D17).
+-- Divert/jump branching with reconvergence enforcement.
+
+DEFINE FIELD is_spine ON story_node TYPE bool DEFAULT true;
+DEFINE FIELD branch_of ON story_node TYPE option<record<story_node>>;
+DEFINE FIELD reconverges_to ON story_node TYPE option<record<story_node>>;

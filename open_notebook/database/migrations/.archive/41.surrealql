@@ -1,0 +1,16 @@
+-- Migration 41: Session Management System — SessionStack table.
+--
+-- SessionStack groups multiple ON++ chat sessions together, either under a
+-- notebook or standalone (knowledge base, podcast, mini-training, etc.).
+-- Each stack has a default/active session, optional high-priority flag
+-- (barred from auto-compaction), and a configurable timeout.
+
+DEFINE TABLE session_stack SCHEMAFULL;
+
+DEFINE FIELD notebook_id ON session_stack TYPE option<string>;
+DEFINE FIELD stack_type ON session_stack TYPE string;
+DEFINE FIELD default_session_id ON session_stack TYPE option<string>;
+DEFINE FIELD high_priority ON session_stack TYPE bool DEFAULT false;
+DEFINE FIELD priority_timeout_days ON session_stack TYPE int DEFAULT 30;
+DEFINE FIELD updated ON session_stack TYPE datetime
+    DEFAULT time::now() VALUE time::now();

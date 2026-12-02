@@ -1,0 +1,5 @@
+-- Migration 71: Add paused_seconds to study_block (Batch B).
+-- Tracks accumulated paused time so actual_minutes can be derived
+-- as ended_at - started_at - paused_seconds.
+
+DEFINE FIELD IF NOT EXISTS paused_seconds ON study_block TYPE int DEFAULT 0;

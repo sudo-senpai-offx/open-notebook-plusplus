@@ -1,0 +1,20 @@
+-- Migration 58: Course enrollment table (SCHEMAFULL).
+--
+-- Tracks a user's progress through a course: completion state, current
+-- lesson, review progress. Separate from the Course so multiple learners
+-- can enroll in the same course.
+
+DEFINE TABLE course_enrollment SCHEMAFULL;
+
+DEFINE FIELD course_id ON course_enrollment TYPE string;
+DEFINE FIELD user_id ON course_enrollment TYPE string;
+DEFINE FIELD status ON course_enrollment TYPE string DEFAULT "active";
+DEFINE FIELD current_lesson_id ON course_enrollment TYPE option<string>;
+DEFINE FIELD completed_lesson_ids ON course_enrollment TYPE array<string> DEFAULT [];
+DEFINE FIELD passed_assessment_ids ON course_enrollment TYPE array<string> DEFAULT [];
+DEFINE FIELD completion_percent ON course_enrollment TYPE float DEFAULT 0.0;
+DEFINE FIELD started_at ON course_enrollment TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD completed_at ON course_enrollment TYPE option<datetime>;
+DEFINE FIELD updated ON course_enrollment TYPE datetime
+    DEFAULT time::now() VALUE time::now();

@@ -1,0 +1,18 @@
+-- Migration 52: Story character table.
+--
+-- Characters in stories with voice and personality configuration.
+-- Supports morphisms (character transformations/states).
+
+DEFINE TABLE story_character;
+
+DEFINE FIELD name ON story_character TYPE string;
+DEFINE FIELD description ON story_character TYPE option<string>;
+DEFINE FIELD voice_model ON story_character TYPE option<string>;
+DEFINE FIELD voice_pack ON story_character TYPE option<string>;
+DEFINE FIELD image_url ON story_character TYPE option<string>;
+DEFINE FIELD morphisms ON story_character TYPE object DEFAULT {};
+DEFINE FIELD default_morphism ON story_character TYPE option<string>;
+DEFINE FIELD created ON story_character TYPE datetime
+    DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON story_character TYPE datetime
+    DEFAULT time::now() VALUE time::now();
