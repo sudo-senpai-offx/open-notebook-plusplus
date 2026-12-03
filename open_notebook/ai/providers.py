@@ -15,10 +15,10 @@ Design goals:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
 import asyncio
 import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from loguru import logger
 
@@ -94,6 +94,24 @@ class ProviderConfig:
     default_models: List[str] = field(default_factory=list)
     # Extra HTTP headers merged into every request (e.g. OpenRouter attribution).
     extra_headers: Dict[str, str] = field(default_factory=dict)
+    # ── Context envelope (Option A) ──────────────────────────────────────
+    # Split single-turn input from total session window:
+    #   max_single_turn_chars = hard per-message character cap (None if only
+    #     token-bounded, e.g. most OpenAI-compatible APIs).
+    #   max_session_tokens = total context window across a session/thread.
+    #   session_ttl_hours = after this many hours of inactivity, the thread
+    #     may be locked/reset server-side (None if no known TTL).
+    #   supports_multi_turn_ingestion = True if the provider can accept >N
+    #     chars via chunked ACK turns (e.g. DeepSeek Web), False for stateless
+    #     per-request wrappers (e.g. Duck.ai).
+    #   reasoning_format = how the provider surfaces reasoning: "none",
+    #     "think_tags" (<think>...</think>), "reasoning_content" delta, or
+    #     "unknown".
+    max_single_turn_chars: Optional[int] = None
+    max_session_tokens: int = 131_072
+    session_ttl_hours: Optional[int] = None
+    supports_multi_turn_ingestion: bool = False
+    reasoning_format: str = "unknown"
 
 
 def _default_env_config() -> Dict[str, List[str]]:
@@ -119,6 +137,14 @@ PROVIDER_METADATA: Dict[str, ProviderConfig] = {
         test_model_type="chat",
         modalities=("language",),
         env_config=_default_env_config,
+        # ── Context envelope ─────────────────────────────────────────────
+        # DeepSeek Web enforces an unpublished ~40K-char single-input cap and
+        # locks threads after ~72h–7d of inactivity. 38K leaves a 2K buffer.
+        max_single_turn_chars=38_000,
+        max_session_tokens=1_000_000,
+        session_ttl_hours=168,
+        supports_multi_turn_ingestion=True,
+        reasoning_format="think_tags",
     ),
     PROVIDER_GOOGLE_AI_MODE: ProviderConfig(
         provider_id=PROVIDER_GOOGLE_AI_MODE,
@@ -140,6 +166,14 @@ PROVIDER_METADATA: Dict[str, ProviderConfig] = {
         # Lightpanda CDP server URL for browser-based Google AI Mode access.
         # Run: lightpanda serve --host 127.0.0.1 --port 9222
         base_url_env="LIGHTPANDA_CDP_URL",
+        # ── Context envelope ─────────────────────────────────────────────
+        # Temporary Threads are unauthenticated and lose state on reset.
+        # Per-turn context window is enforced; no multi-turn ingestion.
+        max_single_turn_chars=None,
+        max_session_tokens=32_000,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="none",
     ),
     PROVIDER_DUCK_AI: ProviderConfig(
         provider_id=PROVIDER_DUCK_AI,
@@ -158,6 +192,14 @@ PROVIDER_METADATA: Dict[str, ProviderConfig] = {
         test_model_type="chat",
         modalities=("language",),
         env_config=_default_env_config,
+        # ── Context envelope ─────────────────────────────────────────────
+        # Stateless per-request wrapper; no multi-turn ingestion, no session
+        # persistence across browser restarts (localStorage only).
+        max_single_turn_chars=None,
+        max_session_tokens=32_000,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="none",
     ),
     PROVIDER_OLLAMA: ProviderConfig(
         provider_id=PROVIDER_OLLAMA,
@@ -176,6 +218,13 @@ PROVIDER_METADATA: Dict[str, ProviderConfig] = {
         test_model_type="chat",
         modalities=("language", "embedding"),
         env_config=_default_env_config,
+        # ── Context envelope ─────────────────────────────────────────────
+        # Local Ollama: token-bounded, no multi-turn ingestion protocol.
+        max_single_turn_chars=None,
+        max_session_tokens=8192,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="none",
     ),
     PROVIDER_GROQ: ProviderConfig(
         provider_id=PROVIDER_GROQ,
@@ -202,6 +251,13 @@ PROVIDER_METADATA: Dict[str, ProviderConfig] = {
         openai_compat_discovery_url="https://api.groq.com/openai/v1/models",
         required_env=("GROQ_API_KEY",),
         base_url_env="GROQ_API_BASE",
+        # ── Context envelope ─────────────────────────────────────────────
+        # Token-bounded OpenAI-compatible API; no multi-turn ingestion needed.
+        max_single_turn_chars=None,
+        max_session_tokens=131_072,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="reasoning_content",
     ),
     PROVIDER_NVIDIA: ProviderConfig(
         provider_id=PROVIDER_NVIDIA,
@@ -210,17 +266,23 @@ PROVIDER_METADATA: Dict[str, ProviderConfig] = {
         supports_reasoning=True,
         max_files=0,
         max_size_mb=0,
-        context_window_tokens=131_072,
+        context_window_tokens=1_000_000,
         default_model="meta/llama-3.1-70b-instruct",
         default_models=[
             "meta/llama-3.1-70b-instruct",
             "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "deepseek-ai/deepseek-v4-pro",
             "google/gemma-4-31b-it",
         ],
-        available_models=[],
-        rate_limit_requests=20,
+        available_models=[
+            "meta/llama-3.1-70b-instruct",
+            "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "deepseek-ai/deepseek-v4-pro",
+            "google/gemma-4-31b-it",
+        ],
+        rate_limit_requests=38,
         rate_limit_window_seconds=60,
-        min_interval_seconds=3.0,
+        min_interval_seconds=1.6,
         test_model="meta/llama-3.1-70b-instruct",
         test_model_type="chat",
         modalities=("language",),
@@ -228,6 +290,15 @@ PROVIDER_METADATA: Dict[str, ProviderConfig] = {
         openai_compat_discovery_url="https://integrate.api.nvidia.com/v1/models",
         required_env=("NVIDIA_API_KEY",),
         base_url_env="NVIDIA_API_BASE",
+        # ── Context envelope ─────────────────────────────────────────────
+        # Free tier capped at ~40 RPM (hard 429 above). 1M context on
+        # deepseek-v4-pro and nemotron-3.5-super-vl makes NVIDIA NIM the
+        # single-shot overflow target for payloads > DeepSeek Web's 40K cap.
+        max_single_turn_chars=None,
+        max_session_tokens=1_000_000,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="reasoning_content",
     ),
     PROVIDER_OPENROUTER: ProviderConfig(
         provider_id=PROVIDER_OPENROUTER,
@@ -258,6 +329,12 @@ PROVIDER_METADATA: Dict[str, ProviderConfig] = {
             "X-OpenRouter-Title": "Open Notebook++",
             "X-OpenRouter-Categories": "education,productivity",
         },
+        # ── Context envelope ─────────────────────────────────────────────
+        max_single_turn_chars=None,
+        max_session_tokens=131_072,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="reasoning_content",
     ),
     PROVIDER_SAMBANOVA: ProviderConfig(
         provider_id=PROVIDER_SAMBANOVA,
@@ -284,6 +361,12 @@ PROVIDER_METADATA: Dict[str, ProviderConfig] = {
         openai_compat_discovery_url="https://api.sambanova.ai/v1/models",
         required_env=("SAMBANOVA_API_KEY",),
         base_url_env="SAMBANOVA_API_BASE",
+        # ── Context envelope ─────────────────────────────────────────────
+        max_single_turn_chars=None,
+        max_session_tokens=16_384,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="reasoning_content",
     ),
 }
 
@@ -311,6 +394,7 @@ class ProviderSendResult:
         ok: bool,
         response: Optional[str] = None,
         thinking: Optional[str] = None,
+        reasoning_content: Optional[str] = None,
         error: Optional[str] = None,
         manual_login_required: bool = False,
         rate_limited: bool = False,
@@ -322,6 +406,7 @@ class ProviderSendResult:
         self.ok = ok
         self.response = response
         self.thinking = thinking
+        self.reasoning_content = reasoning_content
         self.error = error
         self.manual_login_required = manual_login_required
         self.rate_limited = rate_limited
@@ -406,7 +491,7 @@ class BaseProvider:
         Returns the final ProviderSendResult (ok=True on success, or the
         last error result if all retries are exhausted).
         """
-        from open_notebook.utils.retry_classification import should_retry, retry_backoff_seconds
+        from open_notebook.utils.retry_classification import should_retry
 
         max_attempts = 3
         attempt = 0
