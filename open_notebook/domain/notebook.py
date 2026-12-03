@@ -1,6 +1,6 @@
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, ClassVar, Dict, Iterable, List, Literal, Optional, Union
 from uuid import uuid4
@@ -490,6 +490,16 @@ class Source(ObjectModel):
     extraction_quality: Optional[float] = None
     classification_confidence: Optional[float] = None
     last_viewed_at: Optional[datetime] = None
+    #: Staleness tracking for synced sources (RSS feeds, Gmail threads,
+    #: social posts). ``last_synced_at`` records the last successful sync
+    #: timestamp; ``staleness_threshold_hours`` is the staleness window
+    #: (default 24h). ``is_stale()`` reports whether a re-sync is due.
+    last_synced_at: Optional[datetime] = Field(
+        None, description="Last successful sync timestamp for synced sources"
+    )
+    staleness_threshold_hours: int = Field(
+        24, description="Hours after which a synced source is considered stale"
+    )
     command: Optional[Union[str, RecordID]] = Field(
         default=None, description="Link to surreal-commands processing job"
     )
@@ -734,6 +744,21 @@ class Source(ObjectModel):
             logger.error(f"Error fetching chunks count for source {self.id}: {str(e)}")
             logger.exception(e)
             raise DatabaseOperationError(f"Failed to count chunks for source: {str(e)}")
+
+    def is_stale(self) -> bool:
+        """Whether this synced source is due for a re-sync.
+
+        A source is stale when ``last_synced_at`` is set and the elapsed
+        time since then exceeds ``staleness_threshold_hours``. Sources
+        that have never been synced (``last_synced_at`` is None) are not
+        considered stale — they have no sync history to go stale from.
+        """
+        if self.last_synced_at is None:
+            return False
+        if self.staleness_threshold_hours <= 0:
+            return False
+        elapsed = datetime.now(timezone.utc) - self.last_synced_at
+        return elapsed.total_seconds() > self.staleness_threshold_hours * 3600
 
     async def get_insights(self) -> List[SourceInsight]:
         try:
@@ -1401,7 +1426,7 @@ async def hybrid_search(
     logger.debug(f"Parsed search query: {to_search_hint(parsed)} -> {fts_clause}")
 
     # ── Cache check ──
-    cache_key_data = {
+    cache_key_data = {  # noqa: F841
         "keyword": keyword,
         "results": results,
         "notebook_ids": notebook_ids,

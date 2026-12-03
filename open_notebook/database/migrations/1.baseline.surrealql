@@ -2218,6 +2218,13 @@ DEFINE FIELD social_media_type ON source TYPE option<string>;
 DEFINE FIELD social_engagement_metrics ON source TYPE option<object>;
 DEFINE FIELD imported_from_social ON source TYPE bool DEFAULT false;
 
+-- Staleness tracking for synced sources (RSS feeds, Gmail threads,
+-- social posts). ``last_synced_at`` records the last successful sync
+-- timestamp; ``staleness_threshold_hours`` is the staleness window
+-- (default 24h).
+DEFINE FIELD last_synced_at ON source TYPE option<datetime>;
+DEFINE FIELD staleness_threshold_hours ON source TYPE int DEFAULT 24;
+
 -- ===== MIGRATION 50 =====
 -- Migration 50: Season field on podcast episode table.
 --
@@ -2512,8 +2519,8 @@ DEFINE INDEX idx_social_post_account_created ON social_post FIELDS account_id, c
 -- Social post: external ID dedup
 DEFINE INDEX idx_social_post_external_id_u ON social_post FIELDS external_id UNIQUE;
 
--- Social inbox: status + created_at for review queue
-DEFINE INDEX idx_social_inbox_status ON social_inbox FIELDS status, created_at;
+-- Social inbox: status + received_at for review queue
+DEFINE INDEX idx_inbox_item_status ON inbox_item FIELDS status, received_at;
 
 -- Transformation run: source + created_at for history
 DEFINE INDEX idx_transformation_run_source ON transformation_run FIELDS source_id, created_at;
@@ -3076,3 +3083,31 @@ DEFINE FIELD IF NOT EXISTS language ON source TYPE option<string>;
 -- to the SurrealDB schema. Without a DEFINE FIELD, SCHEMAFULL silently
 -- drops writes to this field.
 DEFINE FIELD IF NOT EXISTS notebook_id ON source TYPE option<record<notebook>>;
+
+-- ===== MIGRATION 92 =====
+-- Migration 92: Inbox item table for decoupled email/RSS/bookmark capture.
+--
+-- Inbox items live outside social_post: email (Gmail via IMAP/OAuth PKCE),
+-- RSS/Atom feeds, bookmarks, and manual captures are all inbox channels.
+-- Items are triaged (unread -> triaged -> archived/promoted) and can be
+-- promoted into ON++ Source records that immediately run generate_artifacts().
+DEFINE TABLE IF NOT EXISTS inbox_item SCHEMAFULL;
+
+DEFINE FIELD channel ON inbox_item TYPE string;
+DEFINE FIELD account_id ON inbox_item TYPE option<string>;
+DEFINE FIELD external_id ON inbox_item TYPE string;
+DEFINE FIELD title ON inbox_item TYPE string;
+DEFINE FIELD sender_or_feed ON inbox_item TYPE option<string>;
+DEFINE FIELD content ON inbox_item TYPE string;
+DEFINE FIELD url ON inbox_item TYPE option<string>;
+DEFINE FIELD status ON inbox_item TYPE string DEFAULT "unread";
+DEFINE FIELD promoted_source_id ON inbox_item TYPE option<string>;
+DEFINE FIELD received_at ON inbox_item TYPE option<datetime>;
+DEFINE FIELD fetched_at ON inbox_item TYPE option<datetime>;
+DEFINE FIELD created ON inbox_item TYPE datetime DEFAULT time::now() VALUE time::now();
+DEFINE FIELD updated ON inbox_item TYPE datetime DEFAULT time::now() VALUE time::now();
+
+-- Dedup on (channel, external_id) so repeated RSS/email syncs don't duplicate.
+DEFINE INDEX idx_inbox_item_channel_external ON inbox_item FIELDS channel, external_id;
+-- Review-queue listing by status + received time.
+DEFINE INDEX idx_inbox_item_status ON inbox_item FIELDS status, received_at;
