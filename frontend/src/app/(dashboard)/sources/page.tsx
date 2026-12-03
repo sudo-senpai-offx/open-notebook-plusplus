@@ -6,6 +6,7 @@ import { sourcesApi, type SourceSortField } from '@/lib/api/sources'
 import { SourceListResponse } from '@/lib/types/api'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { EmptyState } from '@/components/common/EmptyState'
+import { StalenessBadge } from '@/components/sources/StalenessBadge'
 import { AppShell } from '@/components/layout/AppShell'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { FileText, Trash2, ArrowDown, ArrowUp, ArrowUpDown, Plus } from 'lucide-react'
@@ -338,6 +339,7 @@ export default function SourcesPage() {
               <col className="w-[100px]" />
               <col className="w-[100px]" />
               <col className="w-[100px]" />
+              <col className="w-[90px]" />
             </colgroup>
             <thead className="sticky top-0 bg-background z-10">
               <tr className="border-b">
@@ -358,6 +360,9 @@ export default function SourcesPage() {
                 </th>
                 <th className="h-12 px-4 text-center align-middle font-medium text-muted-foreground hidden lg:table-cell">
                   {renderSortableHeader('embedded', t('sources.embedded'), 'center')}
+                </th>
+                <th className="h-12 px-4 text-center align-middle font-medium text-muted-foreground hidden sm:table-cell">
+                  {t('inbox.stale')}
                 </th>
                 <th className="h-12 px-4 text-right align-middle font-medium text-muted-foreground">
                   {t('common.actions')}
@@ -427,6 +432,12 @@ export default function SourcesPage() {
                       {source.embedded ? t('sources.yes') : t('sources.no')}
                     </span>
                   </td>
+                  <td className="h-12 px-4 text-center hidden sm:table-cell">
+                    <StalenessBadge
+                      last_synced_at={source.last_synced_at}
+                      staleness_threshold_hours={source.staleness_threshold_hours}
+                    />
+                  </td>
                   <td className="h-12 px-4 text-right">
                     <Button
                       variant="ghost"
@@ -441,7 +452,7 @@ export default function SourcesPage() {
               ))}
               {loadingMore && (
                 <tr>
-                  <td colSpan={7} className="h-16 text-center">
+                  <td colSpan={8} className="h-16 text-center">
                     <div className="flex items-center justify-center">
                       <LoadingSpinner />
                       <span className="ml-2 text-muted-foreground">{t('sources.loadingMore')}</span>

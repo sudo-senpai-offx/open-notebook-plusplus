@@ -43,6 +43,10 @@ export interface SourceListResponse {
   // Extraction observability (Week 5 Day 5 / Week 6 Day 1)
   warnings?: string[]
   timed_out_pages?: number[]
+  // Staleness tracking (Commit 12 backend): last successful sync and the
+  // staleness window (hours). Present only when the source has been synced.
+  last_synced_at?: string | null
+  staleness_threshold_hours?: number
 }
 
 export interface SourceDetailResponse extends SourceListResponse {

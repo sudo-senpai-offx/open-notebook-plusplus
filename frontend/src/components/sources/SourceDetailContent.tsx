@@ -13,6 +13,7 @@ import { SourceDetailResponse } from '@/lib/types/api'
 import { Transformation } from '@/lib/types/transformations'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { ContentUnavailable } from '@/components/common/ContentUnavailable'
+import { StalenessBadge } from './StalenessBadge'
 import { getApiErrorMessage, isNotFoundError } from '@/lib/utils/error-handler'
 import { InlineEdit } from '@/components/common/InlineEdit'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
@@ -470,6 +471,10 @@ function SourceDetailContentInner({
             <Badge variant="secondary" className="text-sm">
               {getSourceType()}
             </Badge>
+            <StalenessBadge
+              last_synced_at={source.last_synced_at}
+              staleness_threshold_hours={source.staleness_threshold_hours}
+            />
 
             {/* Chat with source button - only in modal */}
             {showChatButton && onChatClick && (

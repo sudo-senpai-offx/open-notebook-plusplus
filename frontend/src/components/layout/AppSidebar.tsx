@@ -42,11 +42,13 @@ import {
   Menu,
   FileText,
   Plus,
-  Power,
-  Globe,
-  Wrench,
   Command,
   Edit,
+  Zap,
+  Share2,
+  Speaker,
+  BookOpen,
+  Inbox,
 } from 'lucide-react'
 
 const getNavigation = (t: TFunction) => [
@@ -54,7 +56,6 @@ const getNavigation = (t: TFunction) => [
     title: t('navigation.collect'),
     items: [
       { name: t('navigation.sources'), href: '/sources', icon: FileText, iconClass: 'text-sage' },
-      { name: t('navigation.sites'), href: '/sites', icon: Globe, iconClass: 'text-sage' },
     ],
   },
   {
@@ -67,12 +68,16 @@ const getNavigation = (t: TFunction) => [
   {
     title: t('navigation.create'),
     items: [
-      { name: 'Flashcards', href: '/flashcards', icon: Edit, iconClass: undefined },
+      { name: t('navigation.flashcards'), href: '/flashcards', icon: Edit, iconClass: undefined },
       { name: t('navigation.podcasts'), href: '/podcasts', icon: Mic, iconClass: 'text-mauve' },
       { name: t('navigation.training'), href: '/training', icon: Brain, iconClass: undefined },
       { name: t('navigation.focus'), href: '/focus', icon: Timer, iconClass: undefined },
       { name: t('navigation.review'), href: '/review', icon: GraduationCap, iconClass: undefined },
       { name: t('navigation.study'), href: '/study', icon: BarChart3, iconClass: undefined },
+      { name: t('navigation.social'), href: '/social', icon: Share2, iconClass: undefined },
+      { name: t('navigation.inbox'), href: '/inbox', icon: Inbox, iconClass: undefined },
+      { name: t('navigation.voicePacks'), href: '/voice-packs', icon: Speaker, iconClass: undefined },
+      { name: t('navigation.storytelling'), href: '/storytelling', icon: BookOpen, iconClass: undefined },
     ],
   },
   {
@@ -81,8 +86,6 @@ const getNavigation = (t: TFunction) => [
       { name: t('navigation.models'), href: '/settings/models', icon: Bot, iconClass: undefined },
       { name: t('navigation.transformations'), href: '/transformations', icon: Shuffle, iconClass: undefined },
       { name: t('navigation.settings'), href: '/settings', icon: Settings, iconClass: undefined },
-      { name: t('navigation.advanced'), href: '/advanced', icon: Wrench, iconClass: undefined },
-      { name: t('navigation.governor'), href: '/governor', icon: Power, iconClass: undefined },
     ],
   },
 ] as const
