@@ -1,4 +1,4 @@
-"""FSRS scheduling service (P4). Lazy torch-free import, 0.85 retention.
+"""FSRS scheduling service (P4). Lazy torch-free import, 0.90 retention.
 
 `py-fsrs` base is typing-extensions only — safe to import at module load, but
 kept function-local anyway so non-review boots pay nothing. Card state
@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, Tuple, cast
 
-DESIRED_RETENTION = 0.85
+DESIRED_RETENTION = 0.90
 
 _RATINGS = {"again": 1, "hard": 2, "good": 3, "easy": 4}
 

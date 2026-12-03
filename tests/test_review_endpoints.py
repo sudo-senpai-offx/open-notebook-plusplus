@@ -54,4 +54,4 @@ def test_grade_surfaces_store_denial():
 
 def test_retention_target_is_locked():
     response = _client().get("/api/review/retention")
-    assert response.json() == {"desired_retention": 0.85}
+    assert response.json() == {"desired_retention": 0.90}

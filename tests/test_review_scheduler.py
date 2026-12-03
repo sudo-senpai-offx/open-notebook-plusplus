@@ -1,15 +1,15 @@
 """P4 scheduler seam: real fsrs behavior, store injected later.
 
-Retention 0.85 default (locked R5Q4); per-deck dial later. Scheduler state
-travels as JSON (py-fsrs to_json/from_json) so SurrealDB storage is plain
-text in the next slice.
+Retention 0.90 default (FSRS-5 research default); per-deck dial later.
+Scheduler state travels as JSON (py-fsrs to_json/from_json) so SurrealDB
+storage is plain text in the next slice.
 """
 
 from fsrs import Card, Rating, Scheduler, State
 
 
 def _scheduler():
-    return Scheduler(desired_retention=0.85)
+    return Scheduler(desired_retention=0.90)
 
 
 def test_first_good_schedules_forward():
