@@ -81,3 +81,21 @@ class NoTranscriptFound(OpenNotebookError):
     """Raised when no transcript is found for a video."""
 
     pass
+
+
+class PaddleOCRUnavailable(OpenNotebookError):
+    """Raised when the paddleocr package is not installed."""
+
+    pass
+
+
+class PaddleOCRFailed(OpenNotebookError):
+    """Raised when PaddleOCR runtime fails during OCR."""
+
+    pass
+
+
+class PaddleOCREmpty(OpenNotebookError):
+    """Raised when PaddleOCR ran but produced no text."""
+
+    pass

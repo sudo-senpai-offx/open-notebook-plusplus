@@ -47,6 +47,7 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 
 from open_notebook.ai.models import JobCheckpoint
+from open_notebook.exceptions import PaddleOCREmpty, PaddleOCRFailed, PaddleOCRUnavailable
 from open_notebook.utils.job_control import report_progress_record
 
 PAGES_PER_RANGE = 5
@@ -222,15 +223,11 @@ async def extract_paddleocr(
     import importlib.util
 
     if importlib.util.find_spec("paddleocr") is None:
-        return ExtractResult(
-            text="",
-            pages_processed=0,
-            pages_total=0,
-            timed_out_pages=[],
-            checkpoint_position=0,
-            low_confidence=False,
-            warnings=["paddleocr package not installed"],
-        ).to_dict()
+        raise PaddleOCRUnavailable(
+            "PaddleOCR is required for non-Latin script OCR (Tamil, Malay, CJK) "
+            "but was not installed. Install it:\n"
+            "  pip install paddleocr paddlepaddle"
+        )
 
     if not file_path or not os.path.isfile(file_path):
         return ExtractResult(
@@ -329,30 +326,25 @@ async def extract_paddleocr(
                         proc.communicate(), timeout=RANGE_TIMEOUT_SECONDS
                     )
                 except asyncio.TimeoutError:
-                    logger.warning(
-                        f"paddleocr timed out after {RANGE_TIMEOUT_SECONDS}s for page {page_num}"
+                    raise PaddleOCRFailed(
+                        f"PaddleOCR timed out after {RANGE_TIMEOUT_SECONDS}s for page {page_num}"
                     )
-                    result.timed_out_pages.append(page_num)
-                    continue
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning(f"paddleocr failed for page {page_num}: {exc}")
-                    continue
+                    raise PaddleOCRFailed(f"PaddleOCR failed for page {page_num}: {exc}")
 
                 # Read the JSON output written by the subprocess.
                 try:
                     with open(out_path, "r", encoding="utf-8") as f:
                         data = json.load(f)
                 except (OSError, json.JSONDecodeError) as exc:
-                    logger.warning(
+                    raise PaddleOCRFailed(
                         f"cannot read paddleocr output for page {page_num}: {exc}"
                     )
-                    continue
 
                 if "error" in data:
-                    logger.warning(
+                    raise PaddleOCRFailed(
                         f"paddleocr error for page {page_num}: {data['error']}"
                     )
-                    continue
 
                 text = data.get("text", "")
                 conf = data.get("confidence", 0.0)
@@ -389,6 +381,12 @@ async def extract_paddleocr(
         )
 
     result.text = "\n".join(text_accumulator)
+
+    if not result.text.strip():
+        raise PaddleOCREmpty(
+            "PaddleOCR ran but produced no text — check language config "
+            f"({lang})"
+        )
 
     if result.low_confidence:
         result.warnings.append(

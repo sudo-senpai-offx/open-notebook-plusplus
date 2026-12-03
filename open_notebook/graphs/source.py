@@ -20,7 +20,7 @@ from open_notebook.ai.models import Model, ModelManager
 from open_notebook.domain.content_settings import ContentSettings
 from open_notebook.domain.notebook import Asset, Source
 from open_notebook.domain.transformation import Transformation
-from open_notebook.exceptions import NotFoundError
+from open_notebook.exceptions import NotFoundError, PaddleOCREmpty, PaddleOCRFailed, PaddleOCRUnavailable
 from open_notebook.graphs.transformation import graph as transform_graph
 from open_notebook.storage.blobs import unlink_if_unreferenced
 from open_notebook.utils.job_control import (
@@ -1498,12 +1498,28 @@ async def _dispatch_extract(
         # Non-Latin scripts (Tamil, Malay, CJK, ...) use PaddleOCR when
         # available; fall back to tesseract otherwise.
         if should_use_paddleocr(language) and has_capability("paddleocr"):
-            ocr_result = await extract_paddleocr(
-                command_id=cmd_id or "",
-                file_path=file_path,
-                page_count=int(page_count),
-                language=language,
-            )
+            try:
+                ocr_result = await extract_paddleocr(
+                    command_id=cmd_id or "",
+                    file_path=file_path,
+                    page_count=int(page_count),
+                    language=language,
+                )
+            except (PaddleOCRUnavailable, PaddleOCRFailed, PaddleOCREmpty) as e:
+                logger.warning(
+                    f"PaddleOCR failed, falling back to tesseract: {e}"
+                )
+                warnings.append(
+                    "PaddleOCR unavailable for non-Latin language — "
+                    "quality may be poor. Install paddleocr for better OCR: "
+                    "pip install paddleocr paddlepaddle"
+                )
+                ocr_result = await extract_ocr(
+                    command_id=cmd_id or "",
+                    file_path=file_path,
+                    page_count=int(page_count),
+                    language=language,
+                )
         elif not has_capability("tesseract") or not has_capability("pdftoppm"):
             raise ValueError(
                 "OCR is not installed. Install tesseract (and poppler for "
@@ -1555,12 +1571,28 @@ async def _dispatch_extract(
         language = content_state.get("language") or ""
         # Non-Latin scripts use PaddleOCR when available; fall back to tesseract.
         if should_use_paddleocr(language) and has_capability("paddleocr"):
-            ocr_result = await extract_paddleocr(
-                command_id=cmd_id or "",
-                file_path=file_path,
-                page_count=page_count,
-                language=language,
-            )
+            try:
+                ocr_result = await extract_paddleocr(
+                    command_id=cmd_id or "",
+                    file_path=file_path,
+                    page_count=page_count,
+                    language=language,
+                )
+            except (PaddleOCRUnavailable, PaddleOCRFailed, PaddleOCREmpty) as e:
+                logger.warning(
+                    f"PaddleOCR failed, falling back to tesseract: {e}"
+                )
+                warnings.append(
+                    "PaddleOCR unavailable for non-Latin language — "
+                    "quality may be poor. Install paddleocr for better OCR: "
+                    "pip install paddleocr paddlepaddle"
+                )
+                ocr_result = await extract_ocr(
+                    command_id=cmd_id or "",
+                    file_path=file_path,
+                    page_count=page_count,
+                    language=language,
+                )
         elif not has_capability("tesseract"):
             raise ValueError(
                 "OCR is not installed. Install tesseract to extract text from "

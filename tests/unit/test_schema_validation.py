@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import get_args, get_origin
 
+import importlib
 import pytest
 
 from open_notebook.database.repository import repo_create, repo_query
@@ -267,3 +268,87 @@ async def test_count_alias_requires_group_all():
     assert without_group[0]["count"] == 1, (
         f"Without GROUP ALL, each row has count=1. Got: {without_group[0]}"
     )
+
+
+# ── Test 6: PaddleOCR failure is loud (not silent) ───────────────────────
+
+# Surfaced by the Week 3 audit: _try_stt returned empty string on failure,
+# causing media files with no transcript to become empty sources with
+# status=ready and no error. PaddleOCR had the same silent-failure pattern:
+# extract_paddleocr returned empty text when paddleocr wasn't installed or
+# the runtime failed. Fix: raise PaddleOCRUnavailable/PaddleOCRFailed so
+# extract_stage can fall back to tesseract with a warning.
+
+
+@pytest.mark.asyncio
+async def test_paddleocr_unavailable_raises_loudly(monkeypatch):
+    """extract_paddleocr raises PaddleOCRUnavailable when package missing.
+
+    Failure #1 pattern: silent empty-string return on missing capability.
+    Fixed by raising PaddleOCRUnavailable so callers can fall back to
+    tesseract with an actionable warning.
+    """
+    from open_notebook.preprocess.tools.paddleocr import (
+        extract_paddleocr,
+        PaddleOCRUnavailable,
+    )
+
+    real_find_spec = importlib.util.find_spec
+
+    def fake_find_spec(name):
+        if name == "paddleocr":
+            return None
+        return real_find_spec(name)
+
+    monkeypatch.setattr("importlib.util.find_spec", fake_find_spec)
+
+    with pytest.raises(PaddleOCRUnavailable):
+        await extract_paddleocr(
+            command_id=None,
+            file_path="/tmp/nonexistent.png",
+            page_count=1,
+            language="ta",
+        )
+
+
+@pytest.mark.asyncio
+async def test_paddleocr_failed_raises_loudly(monkeypatch, tmp_path):
+    """extract_paddleocr raises PaddleOCRFailed when subprocess fails.
+
+    Even when paddleocr is installed, a runtime error (e.g. PaddlePaddle
+    version incompatibility) must raise, not silently return empty text.
+    """
+    from open_notebook.preprocess.tools.paddleocr import (
+        extract_paddleocr,
+        PaddleOCRFailed,
+    )
+
+    real_find_spec = importlib.util.find_spec
+
+    def fake_find_spec(name):
+        if name == "paddleocr":
+            import types
+
+            return types.ModuleType("paddleocr")
+        return real_find_spec(name)
+
+    monkeypatch.setattr("importlib.util.find_spec", fake_find_spec)
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        raise OSError("PaddlePaddle runtime error")
+
+    monkeypatch.setattr(
+        "open_notebook.preprocess.tools.paddleocr.asyncio.create_subprocess_exec",
+        fake_create_subprocess_exec,
+    )
+
+    fake_path = tmp_path / "scanned.png"
+    fake_path.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    with pytest.raises(PaddleOCRFailed):
+        await extract_paddleocr(
+            command_id=None,
+            file_path=str(fake_path),
+            page_count=1,
+            language="ta",
+        )
