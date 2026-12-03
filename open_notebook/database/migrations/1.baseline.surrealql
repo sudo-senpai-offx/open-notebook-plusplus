@@ -2781,6 +2781,15 @@ DEFINE FIELD created ON transformation_run TYPE datetime
 DEFINE FIELD completed_at ON transformation_run TYPE option<datetime>;
 DEFINE FIELD is_sandbox ON transformation_run TYPE bool DEFAULT false;
 
+-- Regulated pipeline fields (Commit 4)
+DEFINE FIELD provider_used ON transformation_run TYPE option<string>;
+DEFINE FIELD artifact_tier_used ON transformation_run TYPE string;
+DEFINE FIELD reasoning_content ON transformation_run TYPE option<string>;
+DEFINE FIELD latency_ms ON transformation_run TYPE option<int>;
+DEFINE FIELD input_chars ON transformation_run TYPE option<int>;
+DEFINE FIELD output_chars ON transformation_run TYPE option<int>;
+DEFINE FIELD step_outputs ON transformation_run TYPE array<object> DEFAULT [];
+
 DEFINE INDEX idx_transformation_run_input_hash ON transformation_run FIELDS input_hash;
 DEFINE INDEX idx_transformation_run_status ON transformation_run FIELDS status;
 DEFINE INDEX idx_transformation_run_created ON transformation_run FIELDS created;

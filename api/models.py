@@ -244,6 +244,13 @@ class TransformationExecuteRequest(BaseModel):
     model_id: Optional[str] = Field(
         None, description="Model ID to use for this transformation run"
     )
+    artifact_tier: Optional[str] = Field(
+        "auto",
+        description="Artifact tier: raw | dense_facts | hierarchical_summary | auto",
+    )
+    source_id: Optional[str] = Field(
+        None, description="Source ID for loading multi-resolution artifacts"
+    )
 
 
 class TransformationExecuteResponse(BaseModel):
@@ -262,6 +269,25 @@ class TransformationExecuteResponse(BaseModel):
         default_factory=list,
         description="Structured citations with coordinates",
     )
+    # Regulated pipeline metadata
+    provider_used: Optional[str] = Field(
+        None, description="Provider used for this run"
+    )
+    artifact_tier_used: Optional[str] = Field(
+        None, description="Artifact tier used (raw | dense_facts | hierarchical_summary | auto)"
+    )
+    latency_ms: Optional[int] = Field(
+        None, description="Latency in milliseconds"
+    )
+    input_chars: Optional[int] = Field(
+        None, description="Character count of input"
+    )
+    output_chars: Optional[int] = Field(
+        None, description="Character count of output"
+    )
+    reasoning: Optional[str] = Field(
+        None, description="Reasoning/thinking content (collapsible in UI)"
+    )
 
 
 class TransformationTestingGroundRequest(BaseModel):
@@ -272,6 +298,10 @@ class TransformationTestingGroundRequest(BaseModel):
     source_id: Optional[str] = Field(None, description="Source ID to extract text from")
     prompt_override: Optional[str] = Field(None, description="Inline prompt override for testing")
     model_id: Optional[str] = Field(None, description="Model ID to use for this run")
+    artifact_tier: Optional[str] = Field(
+        "auto",
+        description="Artifact tier: raw | dense_facts | hierarchical_summary | auto",
+    )
 
 
 class TransformationTestingGroundResponse(BaseModel):
@@ -287,6 +317,19 @@ class TransformationTestingGroundResponse(BaseModel):
     output_chars: int = Field(0, description="Character count of output")
     is_sandbox: bool = Field(True, description="Whether this was a sandbox run")
     cached: bool = Field(False, description="Whether result was served from cache")
+    # Regulated pipeline metadata
+    provider_used: Optional[str] = Field(
+        None, description="Provider used for this run"
+    )
+    artifact_tier_used: Optional[str] = Field(
+        None, description="Artifact tier used"
+    )
+    latency_ms: Optional[int] = Field(
+        None, description="Latency in milliseconds"
+    )
+    reasoning: Optional[str] = Field(
+        None, description="Reasoning/thinking content (collapsible in UI)"
+    )
 
 
 class TransformationRunResponse(BaseModel):
@@ -304,6 +347,61 @@ class TransformationRunResponse(BaseModel):
     created_at: Optional[str]
     completed_at: Optional[str]
     is_sandbox: bool
+    # Regulated pipeline fields
+    provider_used: Optional[str] = None
+    artifact_tier_used: Optional[str] = None
+    reasoning_content: Optional[str] = None
+    latency_ms: Optional[int] = None
+    input_chars: Optional[int] = None
+    output_chars: Optional[int] = None
+    step_outputs: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+# Chain execution models
+class ChainStepRequest(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    transformation_id: str = Field(
+        ..., description="ID of the transformation in this chain step"
+    )
+    artifact_tier: Optional[str] = Field(
+        "auto",
+        description="Artifact tier: raw | dense_facts | hierarchical_summary | auto",
+    )
+    model_id: Optional[str] = Field(
+        None, description="Model ID override for this step"
+    )
+    prompt_override: Optional[str] = Field(
+        None, description="Inline prompt override for this step"
+    )
+
+
+class TransformationChainRequest(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    chain: List[ChainStepRequest] = Field(
+        ..., description="Ordered list of transformation steps (A → B → C)"
+    )
+    source_id: Optional[str] = Field(
+        None, description="Source ID for loading multi-resolution artifacts"
+    )
+    model_tier: str = Field(
+        "local", description="Default model tier: cloud|cloud_free|local"
+    )
+
+
+class TransformationChainResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    final_output: str = Field(..., description="Final output of the last chain step")
+    step_outputs: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Per-step results with provider, tier, latency, and output"
+    )
+    total_latency_ms: int = Field(0, description="Total latency in milliseconds")
+    source_id: Optional[str] = Field(None, description="Source ID used")
+    steps_completed: int = Field(0, description="Number of steps completed")
+    total_steps: int = Field(0, description="Total number of steps")
 
 
 # Default Prompt API models
