@@ -385,6 +385,30 @@ def get_provider_config(provider_id: str) -> Optional[ProviderConfig]:
 # ---------------------------------------------------------------------------
 
 
+class ProviderRateLimitOrCaptchaError(Exception):
+    """Raised when a provider hits a rate limit or CAPTCHA that requires
+    immediate failover to the next provider in the fallback chain.
+
+    Attributes:
+        provider_id: The provider that raised the error.
+        message: Human-readable error message.
+        retry_after: Suggested seconds to wait before retrying this provider,
+            or None if the provider should be skipped until its cooldown
+            expires (e.g. daily quota until 00:00 UTC).
+    """
+
+    def __init__(
+        self,
+        provider_id: str,
+        message: str,
+        retry_after: Optional[float] = None,
+    ):
+        super().__init__(message)
+        self.provider_id = provider_id
+        self.message = message
+        self.retry_after = retry_after
+
+
 class ProviderSendResult:
     """Outcome of sending a message through a provider."""
 
