@@ -165,7 +165,14 @@ lang = sys.argv[2]
 out_path = sys.argv[3]
 
 try:
-    ocr = PaddleOCR(lang=lang, ocr_version="PP-OCRv5")
+    import paddle as paddle_mod
+    _paddle_version = tuple(map(int, paddle_mod.__version__.split(".")[:2]))
+except Exception:  # paddle not importable → default to mkldnn on
+    _paddle_version = (0, 0)
+_enable_mkldnn = _paddle_version < (3, 3)
+
+try:
+    ocr = PaddleOCR(lang=lang, ocr_version="PP-OCRv5", enable_mkldnn=_enable_mkldnn)
     result = ocr.ocr(image_path)
     pages = result[0] if result and result[0] else []
     texts = []

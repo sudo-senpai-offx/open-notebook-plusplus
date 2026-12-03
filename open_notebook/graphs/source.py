@@ -2678,6 +2678,15 @@ async def index_stage(state: Source7StageState) -> dict:
             except Exception as fts_exc:  # noqa: BLE001 - FTS5 failure must not fail indexing
                 logger.warning(f"FTS5 upsert failed for source {source.id}: {fts_exc}")
                 errors.append(f"index: FTS5 upsert failed: {fts_exc}")
+                warnings.append(
+                    "Search index incomplete: FTS5 upsert failed — "
+                    "this source may not appear in search results until fixed."
+                )
+                source.status = "extracting_partial"
+                try:
+                    await source.save()
+                except Exception:  # noqa: BLE001 - don't let FTS5 save failure mask the real issue
+                    pass
     except Exception as exc:  # noqa: BLE001 - capture for compensation
         errors.append(f"index: insert chunks failed: {exc}")
         return {

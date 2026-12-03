@@ -352,3 +352,101 @@ async def test_paddleocr_failed_raises_loudly(monkeypatch, tmp_path):
             page_count=1,
             language="ta",
         )
+
+
+# ── Test 7: PaddleOCR fallback warning surfaces at stage layer ─────────────
+
+# Failure #1 at layer 2: if extract_stage's warnings.append(...) is removed
+# during a refactor, PaddleOCR silently falls back to tesseract with no
+# user-visible warning. This test guards against that regression.
+
+
+@pytest.mark.asyncio
+async def test_paddleocr_fallback_warning_surfaces(monkeypatch):
+    """extract_stage appends a PaddleOCR warning when fallback to tesseract occurs.
+
+    This is the Layer 2 counterpart to test_paddleocr_unavailable_raises_loudly
+    (layer 1) and test_paddleocr_failed_raises_loudly (layer 1). It verifies
+    that when PaddleOCR raises, the stage adds a user-visible warning so the
+    silent-failure class is closed at every layer.
+    """
+    from open_notebook.graphs.source import _dispatch_extract
+    from open_notebook.preprocess.tools.paddleocr import PaddleOCRUnavailable
+
+    # Force capabilities so the PaddleOCR path is taken (non-Latin language).
+    def fake_has_capability(cap):
+        return cap in ("pdftotext", "pdftoppm", "tesseract", "paddleocr")
+
+    monkeypatch.setattr("open_notebook.graphs.source.has_capability", fake_has_capability)
+    monkeypatch.setattr(
+        "open_notebook.graphs.source.should_use_paddleocr",
+        lambda lang: lang == "ta",
+    )
+
+    # _extract_pdf_stage returns a "scanned" result (< 50 chars → OCR path).
+    class _FakeExtraction:
+        content = "hi"
+
+    async def fake_extract_pdf_stage(*args, **kwargs):
+        return {"extraction": _FakeExtraction()}
+
+    monkeypatch.setattr("open_notebook.graphs.source._extract_pdf_stage", fake_extract_pdf_stage)
+
+    # extract_paddleocr raises → triggers the except branch at lines 1508-1522.
+    async def fake_extract_paddleocr(*args, **kwargs):
+        raise PaddleOCRUnavailable("paddleocr not installed")
+
+    monkeypatch.setattr(
+        "open_notebook.graphs.source.extract_paddleocr", fake_extract_paddleocr
+    )
+
+    # extract_ocr (tesseract fallback) returns a valid result.
+    async def fake_extract_ocr(*args, **kwargs):
+        return {
+            "text": "tesseract fallback text",
+            "warnings": [],
+            "timed_out_pages": [],
+            "checkpoint_position": 1,
+        }
+
+    monkeypatch.setattr("open_notebook.graphs.source.extract_ocr", fake_extract_ocr)
+
+    # _ocr_result_to_extract_dict returns the same warnings list that was
+    # passed in (with OCR warnings appended). Capture and return it.
+    captured_warnings = []
+
+    def fake_ocr_result_to_extract_dict(*args, **kwargs):
+        # args: (state, cmd_id, errors, warnings, timed_out_pages, ocr_result, content_state, source_kind)
+        if len(args) >= 4:
+            captured_warnings.extend(args[3])
+        return {
+            "extraction": None,
+            "normalized_text": "tesseract fallback text",
+            "errors": [],
+            "warnings": captured_warnings or [],
+            "timed_out_pages": [],
+            "stage": "extract",
+        }
+
+    monkeypatch.setattr(
+        "open_notebook.graphs.source._ocr_result_to_extract_dict",
+        fake_ocr_result_to_extract_dict,
+    )
+
+    result = await _dispatch_extract(
+        state={},
+        cmd_id="test-cmd",
+        errors=[],
+        warnings=[],
+        timed_out_pages=[],
+        content_type="pdf",
+        lane="heavy",
+        file_path="/tmp/scanned.pdf",
+        content_state={"file_path": "/tmp/scanned.pdf", "page_count": 1, "language": "ta"},
+        url="",
+    )
+
+    assert any("PaddleOCR" in w for w in result.get("warnings", [])), (
+        "Expected PaddleOCR fallback warning in result warnings — "
+        "silent-failure class not closed at stage layer"
+    )
