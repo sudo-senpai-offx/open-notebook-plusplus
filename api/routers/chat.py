@@ -12,7 +12,7 @@ from uuid import uuid4
 # for 30 seconds so the probe doesn't add latency to every turn.
 # ---------------------------------------------------------------------------
 import httpx
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, HTTPException, Query
 from langchain_core.runnables import RunnableConfig
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -24,19 +24,24 @@ from api.routers._chat_shared import (
     get_session_or_404,
     transcript_sync_state,
 )
+from open_notebook.ai.context_regulator import ContextRegulator
 from open_notebook.ai.models import ProcessingFlags
 from open_notebook.ai.provider_registry import get_provider_registry
-from open_notebook.ai.providers import PROVIDER_DEEPSEEK_WEB
-from open_notebook.ai.providers import PROVIDER_DUCK_AI
-from open_notebook.ai.providers import PROVIDER_GOOGLE_AI_MODE
-from open_notebook.ai.providers import PROVIDER_OLLAMA
-from open_notebook.services.deepseek_direct_service import (
-    deepseek_direct_service,
+from open_notebook.ai.providers import (
+    PROVIDER_DEEPSEEK_WEB,
+    PROVIDER_DUCK_AI,
+    PROVIDER_GOOGLE_AI_MODE,
+    PROVIDER_OLLAMA,
+    ProviderRateLimitOrCaptchaError,
+    ProviderSendResult,
+    get_provider_config,
 )
+from open_notebook.ai.routing import GLOBAL_FALLBACK_CHAIN
 from open_notebook.database.repository import ensure_record_id, repo_query
 from open_notebook.domain.notebook import (
     ChatSession,
     Notebook,
+    Source,
     persist_chat_messages,
     update_chat_message,
 )
@@ -45,8 +50,8 @@ from open_notebook.exceptions import (
     OpenNotebookError,
 )
 from open_notebook.graphs.chat import graph as chat_graph
-from open_notebook.services.prompter_service import prompter_service
-from open_notebook.services.quota_tracker import quota_tracker
+from open_notebook.preprocess.artifacts import generate_artifacts
+from open_notebook.scheduler.dispatcher import record_chat_activity
 from open_notebook.services.context_compaction_service import (
     context_compaction_service,
 )
@@ -54,7 +59,8 @@ from open_notebook.services.context_counter_service import (
     context_counter_service,
 )
 from open_notebook.services.ollama_provider import ollama_provider
-from open_notebook.scheduler.dispatcher import record_chat_activity
+from open_notebook.services.prompter_service import prompter_service
+from open_notebook.services.quota_tracker import quota_tracker
 from open_notebook.utils import token_count
 from open_notebook.utils.context_builder import (
     _ensure_prefix,
@@ -188,6 +194,194 @@ async def _send_via_provider(
         timeout=timeout,
         model=model_name,
         pc_fallback=pc_fallback,
+    )
+
+
+async def _load_source_artifacts(
+    context: Dict[str, Any],
+) -> Dict[str, Dict[str, str]]:
+    """Load multi-resolution artifacts for sources in chat context.
+
+    Returns {source_id: {"raw": ..., "dense_facts": ..., "hierarchical_summary": ...}}.
+    Generates artifacts on the fly if not yet persisted (e.g. legacy sources).
+    """
+    source_artifacts: Dict[str, Dict[str, str]] = {}
+    sources = context.get("sources", [])
+    for source in sources:
+        source_id = source.get("id", "")
+        if not source_id:
+            continue
+        # Strip SurrealDB prefix if present
+        clean_id = source_id.split(":", 1)[-1] if ":" in source_id else source_id
+        try:
+            src = await Source.get(clean_id)
+            if src and src.artifacts:
+                source_artifacts[clean_id] = {
+                    "raw": src.artifacts.get("raw", ""),
+                    "dense_facts": src.artifacts.get("dense_facts", ""),
+                    "hierarchical_summary": src.artifacts.get(
+                        "hierarchical_summary", ""
+                    ),
+                }
+            elif src and src.full_text:
+                # Generate artifacts on the fly if not persisted
+                art = generate_artifacts(src.full_text, source_id=clean_id)
+                src.artifacts = art.to_dict()
+                await src.save()
+                source_artifacts[clean_id] = {
+                    "raw": art.raw,
+                    "dense_facts": art.dense_facts,
+                    "hierarchical_summary": art.hierarchical_summary,
+                }
+                logger.info(
+                    f"Generated on-the-fly artifacts for source {clean_id}: "
+                    f"raw={art.raw_char_count}ch, dense_facts={art.dense_facts_char_count}ch"
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                f"Could not load artifacts for source {clean_id}: {exc}"
+            )
+    return source_artifacts
+
+
+async def _send_via_regulated_pipeline(
+    message: str,
+    *,
+    session_id: Optional[str] = None,
+    notebook_id: Optional[str] = None,
+    source_artifacts: Dict[str, Dict[str, str]] = {},
+    system_prompt: str = "",
+    history_text: str = "",
+    model_override: Optional[str] = None,
+    timeout: float = 120.0,
+    pc_fallback: bool = False,
+) -> ProviderSendResult:
+    """Send a message through the regulated provider pipeline.
+
+    1. Builds provider chain: requested provider first, then GLOBAL_FALLBACK_CHAIN.
+    2. For each provider: calls context_regulator.regulate() to select the
+       optimal artifact tier, build rolling history or ACK chunks, and pick
+       the highest-priority healthy provider via filter_candidates_by_context_fit().
+    3. Executes the send with automatic failover on
+       ProviderRateLimitOrCaptchaError / rate limit → next provider.
+
+    Returns the first successful ProviderSendResult, or a failure result if
+    all providers are exhausted.
+    """
+    registry = get_provider_registry()
+
+    # Build provider chain: requested provider first, then fallback chain
+    requested_provider_id, requested_model = _resolve_provider_and_model(model_override)
+
+    provider_chain: List[str] = []
+    if requested_provider_id and requested_provider_id != PROVIDER_OLLAMA:
+        provider_chain.append(requested_provider_id)
+    for p in GLOBAL_FALLBACK_CHAIN:
+        if p not in provider_chain and p != PROVIDER_OLLAMA:
+            provider_chain.append(p)
+
+    last_error: Optional[str] = None
+    last_result: Optional[ProviderSendResult] = None
+
+    for provider_id in provider_chain:
+        try:
+            # ── Step 1: Regulate context for this provider ──
+            regulator = ContextRegulator(source_artifacts)
+            budget = regulator.regulate(
+                provider_id=provider_id,
+                system_prompt=system_prompt,
+                history_text=history_text,
+                user_query=message,
+                active_source_ids=list(source_artifacts.keys()),
+                requires_single_shot=False,
+            )
+
+            # Get the target provider (may be "nvidia" if escalated)
+            target_provider_id = budget.provider_id
+            provider = registry.get(target_provider_id)
+            if provider is None:
+                last_error = (
+                    f"Provider '{target_provider_id}' is not registered."
+                )
+                continue
+
+            if not await provider.is_available():
+                last_error = (
+                    f"Provider '{target_provider_id}' is not available. "
+                    "Check credentials and configuration in Settings."
+                )
+                continue
+
+            # ── Step 2: Execute send via regulated budget ──
+            if budget.chunked_ingestion and budget.ack_chunks:
+                # Phase A: Send ACK ingestion turns (context ingestion)
+                ack_result = await provider.send_message(
+                    message=budget.payload_text,
+                    session_id=session_id,
+                    thinking_enabled=True,
+                    timeout=timeout,
+                    model=budget.model_id,
+                    pc_fallback=pc_fallback,
+                    notebook_id=notebook_id,
+                    chunked_ingestion_required=True,
+                    ack_chunks=budget.ack_chunks,
+                )
+                if not ack_result.ok:
+                    last_error = ack_result.error or "ACK chunking failed"
+                    last_result = ack_result
+                    if ack_result.rate_limited:
+                        continue
+                    continue
+
+                # Phase B: Send actual user query on same session (context already ingested)
+                result = await provider.send_message(
+                    message=message,
+                    session_id=ack_result.session_id or session_id,
+                    thinking_enabled=True,
+                    timeout=timeout,
+                    model=budget.model_id,
+                    pc_fallback=pc_fallback,
+                    notebook_id=notebook_id,
+                )
+            else:
+                # Normal single-shot send with regulated payload
+                result = await provider.send_message(
+                    message=budget.payload_text,
+                    session_id=session_id,
+                    thinking_enabled=True,
+                    timeout=timeout,
+                    model=budget.model_id,
+                    pc_fallback=pc_fallback,
+                    notebook_id=notebook_id,
+                )
+
+            if result.ok:
+                return result
+
+            last_error = result.error or "Provider returned error"
+            last_result = result
+
+            # Failover on rate limit or CAPTCHA
+            if result.rate_limited:
+                continue
+
+        except ProviderRateLimitOrCaptchaError as exc:
+            last_error = exc.message
+            logger.warning(
+                f"Provider {provider_id} CAPTCHA/rate limit: {exc.message}"
+            )
+            continue
+        except Exception as exc:  # noqa: BLE001
+            last_error = str(exc)
+            last_result = None
+            continue
+
+    # All providers exhausted
+    return ProviderSendResult(
+        ok=False,
+        error=last_error or "All providers failed",
+        rate_limited=last_result is not None and last_result.rate_limited,
+        used_provider=last_result.used_provider if last_result else None,
     )
 
 
@@ -903,180 +1097,70 @@ async def execute_chat(request: ExecuteChatRequest):
             if p not in cloud_providers:
                 cloud_providers.append(p)
 
+        # ── Regulated pipeline setup ──
+        # Build system prompt, history text, and source artifacts for context
+        # regulation. These feed context_regulator.regulate() which selects the
+        # optimal artifact tier, builds rolling history or ACK chunks, and picks
+        # the highest-priority healthy provider via filter_candidates_by_context_fit().
+        from ai_prompter import Prompter
+
+        system_prompt = Prompter(prompt_template="chat/system").render(data=state_values)
+
+        # History text = all messages before the current user turn
+        history_messages = state_values.get("messages", [])[:-1]
+        history_parts: List[str] = []
+        for msg in history_messages:
+            role = getattr(msg, "type", msg.__class__.__name__.replace("Message", ""))
+            content = getattr(msg, "content", str(msg))
+            history_parts.append(f"{role}: {content}")
+        history_text = "\n".join(history_parts)
+
+        # Load multi-resolution artifacts for notebook sources
+        source_artifacts = await _load_source_artifacts(request.context)
+
         # Track results across all providers
         last_error: Optional[str] = None
         last_send_result: Optional[Any] = None
         send_result: Optional[Any] = None  # Initialize to prevent UnboundLocalError
         used_provider_id: Optional[str] = None
         used_model_name: Optional[str] = None
-        provider_ref_file_ids: List[str] = []
-
-        from open_notebook.ai.providers import get_provider_config, ProviderSendResult
 
         # ====================================================================
-        # PHASE 1: Try all cloud providers first
+        # PHASE 1: Regulated cloud provider chain with failover
         # ====================================================================
         cloud_success = False
         cloud_exhausted = False
         local_fallback_used = False
         fallback_notification: Optional[dict] = None
         switch_to_cloud_suggested = False
-        for attempt_provider_id in cloud_providers:
-            # Resolve model for this provider
-            attempt_model = model_name
-            if attempt_provider_id != requested_provider_id:
-                # Use the default model for fallback providers
-                attempt_cfg = get_provider_config(attempt_provider_id)
-                attempt_model = attempt_cfg.default_model if attempt_cfg else None
 
-            provider_cfg = get_provider_config(attempt_provider_id)
+        # Call the regulated pipeline once - it handles internal failover
+        # across GLOBAL_FALLBACK_CHAIN via context_regulator + provider routing.
+        regulated_result = await _send_via_regulated_pipeline(
+            message=transformed_prompt,
+            session_id=request.session_id,
+            notebook_id=notebook.id if notebook else None,
+            source_artifacts=source_artifacts,
+            system_prompt=system_prompt,
+            history_text=history_text,
+            model_override=model_override,
+            timeout=120.0,
+            pc_fallback=request.pc_fallback or False,
+        )
 
-            # Validate attachment limits for the selected provider.
-            if request.attachments and provider_cfg:
-                if len(request.attachments) > provider_cfg.max_files:
-                    last_error = (
-                        f"Too many attachments for {provider_cfg.display_name}: "
-                        f"max {provider_cfg.max_files} files per chat session."
-                    )
-                    continue  # Try next provider
-                for file_path in request.attachments:
-                    path = Path(file_path)
-                    if path.exists() and path.is_file():
-                        size_mb = path.stat().st_size / (1024 * 1024)
-                        if size_mb > provider_cfg.max_size_mb:
-                            last_error = (
-                                f"Attachment {path.name} ({size_mb:.1f} MB) exceeds "
-                                f"{provider_cfg.display_name} max size "
-                                f"({provider_cfg.max_size_mb} MB)."
-                            )
-                            continue  # Try next provider
-
-            # Upload attachments via the provider (if supported).
-            attempt_ref_file_ids: List[str] = []
-            if request.attachments and provider_cfg and provider_cfg.supports_attachments:
-                attach_provider = get_provider_registry().get(attempt_provider_id)
-                if attach_provider:
-                    for file_path in request.attachments:
-                        try:
-                            path = Path(file_path)
-                            if path.exists() and path.is_file():
-                                file_id = await attach_provider.upload_attachment(file_path)
-                                if file_id:
-                                    attempt_ref_file_ids.append(file_id)
-                                    logger.info(
-                                        f"Attachment {path.name} uploaded to "
-                                        f"{attempt_provider_id} as {file_id}"
-                                    )
-                                else:
-                                    failed_attachments.append(path.name)
-                                    logger.warning(
-                                        f"Attachment {path.name}: {attempt_provider_id} "
-                                        f"file upload returned no file ID"
-                                    )
-                            else:
-                                failed_attachments.append(Path(file_path).name)
-                                logger.warning(f"Attachment not found: {file_path}")
-                        except Exception as exc:  # noqa: BLE001
-                            failed_attachments.append(Path(file_path).name)
-                            logger.warning(
-                                f"Could not process attachment {file_path}: {exc}"
-                            )
-
-            # If attachments were provided but none were successfully uploaded
-            # AND none could be read locally, skip this provider.
-            if (
-                request.attachments
-                and failed_attachments
-                and not attachment_parts
-                and not attempt_ref_file_ids
-            ):
-                last_error = (
-                    f"Failed to upload or read attachment(s) via {attempt_provider_id}: "
-                    f"{', '.join(failed_attachments)}."
-                )
-                continue  # Try next provider
-
-            # Internet-aware send with retry for this provider.
-            provider_send_result = None
-            provider_last_error: Optional[str] = None
-            provider_backoff = 5.0
-            skip_to_next = False
-
-            for attempt in range(1, 11):
-                if not internet_available:
-                    # No internet - all cloud providers will fail.
-                    # Break immediately; local fallback (Ollama) will be tried next.
-                    provider_last_error = "No internet connectivity"
-                    logger.warning(provider_last_error)
-                    skip_to_next = True
-                    break
-                try:
-                    provider_send_result = await _send_via_provider(
-                        provider_id=attempt_provider_id,
-                        model_name=attempt_model,
-                        message=transformed_prompt,
-                        session_id=request.session_id,
-                        thinking_enabled=True,
-                        ref_file_ids=attempt_ref_file_ids or None,
-                        timeout=120.0,
-                        pc_fallback=request.pc_fallback or False,
-                    )
-                    if provider_send_result.ok:
-                        cloud_success = True
-                        break
-                    provider_last_error = (
-                        provider_send_result.error or "provider returned error"
-                    )
-
-                    # Proactive 429: skip to next cloud provider immediately
-                    if provider_send_result.rate_limited:
-                        logger.warning(
-                            f"Provider '{attempt_provider_id}' rate limited. "
-                            f"Skipping to next cloud provider."
-                        )
-                        skip_to_next = True
-                        break
-
-                    # Manual login required: skip to next cloud provider
-                    if provider_send_result.manual_login_required:
-                        logger.warning(
-                            f"Provider '{attempt_provider_id}' requires manual login. "
-                            f"Skipping to next cloud provider."
-                        )
-                        skip_to_next = True
-                        break
-
-                    # Transient error - retry with backoff
-                    logger.warning(
-                        f"Provider '{attempt_provider_id}' send failed "
-                        f"(attempt {attempt}/10): {provider_last_error}"
-                    )
-                    await asyncio.sleep(min(provider_backoff, 60.0))
-                    provider_backoff = min(provider_backoff * 2, 60.0)
-
-                except Exception as exc:  # noqa: BLE001
-                    provider_last_error = str(exc)
-                    logger.warning(
-                        f"Provider '{attempt_provider_id}' send failed "
-                        f"(attempt {attempt}/10): {provider_last_error}"
-                    )
-                    await asyncio.sleep(min(provider_backoff, 60.0))
-                    provider_backoff = min(provider_backoff * 2, 60.0)
-
-            if cloud_success:
-                send_result = provider_send_result
-                used_provider_id = attempt_provider_id
-                used_model_name = attempt_model
-                provider_ref_file_ids = attempt_ref_file_ids
-                break  # Success! Exit the cloud provider chain.
-
-            # This cloud provider failed. Record the error and try the next one.
-            last_error = provider_last_error or f"Provider '{attempt_provider_id}' failed"
-            last_send_result = provider_send_result
-
-            if skip_to_next and internet_available:
-                # Rate-limited or login required - try next cloud provider immediately
-                continue
+        if regulated_result.ok:
+            cloud_success = True
+            send_result = regulated_result
+            used_provider_id = regulated_result.used_provider
+            # Resolve model name from provider config
+            if used_provider_id:
+                _pcfg = get_provider_config(used_provider_id)
+                used_model_name = _pcfg.default_model if _pcfg else model_name
+        else:
+            # All cloud providers exhausted
+            cloud_exhausted = True
+            last_error = regulated_result.error or "All cloud providers failed"
+            last_send_result = regulated_result
 
         # ====================================================================
         # PHASE 2: Local fallback (Ollama) - only if all cloud providers failed
@@ -1151,7 +1235,6 @@ async def execute_chat(request: ExecuteChatRequest):
                         send_result = provider_send_result
                         used_provider_id = PROVIDER_OLLAMA
                         used_model_name = ollama_model
-                        provider_ref_file_ids = []
                         cloud_success = True  # Mark as success to skip error path
                         fallback_notification = {
                             "type": "local_fallback",
@@ -1497,7 +1580,7 @@ async def edit_chat_message(
         if not provider_id:
             provider_id = _get_default_provider()
 
-        from open_notebook.ai.providers import get_provider_config, ProviderSendResult
+        from open_notebook.ai.providers import get_provider_config
 
         provider_cfg = get_provider_config(provider_id)
 
@@ -1582,9 +1665,9 @@ async def edit_chat_message(
             id=str(uuid4()),
             additional_kwargs={"thinking": thinking_text} if thinking_text else {},
             additional_kwargs2={
-                "provider": used_provider_id,
+                "provider": provider_id,
                 "model": model_name or (provider_cfg.default_model if provider_cfg else None),
-            } if (used_provider_id or model_name) else {},
+            } if (provider_id or model_name) else {},
         )
 
         # Persist the turn (edited human message already updated above)

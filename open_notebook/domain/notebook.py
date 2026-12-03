@@ -11,8 +11,11 @@ from surrealdb import RecordID
 
 from open_notebook.database.repository import ensure_record_id, repo_query
 from open_notebook.domain.base import ObjectModel
-from open_notebook.domain.search_parser import parse_query, to_surreal_fts, to_search_hint
-from open_notebook.utils.query_cache import get_cached_search_results, set_cached_search_results
+from open_notebook.domain.search_parser import (
+    parse_query,
+    to_search_hint,
+    to_surreal_fts,
+)
 from open_notebook.exceptions import (
     DatabaseOperationError,
     InvalidInputError,
@@ -20,6 +23,10 @@ from open_notebook.exceptions import (
 )
 from open_notebook.scheduler.submit import submit_held
 from open_notebook.storage.blobs import resolve_blob_path, unlink_if_unreferenced
+from open_notebook.utils.query_cache import (
+    get_cached_search_results,
+    set_cached_search_results,
+)
 
 
 class Notebook(ObjectModel):
@@ -564,6 +571,16 @@ class Source(ObjectModel):
     classification_confidence: Optional[float] = Field(
         None,
         description="Page-type classification confidence 0.0-1.0",
+    )
+    #: Multi-resolution artifacts (Option B) — generated from full_text on
+    #: source ingestion. Zero-LLM-cost tiers stored alongside the source
+    #: record so chat can regulate context without re-extracting.
+    #: Keys: raw, dense_facts, hierarchical_summary, generated_at,
+    #: chunk_count, raw_char_count, dense_facts_char_count,
+    #: summary_char_count.
+    artifacts: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Multi-resolution artifacts: {raw, dense_facts, hierarchical_summary, ...}",
     )
 
     @field_validator("command", mode="before")

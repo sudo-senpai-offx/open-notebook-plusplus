@@ -44,6 +44,7 @@ from open_notebook.exceptions import (
     OpenNotebookError,
     UnsupportedTypeException,
 )
+from open_notebook.preprocess.artifacts import generate_artifacts
 from open_notebook.scheduler.submit import submit_held
 from open_notebook.services.preprocessor_service import (
     PreprocessSettings,
@@ -817,6 +818,27 @@ async def _create_source_sync_path(
         if not processed_source:
             raise HTTPException(status_code=500, detail="Processed source not found")
 
+        # Generate multi-resolution artifacts from full_text (Option B).
+        # Zero-LLM-cost: raw.md, dense_facts.md, hierarchical_summary.md
+        # are persisted alongside the source for chat context regulation.
+        if processed_source.full_text and processed_source.full_text.strip():
+            try:
+                art = generate_artifacts(
+                    processed_source.full_text, source_id=str(processed_source.id)
+                )
+                processed_source.artifacts = art.to_dict()
+                await processed_source.save()
+                logger.info(
+                    f"Generated artifacts for source {processed_source.id}: "
+                    f"raw={art.raw_char_count}ch, "
+                    f"dense_facts={art.dense_facts_char_count}ch, "
+                    f"summary={art.summary_char_count}ch"
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    f"Artifact generation failed for source {processed_source.id}: {exc}"
+                )
+
         embedded_chunks = await processed_source.get_embedded_chunks()
         return _source_to_response(processed_source, embedded_chunks=embedded_chunks)
 
@@ -829,6 +851,26 @@ async def _create_source_sync_path(
         logger.warning(f"Source {source.id if source.id else 'unknown'} saved without model: {e}")
         processed_source = await Source.get(source.id)
         if processed_source:
+            # Generate artifacts from full_text if available (extraction
+            # may have populated it even without LLM processing).
+            if processed_source.full_text and processed_source.full_text.strip():
+                try:
+                    art = generate_artifacts(
+                        processed_source.full_text,
+                        source_id=str(processed_source.id),
+                    )
+                    processed_source.artifacts = art.to_dict()
+                    await processed_source.save()
+                    logger.info(
+                        f"Generated artifacts for source {processed_source.id}: "
+                        f"raw={art.raw_char_count}ch, "
+                        f"dense_facts={art.dense_facts_char_count}ch, "
+                        f"summary={art.summary_char_count}ch"
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        f"Artifact generation failed for source {processed_source.id}: {exc}"
+                    )
             embedded_chunks = await processed_source.get_embedded_chunks()
             return _source_to_response(processed_source, embedded_chunks=embedded_chunks)
         raise HTTPException(
