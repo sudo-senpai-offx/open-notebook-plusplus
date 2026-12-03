@@ -17,6 +17,13 @@ export interface GradeResult {
   due: string
 }
 
+export interface UndoResult {
+  id: string
+  due: string | null
+  state: string
+  restored_from: string
+}
+
 export const reviewApi = {
   due: async (limit = 50): Promise<DueCard[]> => {
     const response = await apiClient.get<DueCard[]>(`/review/due?limit=${limit}`)
@@ -27,6 +34,13 @@ export const reviewApi = {
     const response = await apiClient.post<GradeResult>(
       `/review/grade/${encodeURIComponent(cardId)}`,
       { rating, duration_ms: durationMs }
+    )
+    return response.data
+  },
+
+  undo: async (cardId: string): Promise<UndoResult> => {
+    const response = await apiClient.post<UndoResult>(
+      `/review/undo/${encodeURIComponent(cardId)}`
     )
     return response.data
   },

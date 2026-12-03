@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { useTranslation } from '@/lib/hooks/use-translation'
@@ -15,6 +15,14 @@ const GRADE_KEYS: Record<ReviewRating, string> = {
   hard: 'review.grade_hard',
   good: 'review.grade_good',
   easy: 'review.grade_easy',
+}
+
+// Keyboard → rating mapping. Literal keys so extraction tooling sees them.
+const KEY_TO_RATING: Record<string, ReviewRating> = {
+  Digit1: 'again',
+  Digit2: 'hard',
+  Digit3: 'good',
+  Digit4: 'easy',
 }
 
 function prompt(card: DueCard): string {
@@ -35,6 +43,8 @@ export function ReviewQueue() {
   const [graded, setGraded] = useState(0)
   const [loading, setLoading] = useState(true)
   const [shownAt, setShownAt] = useState<number>(0)
+  // Stack of card IDs graded this session, most recent last. Z pops the top.
+  const undoStack = useRef<string[]>([])
 
   const refresh = useCallback(async () => {
     setLoading(true)
@@ -43,6 +53,7 @@ export function ReviewQueue() {
       setCards(due)
       setIndex(0)
       setRevealed(false)
+      undoStack.current = []
     } finally {
       setLoading(false)
     }
@@ -56,15 +67,74 @@ export function ReviewQueue() {
     if (cards[index]) setShownAt(Date.now())
   }, [cards, index])
 
-  const grade = async (rating: ReviewRating) => {
+  const handleGrade = useCallback(async (rating: ReviewRating) => {
     const card = cards[index]
     if (!card) return
     const durationMs = Date.now() - shownAt
     await reviewApi.grade(card.id, rating, durationMs)
+    undoStack.current.push(card.id)
     setGraded(g => g + 1)
     setRevealed(false)
     setIndex(i => i + 1)
-  }
+  }, [cards, index, shownAt])
+
+  const handleUndo = useCallback(async () => {
+    const cardId = undoStack.current.pop()
+    if (!cardId) return
+    try {
+      await reviewApi.undo(cardId)
+    } catch {
+      // If undo fails, put the card back on the stack so the user can retry.
+      undoStack.current.push(cardId)
+      return
+    }
+    // Restore to unrevealed state so the user re-thinks before re-rating.
+    setRevealed(false)
+    // Reset timer so the next grade's duration_ms isn't polluted by
+    // time spent before the undo.
+    setShownAt(Date.now())
+    // Show the same card again (Anki single-cursor model).
+    setIndex(i => (i > 0 ? i - 1 : 0))
+  }, [])
+
+  const onKeyDown = useCallback((e: KeyboardEvent) => {
+    // Never intercept typing in inputs, textareas, or contenteditable elements.
+    const target = e.target as HTMLElement
+    if (
+      target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.isContentEditable
+    ) {
+      return
+    }
+
+    if (e.code === 'Space') {
+      e.preventDefault()
+      if (!revealed) {
+        setRevealed(true)
+      } else {
+        void handleGrade('good')
+      }
+      return
+    }
+
+    if (e.code === 'KeyZ') {
+      e.preventDefault()
+      void handleUndo()
+      return
+    }
+
+    const rating = KEY_TO_RATING[e.code]
+    if (rating) {
+      e.preventDefault()
+      void handleGrade(rating)
+    }
+  }, [revealed, handleGrade, handleUndo])
+
+  useEffect(() => {
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onKeyDown])
 
   if (loading) {
     return <p className="text-sm text-muted-foreground">{t('review.loading')}</p>
@@ -89,7 +159,12 @@ export function ReviewQueue() {
                 <p className="border-t pt-4 text-lg font-medium">{answer(card)}</p>
                 <div className="flex flex-wrap gap-2">
                   {GRADES.map(g => (
-                    <Button key={g} size="sm" variant={g === 'good' ? 'default' : 'outline'} onClick={() => void grade(g)}>
+                    <Button
+                      key={g}
+                      size="sm"
+                      variant={g === 'good' ? 'default' : 'outline'}
+                      onClick={() => void handleGrade(g)}
+                    >
                       {t(GRADE_KEYS[g])}
                     </Button>
                   ))}
