@@ -964,6 +964,37 @@ export interface DraftAdvanceRequest {
   token_budget?: number | null
 }
 
+export interface DraftGenerateRequest {
+  stage?: string | null
+  artifact_tier?: string | null
+  regenerate?: boolean
+}
+
+export interface DraftGenerateResponse {
+  draft: DraftResponse
+  stage: string
+  generated: boolean
+}
+
+export interface TelemetryRecord {
+  provider_used: string | null
+  artifact_tier_used: string | null
+  latency_ms: number | null
+  input_chars: number | null
+  output_chars: number | null
+  reasoning_content: string | null
+}
+
+export interface DraftContentState {
+  brief?: Record<string, unknown>
+  objectives?: Record<string, unknown>[]
+  outline?: Record<string, unknown>
+  lessons?: Record<string, unknown>[]
+  assessments?: Record<string, unknown>[]
+  alignment_report?: Record<string, unknown>
+  _telemetry?: Record<string, TelemetryRecord>
+}
+
 export interface DraftApproveRequest {
   checkpoint: string
   approved: boolean
