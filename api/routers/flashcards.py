@@ -12,6 +12,7 @@ from open_notebook.exceptions import (
     OpenNotebookError,
 )
 from open_notebook.review import store
+from open_notebook.review.analytics import get_flashcard_analytics
 from open_notebook.services.flashcard_generator import flashcard_generator
 
 router = APIRouter()
@@ -295,6 +296,50 @@ async def tombstone_card(card_id: str):
         raise HTTPException(status_code=500, detail="Failed to tombstone card")
 
 
+@router.post("/flashcards/{card_id}/suspend")
+async def suspend_card(card_id: str, reason: Optional[str] = None):
+    """Suspend an approved card (stops it from appearing in review queues)."""
+    card = await _load_or_404(card_id)
+    if card.status != "approved":
+        raise HTTPException(
+            status_code=409, detail="Only approved cards can be suspended"
+        )
+    try:
+        card.status = "suspended"
+        card.suspended_reason = reason
+        await card.save()
+        return _response(card)
+    except InvalidInputError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except OpenNotebookError:
+        raise
+    except Exception as e:
+        logger.warning(f"flashcard suspend failed: {e}")
+        raise HTTPException(status_code=500, detail="Failed to suspend card")
+
+
+@router.post("/flashcards/{card_id}/unsuspend")
+async def unsuspend_card(card_id: str):
+    """Unsuspend a suspended card, returning it to approved status."""
+    card = await _load_or_404(card_id)
+    if card.status != "suspended":
+        raise HTTPException(
+            status_code=409, detail="Only suspended cards can be unsuspended"
+        )
+    try:
+        card.status = "approved"
+        card.suspended_reason = None
+        await card.save()
+        return _response(card)
+    except InvalidInputError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except OpenNotebookError:
+        raise
+    except Exception as e:
+        logger.warning(f"flashcard unsuspend failed: {e}")
+        raise HTTPException(status_code=500, detail="Failed to unsuspend card")
+
+
 @router.delete("/flashcards/{card_id}")
 async def delete_card(card_id: str):
     """Permanently delete a flashcard (tombstoned cards only, or any draft).
@@ -467,8 +512,35 @@ async def search_flashcards(
         raise HTTPException(status_code=500, detail="Failed to search flashcards")
 
 
+@router.get("/flashcards/analytics")
+async def flashcards_analytics(
+    notebook_id: Optional[str] = Query(
+        None, description="Filter analytics by notebook ID"
+    ),
+    leech_threshold: int = Query(
+        4, ge=1, le=20, description="Minimum lapses to classify a card as a leech"
+    ),
+):
+    """Study analytics for flashcards.
+
+    Returns due breakdown, 30-day forecast, true retention trend (7d/30d),
+    average review duration, leech detector, and collector's fallacy ratio.
+    """
+    try:
+        return await get_flashcard_analytics(
+            notebook_id=notebook_id, leech_threshold=leech_threshold
+        )
+    except OpenNotebookError:
+        raise
+    except Exception as e:
+        logger.warning(f"flashcard analytics failed: {e}")
+        raise HTTPException(
+            status_code=500, detail="Failed to compute flashcard analytics"
+        )
+
+
 class FlashcardGenerateRequest(BaseModel):
-    notebook_id: str = Field(..., description="Notebook ID for the DeepSeek session")
+    notebook_id: str = Field(..., description="Notebook ID for generation")
     source_id: Optional[str] = Field(
         None, description="Optional source ID to link cards to"
     )
@@ -480,6 +552,11 @@ class FlashcardGenerateRequest(BaseModel):
     count: int = Field(
         default=10, ge=1, le=50, description="Number of cards to generate"
     )
+    artifact_tier: str = Field(
+        default="dense_facts",
+        pattern="^(auto|dense_facts|raw|hierarchical_summary)$",
+        description="Artifact tier: auto | dense_facts | raw | hierarchical_summary",
+    )
 
 
 class FlashcardGenerateResponse(BaseModel):
@@ -487,14 +564,24 @@ class FlashcardGenerateResponse(BaseModel):
     cards: List[dict] = Field(default_factory=list)
     count: int = 0
     error: Optional[str] = None
+    # Regulated pipeline telemetry
+    provider_used: Optional[str] = None
+    artifact_tier_used: Optional[str] = None
+    latency_ms: Optional[int] = None
+    input_chars: Optional[int] = None
+    output_chars: Optional[int] = None
+    # Dedup info
+    skipped_duplicates: int = 0
 
 
 @router.post("/flashcards/generate", response_model=FlashcardGenerateResponse)
 async def generate_cards(request: FlashcardGenerateRequest):
-    """Generate flashcards from source text via DeepSeek-web → local FSRS.
+    """Generate flashcards from source text via the regulated pipeline.
 
-    Cards land as drafts for the approval gate. Uses the notebook's
-    DeepSeek session series (classification: flashcard).
+    Defaults to dense_facts.md artifact tier so generation runs cleanly on
+    free providers (Google AI Mode / DeepSeek Web). Cards land as drafts
+    for the approval gate. Duplicate cards (by normalized content hash
+    within the same notebook_id) are skipped.
     """
     try:
         result = await flashcard_generator.generate(
@@ -504,12 +591,19 @@ async def generate_cards(request: FlashcardGenerateRequest):
             language=request.language,
             card_type=request.card_type,  # type: ignore[arg-type]
             count=request.count,
+            artifact_tier=request.artifact_tier,  # type: ignore[arg-type]
         )
         return FlashcardGenerateResponse(
             ok=result.ok,
             cards=result.cards,
             count=result.count,
             error=result.error,
+            provider_used=result.provider_used,
+            artifact_tier_used=result.artifact_tier_used,
+            latency_ms=result.latency_ms,
+            input_chars=result.input_chars,
+            output_chars=result.output_chars,
+            skipped_duplicates=result.skipped_duplicates,
         )
     except OpenNotebookError as e:
         raise HTTPException(status_code=400, detail=str(e))

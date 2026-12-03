@@ -1,25 +1,54 @@
-"""Flashcard generation service (C12).
+"""
+Regulated Flashcard Generation Service — Commit 6.
 
-DeepSeek-web generates Q&A flashcard pairs from source text; local FSRS
-handles scheduling. Variables: source_text, language, card_type.
+Generates flashcards from source artifacts via the regulated provider
+pipeline (send_via_regulated_pipeline with requires_single_shot=True).
+Defaults to dense_facts.md artifact tier so generation runs cleanly on
+free providers (Google AI Mode / DeepSeek Web) without blowing past
+38K chars — falling back to raw.md via NVIDIA NIM only if explicitly
+requested or when dense_facts still exceeds the provider cap.
 
-Cards land as drafts for the approval gate (same as manually authored
-cards in api/routers/flashcards.py).
+Cards land as drafts (status="draft") for the approval gate. Strict
+Pydantic-validated structured output with chunk anchoring and
+notebook-scoped content-hash deduplication.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from dataclasses import dataclass
-from typing import Optional
+from typing import Dict, List, Literal, Optional
 
 from loguru import logger
+from pydantic import BaseModel, Field, ValidationError
 
+from open_notebook.ai.regulated_pipeline import send_via_regulated_pipeline
 from open_notebook.domain.flashcard import CardModel, Flashcard, content_guid
-from open_notebook.exceptions import OpenNotebookError
-from open_notebook.services.deepseek_session_service import (
-    deepseek_session_service,
-)
+from open_notebook.domain.notebook import Source
+from open_notebook.preprocess.artifacts import generate_artifacts
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Pydantic schema for strict structured output
+# ═════════════════════════════════════════════════════════════════════════════
+
+
+class GeneratedCard(BaseModel):
+    """Strictly validated flashcard output from the LLM."""
+
+    template_id: Literal["basic", "cloze"]
+    front: Optional[str] = None
+    back: Optional[str] = None
+    cloze_text: Optional[str] = None
+    hint: Optional[str] = None
+    chunk_id: Optional[str] = None
+    tags: List[str] = Field(default_factory=list)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Result dataclass
+# ═════════════════════════════════════════════════════════════════════════════
 
 
 @dataclass
@@ -30,14 +59,30 @@ class FlashcardGenerationResult:
     cards: list[dict] = None  # type: ignore[assignment]
     count: int = 0
     error: Optional[str] = None
+    # Telemetry from the regulated pipeline
+    provider_used: Optional[str] = None
+    artifact_tier_used: Optional[str] = None
+    latency_ms: Optional[int] = None
+    input_chars: Optional[int] = None
+    output_chars: Optional[int] = None
+    # Dedup info
+    skipped_duplicates: int = 0
 
     def __post_init__(self):
         if self.cards is None:
             self.cards = []
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+# FlashcardGenerator
+# ═════════════════════════════════════════════════════════════════════════════
+
+
 class FlashcardGenerator:
-    """Generate flashcards from source text via DeepSeek-web."""
+    """Generate flashcards from source artifacts via the regulated pipeline."""
+
+    # Chunk anchor pattern: [c_0001] back-references preserved in dense_facts.md
+    _CHUNK_ANCHOR_RE = re.compile(r"\[(c_\d{4})\]")
 
     _PROMPT_TEMPLATE = """You are a flashcard generator. Convert the source text into Q&A flashcards.
 
@@ -46,13 +91,17 @@ Source text:
 
 Language: {language}
 Card type: {card_type}
+Number of cards: {count}
 
-Generate {count} flashcards. For each card, output a JSON object with:
-- "front": the question or prompt
-- "back": the answer
-- For cloze cards: "cloze_text" with the full text and "{{{c1::answer}}}" markers
-
-Output ONLY a JSON array of card objects, nothing else. No markdown fences, no explanation.
+Instructions:
+- Generate exactly {count} flashcards of type "{card_type}".
+- For basic cards: output "front" (question) and "back" (answer).
+- For cloze cards: output "cloze_text" with "{{{{c1::answer}}}}" deletion markers.
+- Include "chunk_id" referencing the source chunk anchor (e.g. "c_0001") when the card derives from a specific chunk.
+- Include a brief "hint" explaining why this card is important.
+- Output ONLY a JSON array of card objects matching this schema per item:
+  {{"template_id": "basic"|"cloze", "front": "...", "back": "...", "cloze_text": "...", "hint": "...", "chunk_id": "c_0001", "tags": []}}
+- No markdown fences, no explanation, no text before or after the JSON array.
 
 Cards:"""
 
@@ -65,11 +114,18 @@ Cards:"""
         language: str = "en",
         card_type: CardModel = "basic",
         count: int = 10,
+        artifact_tier: Literal["auto", "dense_facts", "raw", "hierarchical_summary"] = "dense_facts",
         classification: str = "flashcard",
     ) -> FlashcardGenerationResult:
-        """Generate flashcards from source text via DeepSeek-web.
+        """Generate flashcards from source text via the regulated pipeline.
 
-        Cards are saved as drafts (approval gate). Returns generated cards.
+        When source_id is provided, loads the source's persisted artifacts
+        (generating on-the-fly via generate_artifacts() if missing) and uses
+        the selected artifact tier instead of truncating source_text.
+
+        Cards are saved as drafts (approval gate). Duplicate cards (by
+        normalized front+cloze_text hash within the same notebook_id) are
+        skipped and counted in skipped_duplicates.
         """
         if not source_text or not source_text.strip():
             return FlashcardGenerationResult(
@@ -78,70 +134,166 @@ Cards:"""
 
         count = max(1, min(count, 50))  # cap at 50
 
+        # ── Resolve artifact text ──
+        effective_text = source_text
+        resolved_tier = artifact_tier
+        source_artifacts: Dict[str, Dict[str, str]] = {}
+
+        if source_id:
+            # Load artifacts from SurrealDB (generate on-the-fly if missing)
+            source_artifacts = await self._load_source_artifacts([source_id])
+            artifact_map = source_artifacts.get(source_id, {})
+            if artifact_map:
+                tier_key = artifact_tier if artifact_tier != "auto" else "dense_facts"
+                effective_text = artifact_map.get(tier_key, source_text)
+                resolved_tier = tier_key
+                logger.info(
+                    f"Using artifact tier '{tier_key}' for source {source_id}: "
+                    f"{len(effective_text)} chars"
+                )
+            else:
+                logger.warning(
+                    f"No artifacts available for source {source_id}; falling back to raw text"
+                )
+
+        # ── Build prompt ──
         prompt = self._PROMPT_TEMPLATE.format(
-            source_text=source_text[:12000],  # cap prompt length
+            source_text=effective_text,
             language=language,
             card_type=card_type,
             count=count,
         )
 
+        # ── Prompt hash for provenance ──
+        prompt_hash = hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:16]
+
+        # ── Dispatch via regulated pipeline ──
         try:
-            result = await deepseek_session_service.send_message(
-                notebook_id=notebook_id,
-                classification=classification,
+            result = await send_via_regulated_pipeline(
                 message=prompt,
+                notebook_id=notebook_id,
+                source_artifacts=source_artifacts,
+                system_prompt="You are a precise flashcard generator.",
+                artifact_tier=resolved_tier if source_id else artifact_tier,
+                chain_ids=None,
             )
-        except OpenNotebookError as exc:
-            logger.warning(f"flashcard generation DeepSeek error: {exc}")
-            return FlashcardGenerationResult(ok=False, error=str(exc))
-
-        response_text = result.response
-        if not response_text:
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"flashcard generation regulated pipeline error: {exc}")
             return FlashcardGenerationResult(
-                ok=False, error="empty response from DeepSeek-web"
+                ok=False, error=str(exc),
+                provider_used=None, artifact_tier_used=None,
+                latency_ms=None, input_chars=None, output_chars=None,
             )
 
-        # Parse JSON array from response (strip any surrounding text).
-        cards = self._parse_cards(response_text, card_type)
-        if not cards:
+        if not result.ok:
             return FlashcardGenerationResult(
-                ok=False, error="could not parse flashcards from response"
+                ok=False,
+                error=result.error or "All providers failed",
+                provider_used=result.used_provider,
+                artifact_tier_used=resolved_tier,
+                latency_ms=None,
+                input_chars=len(prompt),
+                output_chars=0,
             )
 
-        # Save cards as drafts.
+        response_text = result.response or ""
+        if not response_text.strip():
+            return FlashcardGenerationResult(
+                ok=False,
+                error="empty response from regulated pipeline",
+                provider_used=result.used_provider,
+                artifact_tier_used=resolved_tier,
+                latency_ms=result.latency_ms,
+                input_chars=result.input_chars,
+                output_chars=result.output_chars,
+            )
+
+        # ── Parse and validate with Pydantic ──
+        raw_cards = self._parse_json_array(response_text)
+        validated_cards: List[GeneratedCard] = []
+        for item in raw_cards:
+            try:
+                card = GeneratedCard(**item)
+                validated_cards.append(card)
+            except ValidationError as exc:
+                logger.warning(f"skipping invalid card: {exc}")
+                continue
+
+        if not validated_cards:
+            return FlashcardGenerationResult(
+                ok=False,
+                error="could not parse valid flashcards from response",
+                provider_used=result.used_provider,
+                artifact_tier_used=resolved_tier,
+                latency_ms=result.latency_ms,
+                input_chars=result.input_chars,
+                output_chars=result.output_chars,
+            )
+
+        # ── Save cards as drafts with notebook-scoped dedup ──
         saved = []
-        for card_data in cards:
+        skipped_duplicates = 0
+        # Pre-load existing content hashes in this notebook for dedup
+        existing_hashes = await self._load_existing_hashes(notebook_id)
+        seen_hashes: set[str] = set(existing_hashes)
+
+        for card_data in validated_cards:
+            # Dedupe by normalized content hash within notebook
+            content_hash = _content_hash(card_data.front, card_data.cloze_text)
+            if content_hash in seen_hashes:
+                skipped_duplicates += 1
+                continue
+            seen_hashes.add(content_hash)
+
+            # Extract chunk_id from card content if it contains [c_xxxx]
+            chunk_id = card_data.chunk_id
+            if not chunk_id:
+                # Try to find a chunk anchor reference in front/cloze_text/hint
+                for text_field in (card_data.front, card_data.back, card_data.cloze_text, card_data.hint):
+                    if text_field:
+                        match = self._CHUNK_ANCHOR_RE.search(text_field)
+                        if match:
+                            chunk_id = match.group(1)
+                            break
+
             try:
                 card = Flashcard(
-                    model=card_type,
-                    front=card_data.get("front"),
-                    back=card_data.get("back"),
-                    cloze_text=card_data.get("cloze_text"),
-                    tags=["generated", language],
+                    model=card_data.template_id,  # type: ignore[arg-type]
+                    front=card_data.front,
+                    back=card_data.back,
+                    cloze_text=card_data.cloze_text,
+                    tags=list(card_data.tags or []),
                     source_id=source_id,
+                    notebook_id=notebook_id,
                     status="draft",
+                    generation_source="ai_regulated",
+                    generation_prompt_hash=prompt_hash,
+                    template_id=card_data.template_id,
                 )
-                # Dedupe by content GUID.
+                # Content GUID for cross-notebook dedup
                 card.guid = content_guid(
-                    card_type,
-                    card_data.get("front"),
-                    card_data.get("back"),
-                    card_data.get("cloze_text"),
+                    card_data.template_id,
+                    card_data.front,
+                    card_data.back,
+                    card_data.cloze_text,
                 )
                 await card.save()
-                saved.append(
-                    {
-                        "id": str(card.id),
-                        "guid": card.guid,
-                        "model": card.model,
-                        "front": card.front,
-                        "back": card.back,
-                        "cloze_text": card.cloze_text,
-                        "tags": list(card.tags or []),
-                        "source_id": card.source_id,
-                        "status": card.status,
-                    }
-                )
+                saved.append({
+                    "id": str(card.id),
+                    "guid": card.guid,
+                    "model": card.model,
+                    "front": card.front,
+                    "back": card.back,
+                    "cloze_text": card.cloze_text,
+                    "hint": card_data.hint,
+                    "chunk_id": chunk_id,
+                    "tags": list(card.tags or []),
+                    "source_id": card.source_id,
+                    "notebook_id": card.notebook_id,
+                    "status": card.status,
+                    "generation_source": card.generation_source,
+                    "template_id": card.template_id,
+                })
             except Exception as exc:  # noqa: BLE001 - one bad card doesn't fail all
                 logger.warning(f"failed to save flashcard: {exc}")
                 continue
@@ -150,9 +302,76 @@ Cards:"""
             ok=True,
             cards=saved,
             count=len(saved),
+            provider_used=result.used_provider,
+            artifact_tier_used=resolved_tier,
+            latency_ms=result.latency_ms,
+            input_chars=result.input_chars,
+            output_chars=result.output_chars,
+            skipped_duplicates=skipped_duplicates,
         )
 
-    def _parse_cards(self, response_text: str, card_type: CardModel) -> list[dict]:
+    # ── Helpers ──────────────────────────────────────────────────────────
+
+    async def _load_source_artifacts(
+        self, source_ids: List[str]
+    ) -> Dict[str, Dict[str, str]]:
+        """Load multi-resolution artifacts for sources from SurrealDB.
+
+        Generates artifacts on-the-fly if not yet persisted (legacy sources).
+        """
+        source_artifacts: Dict[str, Dict[str, str]] = {}
+        for source_id in source_ids:
+            clean_id = source_id.split(":", 1)[-1] if ":" in source_id else source_id
+            try:
+                src = await Source.get(clean_id)
+                if src and src.artifacts:
+                    source_artifacts[clean_id] = {
+                        "raw": src.artifacts.get("raw", ""),
+                        "dense_facts": src.artifacts.get("dense_facts", ""),
+                        "hierarchical_summary": src.artifacts.get(
+                            "hierarchical_summary", ""
+                        ),
+                    }
+                elif src and src.full_text:
+                    art = generate_artifacts(src.full_text, source_id=clean_id)
+                    src.artifacts = art.to_dict()
+                    await src.save()
+                    source_artifacts[clean_id] = {
+                        "raw": art.raw,
+                        "dense_facts": art.dense_facts,
+                        "hierarchical_summary": art.hierarchical_summary,
+                    }
+                    logger.info(
+                        f"Generated on-the-fly artifacts for source {clean_id}: "
+                        f"raw={art.raw_char_count}ch, "
+                        f"dense_facts={art.dense_facts_char_count}ch"
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    f"Could not load artifacts for source {clean_id}: {exc}"
+                )
+        return source_artifacts
+
+    async def _load_existing_hashes(self, notebook_id: str) -> set[str]:
+        """Load existing content hashes for dedup within a notebook."""
+        from open_notebook.database.repository import repo_query
+
+        rows = await repo_query(
+            """
+            SELECT front, cloze_text FROM flashcard
+            WHERE notebook_id = $notebook_id
+            AND status IN ('draft', 'approved')
+            """,
+            {"notebook_id": notebook_id},
+        ) or []
+        hashes: set[str] = set()
+        for row in rows:
+            h = _content_hash(row.get("front"), row.get("cloze_text"))
+            if h:
+                hashes.add(h)
+        return hashes
+
+    def _parse_json_array(self, response_text: str) -> List[dict]:
         """Parse a JSON array of card objects from the model response.
 
         Handles: pure JSON, JSON in markdown fences, JSON with surrounding text.
@@ -162,7 +381,6 @@ Cards:"""
         # Strip markdown fences.
         if text.startswith("```"):
             lines = text.split("\n")
-            # Find the JSON between fences.
             start = 1
             while start < len(lines) and not lines[start].strip().startswith("["):
                 start += 1
@@ -186,20 +404,25 @@ Cards:"""
         if not isinstance(data, list):
             return []
 
-        cards = []
-        for item in data:
-            if not isinstance(item, dict):
-                continue
-            front = item.get("front")
-            back = item.get("back")
-            cloze_text = item.get("cloze_text")
-            if card_type == "basic" and front and back:
-                cards.append({"front": front, "back": back})
-            elif card_type == "cloze" and cloze_text:
-                cards.append({"cloze_text": cloze_text})
-
-        return cards
+        return [item for item in data if isinstance(item, dict)]
 
 
 # Module-level singleton.
 flashcard_generator = FlashcardGenerator()
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Module-level helpers (imported by analytics.py)
+# ═════════════════════════════════════════════════════════════════════════════
+
+
+def _content_hash(front: Optional[str], cloze_text: Optional[str]) -> str:
+    """SHA256 of normalized card content for dedup."""
+    parts: List[str] = []
+    if front:
+        parts.append(front)
+    if cloze_text:
+        parts.append(cloze_text)
+    combined = " ".join(parts)
+    combined = re.sub(r"\s+", " ", combined).strip().lower()
+    return hashlib.sha256(combined.encode("utf-8")).hexdigest()[:16]
