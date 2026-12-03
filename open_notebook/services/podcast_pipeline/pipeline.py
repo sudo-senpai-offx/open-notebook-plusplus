@@ -243,12 +243,40 @@ async def run_pipeline(
     }
     results: Dict[str, StageResult] = {}
 
+    STAGE_ORDER = [
+        "validate_profiles",
+        "resolve_models",
+        "generate_outline",
+        "generate_transcript",
+        "segment_transcript",
+        "synthesize_segments",
+        "assemble_audio",
+        "persist_episode",
+    ]
+    TOTAL_STAGES = len(STAGE_ORDER)
+
+    def _stage_result(status: str, stage_name: str, stage_index: int,
+                      errors: Optional[List[str]] = None,
+                      extra: Optional[Dict[str, Any]] = None) -> StageResult:
+        data: Dict[str, Any] = {
+            "current_stage": stage_name,
+            "stage_index": stage_index,
+            "total_stages": TOTAL_STAGES,
+        }
+        if extra:
+            data.update(extra)
+        return StageResult(
+            status=status,
+            errors=errors or [],
+            data=data,
+        )
+
     # ── Stage 1: validate_profiles ──────────────────────────────────────
     try:
         episode = await PodcastEpisode.get(episode_id)
         if not episode:
-            results["validate_profiles"] = StageResult(
-                status="failed",
+            results["validate_profiles"] = _stage_result(
+                "failed", "validate_profiles", 0,
                 errors=[f"Episode {episode_id} not found"],
             )
             return ctx, results
@@ -259,16 +287,16 @@ async def run_pipeline(
         sp_profile_name = sp_profile.get("name")
 
         if not ep_profile_name:
-            results["validate_profiles"] = StageResult(
-                status="failed",
+            results["validate_profiles"] = _stage_result(
+                "failed", "validate_profiles", 0,
                 errors=["Episode has no episode_profile name"],
             )
             return ctx, results
 
         episode_profile = await EpisodeProfile.get_by_name(ep_profile_name)
         if not episode_profile:
-            results["validate_profiles"] = StageResult(
-                status="failed",
+            results["validate_profiles"] = _stage_result(
+                "failed", "validate_profiles", 0,
                 errors=[f"Episode profile '{ep_profile_name}' not found"],
             )
             return ctx, results
@@ -276,8 +304,8 @@ async def run_pipeline(
         # Resolve speaker profile from name (stored as record ID or name)
         speaker_profile = await SpeakerProfile.resolve(sp_profile_name or "")
         if not speaker_profile:
-            results["validate_profiles"] = StageResult(
-                status="failed",
+            results["validate_profiles"] = _stage_result(
+                "failed", "validate_profiles", 0,
                 errors=[f"Speaker profile '{sp_profile_name}' not found"],
             )
             return ctx, results
@@ -285,9 +313,11 @@ async def run_pipeline(
         ctx["episode"] = episode
         ctx["episode_profile"] = episode_profile
         ctx["speaker_profile"] = speaker_profile
-        results["validate_profiles"] = StageResult(status="ok")
+        results["validate_profiles"] = _stage_result("ok", "validate_profiles", 0)
     except Exception as exc:  # noqa: BLE001
-        results["validate_profiles"] = StageResult(status="failed", errors=[str(exc)])
+        results["validate_profiles"] = _stage_result(
+            "failed", "validate_profiles", 0, errors=[str(exc)]
+        )
         return ctx, results
 
     # ── Stage 2: resolve_models ─────────────────────────────────────────
@@ -317,9 +347,11 @@ async def run_pipeline(
         ctx["tts_provider"] = tts_provider
         ctx["tts_model_name"] = tts_model_name
         ctx["tts_config"] = tts_config
-        results["resolve_models"] = StageResult(status="ok")
+        results["resolve_models"] = _stage_result("ok", "resolve_models", 1)
     except Exception as exc:  # noqa: BLE001
-        results["resolve_models"] = StageResult(status="failed", errors=[str(exc)])
+        results["resolve_models"] = _stage_result(
+            "failed", "resolve_models", 1, errors=[str(exc)]
+        )
         return ctx, results
 
     # ── Stage 3: generate_outline ───────────────────────────────────────
@@ -337,9 +369,11 @@ async def run_pipeline(
             outline_parsed.segments if hasattr(outline_parsed, "segments") else []
         )
         ctx["outline_telemetry"] = outline_telemetry
-        results["generate_outline"] = StageResult(status="ok")
+        results["generate_outline"] = _stage_result("ok", "generate_outline", 2)
     except Exception as exc:  # noqa: BLE001
-        results["generate_outline"] = StageResult(status="failed", errors=[str(exc)])
+        results["generate_outline"] = _stage_result(
+            "failed", "generate_outline", 2, errors=[str(exc)]
+        )
         return ctx, results
 
     # ── Stage 4: generate_transcript ────────────────────────────────────
@@ -362,9 +396,11 @@ async def run_pipeline(
         )
         ctx["transcript"] = transcript_entries
         ctx["transcript_telemetry"] = transcript_telemetry
-        results["generate_transcript"] = StageResult(status="ok")
+        results["generate_transcript"] = _stage_result("ok", "generate_transcript", 3)
     except Exception as exc:  # noqa: BLE001
-        results["generate_transcript"] = StageResult(status="failed", errors=[str(exc)])
+        results["generate_transcript"] = _stage_result(
+            "failed", "generate_transcript", 3, errors=[str(exc)]
+        )
         return ctx, results
 
     # ── Stage 5: segment_transcript ─────────────────────────────────────
@@ -385,9 +421,11 @@ async def run_pipeline(
                 }
             )
         ctx["segments"] = segments
-        results["segment_transcript"] = StageResult(status="ok")
+        results["segment_transcript"] = _stage_result("ok", "segment_transcript", 4)
     except Exception as exc:  # noqa: BLE001
-        results["segment_transcript"] = StageResult(status="failed", errors=[str(exc)])
+        results["segment_transcript"] = _stage_result(
+            "failed", "segment_transcript", 4, errors=[str(exc)]
+        )
         return ctx, results
 
     # ── Stage 6: synthesize_segments ────────────────────────────────────
@@ -451,9 +489,16 @@ async def run_pipeline(
             current_ms += duration_ms
 
         ctx["synthesized_segments"] = synthesized
-        results["synthesize_segments"] = StageResult(status="ok")
+        results["synthesize_segments"] = _stage_result(
+            "ok", "synthesize_segments", 5,
+            extra={"segments_done": len(synthesized), "segments_total": len(segments)},
+        )
     except Exception as exc:  # noqa: BLE001
-        results["synthesize_segments"] = StageResult(status="failed", errors=[str(exc)])
+        results["synthesize_segments"] = _stage_result(
+            "failed", "synthesize_segments", 5,
+            errors=[str(exc)],
+            extra={"segments_done": len(synthesized), "segments_total": len(segments)},
+        )
         return ctx, results
 
     # ── Stage 7: assemble_audio ─────────────────────────────────────────
@@ -462,8 +507,9 @@ async def run_pipeline(
         final_audio_path = output_dir_path / "final.mp3"
         ok = _ffmpeg_concat(segment_paths, final_audio_path)
         if not ok:
-            results["assemble_audio"] = StageResult(
-                status="failed", errors=["ffmpeg concat failed"]
+            results["assemble_audio"] = _stage_result(
+                "failed", "assemble_audio", 6,
+                errors=["ffmpeg concat failed"],
             )
             return ctx, results
 
@@ -471,9 +517,11 @@ async def run_pipeline(
         audio_file_rel = to_relative_audio_path(str(final_audio_path))
         ctx["audio_file_rel"] = audio_file_rel
         ctx["final_audio_path"] = str(final_audio_path)
-        results["assemble_audio"] = StageResult(status="ok")
+        results["assemble_audio"] = _stage_result("ok", "assemble_audio", 6)
     except Exception as exc:  # noqa: BLE001
-        results["assemble_audio"] = StageResult(status="failed", errors=[str(exc)])
+        results["assemble_audio"] = _stage_result(
+            "failed", "assemble_audio", 6, errors=[str(exc)]
+        )
         return ctx, results
 
     # ── Stage 8: persist_episode ────────────────────────────────────────
@@ -517,12 +565,14 @@ async def run_pipeline(
 
         ctx["episode"] = episode
         ctx["segments_persisted"] = len(segment_rows)
-        results["persist_episode"] = StageResult(
-            status="ok",
-            data={"segments_count": len(segment_rows)},
+        results["persist_episode"] = _stage_result(
+            "ok", "persist_episode", 7,
+            extra={"segments_count": len(segment_rows)},
         )
     except Exception as exc:  # noqa: BLE001
-        results["persist_episode"] = StageResult(status="failed", errors=[str(exc)])
+        results["persist_episode"] = _stage_result(
+            "failed", "persist_episode", 7, errors=[str(exc)]
+        )
         return ctx, results
 
     return ctx, results

@@ -139,6 +139,7 @@ class SpeakerProfile(ObjectModel):
     nullable_fields: ClassVar[set[str]] = {
         "description",
         "voice_model",
+        "voice_packs",
     }
 
     name: str = Field(..., description="Unique profile name")
@@ -146,6 +147,12 @@ class SpeakerProfile(ObjectModel):
 
     # Model registry reference
     voice_model: Optional[str] = Field(None, description="Model record ID for TTS")
+
+    # Voice pack imports - custom voice files for synthesis
+    voice_packs: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Imported custom voice packs with file paths and metadata",
+    )
 
     speakers: List[Dict[str, Any]] = Field(
         ..., description="Array of speaker configurations"
@@ -228,6 +235,9 @@ class PodcastEpisode(ObjectModel):
     )
     briefing: str = Field(..., description="Full briefing used for generation")
     content: str = Field(..., description="Source content")
+    season: Optional[str] = Field(
+        None, description="Season name/number for grouping episodes"
+    )
     audio_file: Optional[str] = Field(
         default=None,
         description=(
@@ -263,22 +273,23 @@ class PodcastEpisode(ObjectModel):
             return "unknown"
 
     async def get_job_detail(self) -> dict:
-        """Get status and error_message of the associated command"""
+        """Get status, error_message, and result of the associated command"""
         if not self.command:
-            return {"status": None, "error_message": None}
+            return {"status": None, "error_message": None, "result": None}
 
         try:
             from surreal_commands import get_command_status
 
             status = await get_command_status(str(self.command))
             if not status:
-                return {"status": "unknown", "error_message": None}
+                return {"status": "unknown", "error_message": None, "result": None}
             return {
                 "status": status.status,
                 "error_message": getattr(status, "error_message", None),
+                "result": status.result,
             }
         except Exception:
-            return {"status": "unknown", "error_message": None}
+            return {"status": "unknown", "error_message": None, "result": None}
 
     @classmethod
     async def get_job_details_for_commands(
@@ -336,3 +347,29 @@ class PodcastEpisode(ObjectModel):
             data["command"] = ensure_record_id(data["command"])
 
         return data
+
+
+class PodcastSegment(ObjectModel):
+    """A segment within a podcast episode - per-speaker audio segment with timing.
+
+    Supports loudness normalization, chapter marks, and per-speaker voice assignment.
+    Part of the 14-stage podcast pipeline (stages 6-11).
+    """
+
+    table_name: ClassVar[str] = "podcast_segment"
+    nullable_fields: ClassVar[set[str]] = {"audio_path", "voice_pack_id"}
+
+    episode_id: str = Field(..., description="Parent episode record ID")
+    speaker_id: str = Field(..., description="Speaker/character ID for this segment")
+    text: str = Field(..., description="Segment text content")
+    audio_path: Optional[str] = Field(
+        None, description="Path to rendered audio segment"
+    )
+    start_ms: int = Field(default=0, description="Start time in milliseconds")
+    end_ms: int = Field(default=0, description="End time in milliseconds")
+    voice_pack_id: Optional[str] = Field(
+        None, description="Voice pack used for this segment"
+    )
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+

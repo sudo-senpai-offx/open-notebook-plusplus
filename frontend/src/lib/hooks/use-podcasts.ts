@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import apiClient from '@/lib/api/client'
 import { podcastsApi, EpisodeProfileInput, SpeakerProfileInput } from '@/lib/api/podcasts'
 import { QUERY_KEYS } from '@/lib/api/query-client'
 import { useToast } from '@/lib/hooks/use-toast'
@@ -12,6 +13,7 @@ import {
   EpisodeStatusGroups,
   PodcastEpisode,
   PodcastGenerationRequest,
+  SynthesizeScriptRequest,
   groupEpisodesByStatus,
   speakerUsageMap,
 } from '@/lib/types/podcasts'
@@ -408,6 +410,80 @@ export function useGeneratePodcast() {
       toast({
         title: t('podcasts.failedToStartGeneration'),
         description: getApiErrorKey(error, t('podcasts.tryAgainMoment')),
+        variant: 'destructive',
+      })
+    },
+  })
+}
+
+export function useEpisodeSegments(episodeId: string) {
+  return useQuery({
+    queryKey: QUERY_KEYS.podcastSegments(episodeId),
+    queryFn: () => podcastsApi.listSegments(episodeId),
+    enabled: !!episodeId,
+  })
+}
+
+export function useSynthesizeFromScript() {
+  const queryClient = useQueryClient()
+  const { toast } = useToast()
+  const { t } = useTranslation()
+
+  return useMutation({
+    mutationFn: ({
+      episodeId,
+      payload,
+    }: {
+      episodeId: string
+      payload: SynthesizeScriptRequest
+    }) => podcastsApi.synthesizeFromScript(episodeId, payload),
+    onSuccess: async (_data, variables) => {
+      await queryClient.refetchQueries({ queryKey: QUERY_KEYS.podcastEpisodes })
+      await queryClient.refetchQueries({
+        queryKey: QUERY_KEYS.podcastSegments(variables.episodeId),
+      })
+      toast({
+        title: t('podcasts.synthesisStarted'),
+        description: t('podcasts.synthesisStartedDesc'),
+      })
+    },
+    onError: (error: unknown) => {
+      toast({
+        title: t('podcasts.failedToSynthesize'),
+        description: getApiErrorKey(error, t('common.error')),
+        variant: 'destructive',
+      })
+    },
+  })
+}
+
+export function useGenerateScript() {
+  const { toast } = useToast()
+  const { t } = useTranslation()
+
+  return useMutation({
+    mutationFn: (payload: {
+      notebook_id: string
+      source_text: string
+      tone?: string
+      duration?: number
+      speakers?: string
+    }) => {
+      return apiClient.post<{
+        ok: boolean
+        script?: string
+        error?: string
+        provider_used?: string | null
+        artifact_tier_used?: string | null
+        latency_ms?: number | null
+        input_chars?: number | null
+        output_chars?: number | null
+      }>('/podcasts/script', payload)
+    },
+    onError: (error: unknown) => {
+      toast({
+        title: t('podcasts.failedToGenerateScript'),
+        description: getApiErrorKey(error, t('common.error')),
         variant: 'destructive',
       })
     },

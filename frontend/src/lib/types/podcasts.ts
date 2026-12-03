@@ -37,6 +37,12 @@ export interface SpeakerProfile {
   name: string
   description: string
   voice_model?: string | null
+  voice_packs?: Array<{
+    name: string
+    file_path: string
+    language?: string
+    description?: string
+  }>
   speakers: SpeakerVoiceConfig[]
 }
 
@@ -78,6 +84,7 @@ export interface Language {
 export interface PodcastEpisode {
   id: string
   name: string
+  season?: string | null
   episode_profile: EpisodeProfileSnapshot
   speaker_profile: SpeakerProfileSnapshot
   briefing: string
@@ -88,6 +95,42 @@ export interface PodcastEpisode {
   created?: string | null
   job_status?: EpisodeStatus | null
   error_message?: string | null
+  job_result?: Record<string, unknown> | null
+}
+
+export interface PodcastSegment {
+  id?: string
+  episode_id: string
+  speaker_id: string
+  text: string
+  audio_path?: string | null
+  start_ms: number
+  end_ms: number
+  voice_pack_id?: string | null
+}
+
+export interface SynthesizeScriptRequest {
+  episode_id: string
+  segments: Array<{
+    speaker?: string
+    text: string
+    start_ms?: number
+    end_ms?: number
+  }>
+}
+
+export interface SynthesizeScriptResponse {
+  ok: boolean
+  episode_id: string
+  audio_file: string | null
+  segments: PodcastSegment[]
+  telemetry: {
+    provider_used?: string | null
+    artifact_tier_used?: string | null
+    latency_ms?: number | null
+    segments_count: number
+    audio_file: string | null
+  }
 }
 
 export interface PodcastGenerationRequest {

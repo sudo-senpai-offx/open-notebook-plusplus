@@ -5,7 +5,7 @@ import { Loader2 } from 'lucide-react'
 import { useQueries } from '@tanstack/react-query'
 
 import { useNotebooks } from '@/lib/hooks/use-notebooks'
-import { useEpisodeProfiles, useGeneratePodcast } from '@/lib/hooks/use-podcasts'
+import { useEpisodeProfiles, useGeneratePodcast, useGenerateScript } from '@/lib/hooks/use-podcasts'
 import { chatApi } from '@/lib/api/chat'
 import { sourcesApi } from '@/lib/api/sources'
 import { notesApi } from '@/lib/api/notes'
@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -51,14 +52,26 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
   const [episodeProfileId, setEpisodeProfileId] = useState<string>('')
   const [episodeName, setEpisodeName] = useState('')
   const [instructions, setInstructions] = useState('')
+  const [studioMode, setStudioMode] = useState<'full' | 'script'>('full')
 
   const [isBuildingContext, setIsBuildingContext] = useState(false)
   const [tokenCount, setTokenCount] = useState<number>(0)
   const [charCount, setCharCount] = useState<number>(0)
 
+  const [isGeneratingScript, setIsGeneratingScript] = useState(false)
+  const [scriptText, setScriptText] = useState('')
+  const [scriptTelemetry, setScriptTelemetry] = useState<{
+    provider_used?: string | null
+    artifact_tier_used?: string | null
+    latency_ms?: number | null
+    input_chars?: number | null
+    output_chars?: number | null
+  } | null>(null)
+
   const notebooksQuery = useNotebooks()
   const episodeProfilesQuery = useEpisodeProfiles()
   const generatePodcast = useGeneratePodcast()
+  const generateScript = useGenerateScript()
 
   const notebooks = useMemo(
     () => notebooksQuery.data ?? [],
@@ -193,6 +206,10 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
     setInstructions('')
     setTokenCount(0)
     setCharCount(0)
+    setStudioMode('full')
+    setIsGeneratingScript(false)
+    setScriptText('')
+    setScriptTelemetry(null)
   }, [])
 
   useEffect(() => {
@@ -428,6 +445,44 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
         return
       }
 
+      if (studioMode === 'script') {
+        setIsGeneratingScript(true)
+        try {
+          const response = await generateScript.mutateAsync({
+            notebook_id: selectedEpisodeProfile.id,
+            source_text: content,
+            tone: 'conversational',
+            duration: 10,
+            speakers: 'Host, Guest',
+          })
+
+          const result = response.data
+          if (result.ok && result.script) {
+            setScriptText(result.script)
+            setScriptTelemetry({
+              provider_used: result.provider_used,
+              artifact_tier_used: result.artifact_tier_used,
+              latency_ms: result.latency_ms,
+              input_chars: result.input_chars,
+              output_chars: result.output_chars,
+            })
+            toast({
+              title: t('podcasts.scriptGenerated'),
+              description: t('podcasts.scriptGeneratedDesc'),
+            })
+          } else {
+            toast({
+              title: t('podcasts.scriptGenerationFailed'),
+              description: result.error || t('common.error'),
+              variant: 'destructive',
+            })
+          }
+        } finally {
+          setIsGeneratingScript(false)
+        }
+        return
+      }
+
       const payload: PodcastGenerationRequest = {
         episode_profile: selectedEpisodeProfile.name,
         speaker_profile: speakerProfileRef,
@@ -461,15 +516,17 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
     buildContentFromSelections,
     episodeName,
     generatePodcast,
+    generateScript,
     instructions,
     onOpenChange,
     resetState,
     selectedEpisodeProfile,
+    studioMode,
     toast,
     t,
   ])
 
-  const isSubmitting = generatePodcast.isPending || isBuildingContext
+  const isSubmitting = generatePodcast.isPending || isBuildingContext || isGeneratingScript
 
   return (
     <Dialog open={open} onOpenChange={(value) => {
@@ -484,6 +541,32 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
           <DialogDescription>
             {t('podcasts.generateEpisodeDesc')}
           </DialogDescription>
+
+          <div className="flex items-center justify-between pt-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {t('podcasts.studioMode')}
+              </span>
+              <div className="rounded-md border bg-muted p-1">
+                <Button
+                  variant={studioMode === 'full' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setStudioMode('full')}
+                  className="text-xs rounded-lg"
+                >
+                  {t('podcasts.generateFull')}
+                </Button>
+                <Button
+                  variant={studioMode === 'script' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setStudioMode('script')}
+                  className="text-xs rounded-lg"
+                >
+                  {t('podcasts.previewEditScript')}
+                </Button>
+              </div>
+            </div>
+          </div>
         </DialogHeader>
 
         <div className="grid gap-6 md:grid-cols-[2fr_1fr] xl:grid-cols-[3fr_1fr]">
@@ -579,24 +662,124 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
               )}
             </div>
 
-            <div className="flex flex-col gap-3">
-              <Button
-                onClick={handleSubmit}
-                disabled={isSubmitting}
-                className="w-full"
-              >
-                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {isSubmitting ? t('podcasts.generating') : t('podcasts.generate')}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-                disabled={isSubmitting}
-                className="w-full"
-              >
-                {t('common.cancel')}
-              </Button>
-            </div>
+            {studioMode === 'script' ? (
+              <div className="space-y-4">
+                {scriptText ? (
+                  <>
+                    <div className="rounded border bg-muted/20 p-3">
+                      <h4 className="text-sm font-semibold text-foreground mb-2">
+                        {t('podcasts.scriptEditor')}
+                      </h4>
+                      {scriptTelemetry && (
+                        <div className="flex items-center gap-4 text-xs mb-3 p-2 rounded bg-muted/50 border border-muted/30">
+                          <span className="font-medium">
+                            {t('podcasts.provider')}:
+                            {scriptTelemetry.provider_used ?? t('common.unknown')}
+                          </span>
+                          <span className="font-medium">
+                            {t('podcasts.artifactTier')}:
+                            {scriptTelemetry.artifact_tier_used ?? t('common.unknown')}
+                          </span>
+                          <span className="font-medium">
+                            {t('podcasts.latency')}:
+                            {scriptTelemetry.latency_ms != null
+                              ? `${scriptTelemetry.latency_ms} ms`
+                              : t('common.unknown')}
+                          </span>
+                          <span className="font-medium">
+                            {t('podcasts.inputChars')}:
+                            {scriptTelemetry.input_chars ?? t('common.unknown')}
+                          </span>
+                          <span className="font-medium">
+                            {t('podcasts.outputChars')}:
+                            {scriptTelemetry.output_chars ?? t('common.unknown')}
+                          </span>
+                        </div>
+                      )}
+                      <Collapsible>
+                        <CollapsibleTrigger asChild>
+                          <Button variant="ghost" size="sm" className="w-full text-left">
+                            {t('podcasts.reasoningContent')}
+                          </Button>
+                        </CollapsibleTrigger>
+                        <CollapsibleContent className="mt-2 p-3 rounded border bg-muted text-xs whitespace-pre-wrap">
+                          {scriptText.slice(0, 500)}...
+                        </CollapsibleContent>
+                      </Collapsible>
+                      <Textarea
+                        id="script_editor"
+                        value={scriptText}
+                        onChange={(event) => setScriptText(event.target.value)}
+                        className="mt-3 w-full font-mono text-xs h-[400px] font-mono"
+                        autoComplete="off"
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-3">
+                      <Button
+                        onClick={handleSubmit}
+                        disabled={isSubmitting}
+                        className="w-full"
+                      >
+                        {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        {isSubmitting
+                          ? t('podcasts.synthesizing')
+                          : t('podcasts.generateEpisodeFromScript')}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          setScriptText('')
+                          setScriptTelemetry(null)
+                        }}
+                        disabled={isSubmitting}
+                        className="w-full"
+                      >
+                        {t('podcasts.regenerateScript')}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    <Button
+                      onClick={handleSubmit}
+                      disabled={isSubmitting}
+                      className="w-full"
+                    >
+                      {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      {t('podcasts.generateScript')}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => onOpenChange(false)}
+                      disabled={isSubmitting}
+                      className="w-full"
+                    >
+                      {t('common.cancel')}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">
+                <Button
+                  onClick={handleSubmit}
+                  disabled={isSubmitting}
+                  className="w-full"
+                >
+                  {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isSubmitting ? t('podcasts.generating') : t('podcasts.generate')}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => onOpenChange(false)}
+                  disabled={isSubmitting}
+                  className="w-full"
+                >
+                  {t('common.cancel')}
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       </DialogContent>

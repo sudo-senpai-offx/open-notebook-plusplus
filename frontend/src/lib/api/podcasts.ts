@@ -7,6 +7,9 @@ import {
   Language,
   PodcastGenerationRequest,
   PodcastGenerationResponse,
+  PodcastSegment,
+  SynthesizeScriptRequest,
+  SynthesizeScriptResponse,
 } from '@/lib/types/podcasts'
 
 export type EpisodeProfileInput = Omit<EpisodeProfile, 'id'>
@@ -121,6 +124,24 @@ export const podcastsApi = {
 
   listLanguages: async () => {
     const response = await apiClient.get<Language[]>('/languages')
+    return response.data
+  },
+
+  listSegments: async (episodeId: string) => {
+    const response = await apiClient.get<PodcastSegment[]>(
+      `/podcasts/episodes/${episodeId}/segments`
+    )
+    return response.data
+  },
+
+  synthesizeFromScript: async (
+    episodeId: string,
+    payload: SynthesizeScriptRequest
+  ) => {
+    const response = await apiClient.post<SynthesizeScriptResponse>(
+      `/podcasts/episodes/${episodeId}/synthesize`,
+      payload
+    )
     return response.data
   },
 }

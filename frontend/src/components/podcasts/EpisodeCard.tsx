@@ -153,6 +153,56 @@ function extractTranscriptEntries(transcript: unknown): TranscriptEntry[] {
   return []
 }
 
+type PipelineStageData = {
+  current_stage?: string | null
+  stage_index?: number | null
+  total_stages?: number | null
+  segments_done?: number | null
+  segments_total?: number | null
+}
+
+const PIPELINE_STAGE_LABELS: Record<string, string> = {
+  validate_profiles: 'Validating Profiles',
+  resolve_models: 'Resolving Models',
+  generate_outline: 'Generating Outline',
+  generate_transcript: 'Writing Script',
+  segment_transcript: 'Segmenting Transcript',
+  synthesize_segments: 'Synthesizing Audio',
+  assemble_audio: 'Assembling MP3',
+  persist_episode: 'Persisting Episode',
+}
+
+function getPipelineStage(
+  episode: PodcastEpisode,
+): { label: string; progress?: string } {
+  const jobResult = episode.job_result as PipelineStageData | undefined
+
+  if (jobResult?.current_stage) {
+    const label = PIPELINE_STAGE_LABELS[jobResult.current_stage] ?? jobResult.current_stage
+    const index = jobResult.stage_index ?? 0
+    const total = jobResult.total_stages ?? 8
+    const segmentsDone = jobResult.segments_done
+    const segmentsTotal = jobResult.segments_total
+    let progress = `${index + 1} / ${total}`
+    if (segmentsDone != null && segmentsTotal != null && segmentsTotal > 0) {
+      progress += ` (${segmentsDone}/${segmentsTotal} segments)`
+    }
+    return { label, progress }
+  }
+
+  // Fallback inference from episode data fields
+  if (episode.audio_file) {
+    return { label: 'Assembling MP3', progress: '8 / 8' }
+  }
+  if (episode.transcript) {
+    return { label: 'Synthesizing Audio', progress: '6 / 8' }
+  }
+  if (episode.outline) {
+    return { label: 'Writing Script', progress: '4 / 8' }
+  }
+  return { label: 'Queued', progress: '0 / 8' }
+}
+
 export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: EpisodeCardProps) {
   const { t, language } = useTranslation()
   const [audioSrc, setAudioSrc] = useState<string | undefined>()
@@ -237,8 +287,18 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
             </div>
             <p className="text-xs text-muted-foreground">
               {t('podcasts.profile')}: {episode.episode_profile?.name || t('common.unknown')}
+              {episode.season ? ` • S:${episode.season}` : ''}
               {createdLabel ? ` • ${createdLabel}` : ''}
             </p>
+            {episode.job_status && episode.job_status !== 'completed' && (
+              <p className="text-xs text-muted-foreground">
+                <span className="font-semibold">{t('podcasts.pipelineStage')}:</span>{' '}
+                {getPipelineStage(episode).label}
+                {getPipelineStage(episode).progress ? (
+                  <span className="ml-1 font-mono">[{getPipelineStage(episode).progress}]</span>
+                ) : null}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>

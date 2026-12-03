@@ -35,6 +35,12 @@ export const QUERY_KEYS = {
   siteSources: (id: string) => ['sites', id, 'sources'] as const,
   podcastEpisodes: ['podcasts', 'episodes'] as const,
   podcastEpisode: (episodeId: string) => ['podcasts', 'episodes', episodeId] as const,
+  podcastSegments: (episodeId: string) => [
+    'podcasts',
+    'episodes',
+    episodeId,
+    'segments',
+  ] as const,
   episodeProfiles: ['podcasts', 'episode-profiles'] as const,
   speakerProfiles: ['podcasts', 'speaker-profiles'] as const,
   languages: ['languages'] as const,
