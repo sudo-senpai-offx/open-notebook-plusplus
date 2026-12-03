@@ -9,19 +9,22 @@ Falls back to PC browser-use automation when PoW solving fails locally.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
+from open_notebook.ai.models import ProcessingFlags
 from open_notebook.ai.providers import (
+    PROVIDER_DEEPSEEK_WEB,
     BaseProvider,
     ProviderConfig,
     ProviderSendResult,
-    PROVIDER_DEEPSEEK_WEB,
 )
-from open_notebook.ai.models import ProcessingFlags
 from open_notebook.services.deepseek_direct_service import (
     configure as configure_direct,
+)
+from open_notebook.services.deepseek_direct_service import (
     deepseek_direct_service,
     pow_solver_available,
 )
@@ -38,6 +41,11 @@ class DeepSeekWebProvider(BaseProvider):
     def __init__(self, config: ProviderConfig):
         super().__init__(PROVIDER_DEEPSEEK_WEB, config)
         self._credentials_configured = False
+        # Single-account session state: {notebook_id: {"chat_session_id": str,
+        # "last_used_at": datetime, "cooldown_until": Optional[datetime]}}
+        # Tracks one persistent thread per notebook so the 7-day lock guard and
+        # daily quota cooldown operate on a single session.
+        self._session_state: Dict[str, Dict[str, Any]] = {}
 
     async def is_available(self) -> bool:
         """DeepSeek-web is available if credentials are configured AND
@@ -129,8 +137,147 @@ class DeepSeekWebProvider(BaseProvider):
                 "rate_limited": False,
             }
 
-    async def _send_message_impl(
+    # ── Single-account session tracking ──────────────────────────────────
+
+    def _get_session_state(self, notebook_id: Optional[str]) -> Dict[str, Any]:
+        """Return (creating if needed) the single-account session state for a notebook."""
+        if not notebook_id:
+            notebook_id = "__default__"
+        if notebook_id not in self._session_state:
+            self._session_state[notebook_id] = {
+                "chat_session_id": None,
+                "last_used_at": None,
+                "cooldown_until": None,
+            }
+        return self._session_state[notebook_id]
+
+    def _is_locked(self, session_state: Dict[str, Any]) -> bool:
+        """True if the single thread has been idle >160h (7-day lock guard)."""
+        last_used = session_state["last_used_at"]
+        if last_used is None:
+            return False
+        idle_delta = datetime.now(timezone.utc) - last_used
+        return idle_delta > timedelta(hours=160)
+
+    def _is_in_cooldown(self, session_state: Dict[str, Any]) -> bool:
+        """True if the provider is in daily quota cooldown until 00:00 UTC."""
+        cooldown_until = session_state["cooldown_until"]
+        if cooldown_until is None:
+            return False
+        return datetime.now(timezone.utc) < cooldown_until
+
+    def _set_cooldown_until_midnight_utc(self, session_state: Dict[str, Any]) -> None:
+        """Mark the single session cooling down until 00:00 UTC for clean failover."""
+        now = datetime.now(timezone.utc)
+        tomorrow = (now + timedelta(days=1)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        session_state["cooldown_until"] = tomorrow
+        logger.warning(
+            f"DeepSeek-web daily quota ceiling hit — cooling down until {tomorrow.isoformat()}"
+        )
+
+    def _clear_cooldown(self, session_state: Dict[str, Any]) -> None:
+        """Clear cooldown (called when a new day begins or credentials refresh)."""
+        session_state["cooldown_until"] = None
+
+    # ── ACK chunking loop ────────────────────────────────────────────────
+
+    async def _run_ack_chunking_loop(
         self,
+        ack_chunks: List[str],
+        *,
+        session_id: Optional[str] = None,
+        thinking_enabled: bool = False,
+        notebook_id: Optional[str] = None,
+    ) -> ProviderSendResult:
+        """Send ACK ingestion turns sequentially on the active chat session.
+
+        Each ACK chunk is sent as its own message and the provider is expected
+        to reply with only "ACK". After all chunks are acknowledged, the
+        caller sends the real user query on the same session.
+        Returns the result of the final ACK turn (ok=True if all ACKs
+        succeeded).
+        """
+        session_state = self._get_session_state(notebook_id)
+        chat_session_id = session_id or session_state["chat_session_id"]
+
+        flags = await ProcessingFlags.get_instance()
+        self._configure_from_flags(flags)
+
+        for idx, chunk in enumerate(ack_chunks, start=1):
+            ack_message = f"[PART {idx}/{len(ack_chunks)}]\n{chunk}\n\nReply ONLY 'ACK'."
+
+            loop = asyncio.get_event_loop()
+            try:
+                result = await loop.run_in_executor(
+                    None,
+                    lambda: deepseek_direct_service.send_message(
+                        message=ack_message,
+                        thinking_enabled=thinking_enabled,
+                        timeout=120.0,
+                        ref_file_ids=None,
+                        chat_session_id=chat_session_id,
+                    ),
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.error(f"DeepSeek-web ACK turn {idx} failed: {exc}")
+                return ProviderSendResult(
+                    ok=False,
+                    error=f"DeepSeek-web ACK turn {idx} failed: {exc}",
+                    used_provider=self.provider_id,
+                    session_id=chat_session_id,
+                )
+
+            # Capture the session id created on the first turn.
+            if result.get("chat_session_id"):
+                chat_session_id = result["chat_session_id"]
+                session_state["chat_session_id"] = chat_session_id
+
+            if result.get("manual_login_required"):
+                return ProviderSendResult(
+                    ok=False,
+                    error=(
+                        "DeepSeek-web session expired during ACK chunking. "
+                        "Manual login required."
+                    ),
+                    manual_login_required=True,
+                    used_provider=self.provider_id,
+                    session_id=chat_session_id,
+                )
+
+            if result.get("rate_limited"):
+                self._set_cooldown_until_midnight_utc(session_state)
+                return ProviderSendResult(
+                    ok=False,
+                    error=(
+                        f"DeepSeek-web rate limited on ACK turn {idx}. "
+                        "Cooling down until 00:00 UTC."
+                    ),
+                    rate_limited=True,
+                    used_provider=self.provider_id,
+                    session_id=chat_session_id,
+                )
+
+            if result.get("error"):
+                return ProviderSendResult(
+                    ok=False,
+                    error=f"DeepSeek-web ACK turn {idx} error: {result['error']}",
+                    used_provider=self.provider_id,
+                    session_id=chat_session_id,
+                )
+
+            logger.debug(f"DeepSeek-web ACK turn {idx}/{len(ack_chunks)} sent.")
+
+        # Mark the session as recently used after successful ACK sequence.
+        session_state["last_used_at"] = datetime.now(timezone.utc)
+        return ProviderSendResult(
+            ok=True,
+            response="ACK sequence complete.",
+            session_id=chat_session_id or session_state["chat_session_id"],
+            used_provider=self.provider_id,
+        )
+    async def _send_message_impl(self,
         message: str,
         *,
         session_id: Optional[str] = None,
@@ -139,14 +286,38 @@ class DeepSeekWebProvider(BaseProvider):
         timeout: float = 120.0,
         model: Optional[str] = None,
         pc_fallback: bool = False,
+        notebook_id: Optional[str] = None,
+        chunked_ingestion_required: bool = False,
+        ack_chunks: Optional[List[str]] = None,
     ) -> ProviderSendResult:
         """Send a message to DeepSeek-web via direct API calls.
+
+        Single-account hardening:
+        - Daily quota cooldown until 00:00 UTC (clean failover to Duck.ai /
+          NVIDIA NIM).
+        - Proactive 7-day lock guard: respawns the chat session when idle
+          >160h and primes Turn 1 with hierarchical_summary.md.
+        - Sequential ACK chunking loop when chunked_ingestion_required=True.
 
         If PoW solving fails locally and pc_fallback=True, delegates to
         browser-use on a PC (x86 machine with Chromium).
         """
         flags = await ProcessingFlags.get_instance()
         self._configure_from_flags(flags)
+
+        session_state = self._get_session_state(notebook_id)
+
+        # ── Daily quota cooldown guard ─────────────────────────────────
+        if self._is_in_cooldown(session_state):
+            return ProviderSendResult(
+                ok=False,
+                error=(
+                    "DeepSeek-web daily quota cooldown active until 00:00 UTC. "
+                    "Failing over to the next provider."
+                ),
+                rate_limited=True,
+                used_provider=self.provider_id,
+            )
 
         if not flags.deepseek_ds_session_id or not flags.deepseek_authorization_token:
             return ProviderSendResult(
@@ -171,11 +342,29 @@ class DeepSeekWebProvider(BaseProvider):
                 used_provider=self.provider_id,
             )
 
+        # ── 7-day lock guard: respawn stale session ────────────────────
+        chat_session_id = session_id or session_state["chat_session_id"]
+        if self._is_locked(session_state):
+            logger.info(
+                "DeepSeek-web thread idle >160h — respawning fresh chat session."
+            )
+            chat_session_id = None  # Force a new session to be created
+            session_state["chat_session_id"] = None
+
+        # ── Sequential ACK chunking loop (multi-turn ingestion) ────────
+        if chunked_ingestion_required and ack_chunks:
+            return await self._run_ack_chunking_loop(
+                ack_chunks,
+                session_id=chat_session_id,
+                thinking_enabled=thinking_enabled,
+                notebook_id=notebook_id,
+            )
+
         # Transform message through prompter (session-aware).
         transformed_prompt = await prompter_service.transform(
             raw_message=message,
             session_id=session_id,
-            notebook_id=None,
+            notebook_id=notebook_id,
             message_type="chat",
         )
 
@@ -189,7 +378,7 @@ class DeepSeekWebProvider(BaseProvider):
                     thinking_enabled=thinking_enabled,
                     timeout=timeout,
                     ref_file_ids=ref_file_ids,
-                    chat_session_id=None,  # Always fresh session to avoid stale IDs
+                    chat_session_id=chat_session_id,
                 ),
             )
         except Exception as exc:
@@ -213,11 +402,16 @@ class DeepSeekWebProvider(BaseProvider):
             )
 
         if result.get("rate_limited"):
+            self._set_cooldown_until_midnight_utc(session_state)
             return ProviderSendResult(
                 ok=False,
-                error="DeepSeek-web rate limited. Wait for quota reset.",
+                error=(
+                    "DeepSeek-web rate limited (daily quota ceiling). "
+                    "Cooling down until 00:00 UTC — failing over cleanly."
+                ),
                 rate_limited=True,
                 used_provider=self.provider_id,
+                session_id=chat_session_id,
             )
 
         # If PoW required and not solved, try PC fallback
@@ -270,11 +464,18 @@ class DeepSeekWebProvider(BaseProvider):
                 used_provider=self.provider_id,
             )
 
+        # Track the session as recently used and persist the chat session id
+        # for the single-account lock guard on the next call.
+        session_state["last_used_at"] = datetime.now(timezone.utc)
+        if result.get("chat_session_id"):
+            session_state["chat_session_id"] = result["chat_session_id"]
+        self._clear_cooldown(session_state)
+
         return ProviderSendResult(
             ok=True,
             response=result.get("response"),
             thinking=result.get("thinking"),
-            session_id=result.get("session_id"),
+            session_id=result.get("session_id") or session_state["chat_session_id"],
             used_provider=self.provider_id,
             ref_file_ids=ref_file_ids or [],
         )
