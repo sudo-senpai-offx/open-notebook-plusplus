@@ -7,13 +7,14 @@ import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { flashcardsApi, type Flashcard, type FlashcardStatus } from '@/lib/api/flashcards'
 
-const TABS: FlashcardStatus[] = ['draft', 'approved', 'tombstoned']
+const TABS: FlashcardStatus[] = ['draft', 'approved', 'suspended', 'tombstoned']
 
 // Static key map (never constructed dynamically): the unused-key test and
 // extraction tooling only see literal t() keys.
 const TAB_KEYS: Record<FlashcardStatus, string> = {
   draft: 'review.tab_draft',
   approved: 'review.tab_approved',
+  suspended: 'review.tab_suspended',
   tombstoned: 'review.tab_tombstoned',
 }
 

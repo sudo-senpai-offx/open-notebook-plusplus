@@ -5,3 +5,6 @@
 - Commit 4: Backend — Regulated Transformation Pipeline (81fc0f9b)
 - Commit 5: Frontend — /transformations Testing Ground Page
 - Commit 6: Backend — Study Analytics Engine & Regulated Card Generation
+- Commit 7: Frontend — /flashcards Unified Hub (Analytics + Suggest-Mode Generator)
+# In Progress
+- (none — Commit 7 complete)
