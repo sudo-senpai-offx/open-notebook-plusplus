@@ -6,7 +6,10 @@ import { getApiErrorMessage } from '@/lib/utils/error-handler'
 import {
   CreateTransformationRequest,
   UpdateTransformationRequest,
-  ExecuteTransformationRequest
+  ExecuteTransformationRequest,
+  BuiltInPrompt,
+  TransformationChainRequest,
+  TransformationRunResponse,
 } from '@/lib/types/transformations'
 
 // Add to QUERY_KEYS in query-client.ts
@@ -14,6 +17,8 @@ export const TRANSFORMATION_QUERY_KEYS = {
   transformations: ['transformations'] as const,
   transformation: (id: string) => ['transformations', id] as const,
   defaultPrompt: ['transformations', 'default-prompt'] as const,
+  builtInPrompts: ['transformations', 'built-in'] as const,
+  runs: ['transformations', 'runs'] as const,
 }
 
 export function useTransformations() {
@@ -150,5 +155,64 @@ export function useUpdateDefaultPrompt() {
         variant: 'destructive',
       })
     },
+  })
+}
+
+export function useBuiltInPrompts() {
+  return useQuery({
+    queryKey: TRANSFORMATION_QUERY_KEYS.builtInPrompts,
+    queryFn: () => transformationsApi.listBuiltIn(),
+  })
+}
+
+export function useInstallBuiltInPrompt() {
+  const queryClient = useQueryClient()
+  const { toast } = useToast()
+  const { t } = useTranslation()
+
+  return useMutation({
+    mutationFn: (key: string) => transformationsApi.installBuiltIn(key),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: TRANSFORMATION_QUERY_KEYS.builtInPrompts })
+      queryClient.invalidateQueries({ queryKey: TRANSFORMATION_QUERY_KEYS.transformations })
+      toast({
+        title: t('common.success'),
+        description: t('transformations.installBuiltInSuccess'),
+      })
+    },
+    onError: (error: unknown) => {
+      toast({
+        title: t('common.error'),
+        description: getApiErrorMessage(error, (key) => t(key)),
+        variant: 'destructive',
+      })
+    },
+  })
+}
+
+export function useExecuteChain() {
+  const { toast } = useToast()
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (data: TransformationChainRequest) => transformationsApi.executeChain(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: TRANSFORMATION_QUERY_KEYS.runs })
+    },
+    onError: (error: unknown) => {
+      toast({
+        title: t('common.error'),
+        description: getApiErrorMessage(error, (key) => t(key)),
+        variant: 'destructive',
+      })
+    },
+  })
+}
+
+export function useTransformationRuns(limit = 50) {
+  return useQuery({
+    queryKey: [...TRANSFORMATION_QUERY_KEYS.runs, limit] as const,
+    queryFn: () => transformationsApi.listRuns(limit),
   })
 }

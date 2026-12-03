@@ -5,7 +5,11 @@ import {
   UpdateTransformationRequest,
   ExecuteTransformationRequest,
   ExecuteTransformationResponse,
-  DefaultPrompt
+  DefaultPrompt,
+  BuiltInPrompt,
+  TransformationChainRequest,
+  TransformationChainResponse,
+  TransformationRunResponse,
 } from '@/lib/types/transformations'
 
 export const transformationsApi = {
@@ -38,6 +42,16 @@ export const transformationsApi = {
     return response.data
   },
 
+  executeChain: async (data: TransformationChainRequest) => {
+    const response = await apiClient.post<TransformationChainResponse>('/transformations/execute-chain', data)
+    return response.data
+  },
+
+  listRuns: async (limit = 50) => {
+    const response = await apiClient.get<TransformationRunResponse[]>(`/transformations/runs?limit=${limit}`)
+    return response.data
+  },
+
   getDefaultPrompt: async () => {
     const response = await apiClient.get<DefaultPrompt>('/transformations/default-prompt')
     return response.data
@@ -46,5 +60,15 @@ export const transformationsApi = {
   updateDefaultPrompt: async (prompt: { transformation_instructions: string }) => {
     const response = await apiClient.put<DefaultPrompt>('/transformations/default-prompt', prompt)
     return response.data
-  }
+  },
+
+  listBuiltIn: async () => {
+    const response = await apiClient.get<BuiltInPrompt[]>('/transformations/built-in')
+    return response.data
+  },
+
+  installBuiltIn: async (key: string) => {
+    const response = await apiClient.post<Transformation>(`/transformations/built-in/${key}`)
+    return response.data
+  },
 }
