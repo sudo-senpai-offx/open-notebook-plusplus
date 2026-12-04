@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
 import tarfile
 import tempfile
 from datetime import datetime, timezone
@@ -111,6 +112,33 @@ def _dir_sha256(root: Path, arc_prefix: str = "") -> str:
                 h.update(chunk)
         h.update(b"\1")
     return f"sha256:{h.hexdigest()}"
+
+
+def _sqlite_backup(src: Path, dst: Path) -> None:
+    """Consistent SQLite backup using the ``.backup`` API.
+
+    ``shutil.copy2`` on a SQLite database in WAL mode captures only the
+    main file and misses uncommitted transactions sitting in the WAL
+    (``-wal``) and shared-memory (``-shm``) sidecar files. The restored
+    DB would be consistent-but-stale by however many transactions were
+    in the WAL at backup time.
+
+    ``sqlite3.Connection.backup()`` produces a consistent snapshot that
+    includes all committed state, even mid-write. Falls back to
+    ``shutil.copy2`` if the source is not a valid SQLite database (e.g.
+    in tests or when FTS5 is not yet initialized).
+    """
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        src_conn = sqlite3.connect(str(src))
+        dst_conn = sqlite3.connect(str(dst))
+        try:
+            src_conn.backup(dst_conn)
+        finally:
+            dst_conn.close()
+            src_conn.close()
+    except sqlite3.DatabaseError:
+        shutil.copy2(src, dst)
 
 
 def _count_table(table: str) -> int:
@@ -241,7 +269,7 @@ def create_backup(
 
         # ── fts5.db ──
         if fts5_path.is_file():
-            shutil.copy2(fts5_path, tmp / "fts5.db")
+            _sqlite_backup(fts5_path, tmp / "fts5.db")
             included.append("fts5.db")
             checksums["fts5.db"] = _sha256_file(tmp / "fts5.db")
 
@@ -388,6 +416,64 @@ def verify_checksums(archive: Path, manifest: Dict[str, Any]) -> None:
                 )
 
 
+def _count_surql_records(surql: str) -> Dict[str, int]:
+    """Parse SurrealQL to count expected records per table.
+
+    Counts CREATE and INSERT statements per table. UPSERT targets bound
+    variables so the table can't be determined statically — those are
+    skipped (counts are a lower bound, which is fine for verification).
+    """
+    counts: Dict[str, int] = {}
+    for stmt in _split_surrealql(surql):
+        upper = stmt.strip().upper()
+        if upper.startswith("CREATE "):
+            parts = stmt.split(None, 2)
+            if len(parts) >= 2:
+                table = parts[1].strip().rstrip(":;")
+                counts[table] = counts.get(table, 0) + 1
+        elif upper.startswith("INSERT "):
+            parts = stmt.split(None, 2)
+            if len(parts) >= 3:
+                table = parts[2].strip().rstrip(":;")
+                counts[table] = counts.get(table, 0) + 1
+    return counts
+
+
+def _verify_full_fidelity(archive: Path, manifest: Dict[str, Any]) -> None:
+    """Full-fidelity verification: extract to temp dir, parse db.surql,
+    compare record counts with manifest counts.
+
+    Catches silent restore mismatch — an archive whose tar is intact
+    but whose SurrealQL export is incomplete or whose manifest counts
+    don't match the actual exported data.
+    """
+    tmp = Path(tempfile.mkdtemp(prefix="onpp-backup-verify-"))
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            tar.extractall(tmp)
+
+        surql_path = tmp / "db.surql"
+        if surql_path.is_file():
+            surql = surql_path.read_text()
+            expected_counts = _count_surql_records(surql)
+            manifest_counts = manifest.get("counts", {})
+            mismatches: List[str] = []
+            for table, expected in sorted(expected_counts.items()):
+                actual = manifest_counts.get(table, 0)
+                if actual != expected:
+                    mismatches.append(
+                        f"{table}: manifest={actual}, surql={expected}"
+                    )
+            if mismatches:
+                detail = "; ".join(mismatches)
+                raise RestoreError(
+                    "verify count mismatch — archive may be incomplete: "
+                    + detail
+                )
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # Restore
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -478,6 +564,7 @@ def restore_backup(
     verify_checksums(archive, manifest)
 
     if verify_only:
+        _verify_full_fidelity(archive, manifest)
         return archive
 
     if not force:

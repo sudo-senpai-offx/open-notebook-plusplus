@@ -17,6 +17,7 @@ import hashlib
 import io
 import json
 import shutil
+import sqlite3
 import tarfile
 from pathlib import Path
 from unittest.mock import patch
@@ -318,3 +319,72 @@ def test_verify_checksums_detects_tampering(tmp_path):
     manifest["checksums"]["db.surql"] = "sha256:" + "0" * 64
     with pytest.raises(Exception):
         verify_checksums(output, manifest)
+
+
+def test_sqlite_backup_preserves_data(tmp_path):
+    """_sqlite_backup uses the .backup API and preserves all committed data."""
+    from open_notebook.services.backup_service import _sqlite_backup
+
+    src = tmp_path / "real.db"
+    dst = tmp_path / "copy.db"
+
+    # Create a real SQLite database with data
+    conn = sqlite3.connect(str(src))
+    conn.execute("CREATE TABLE test_table (id INTEGER, name TEXT)")
+    conn.execute("INSERT INTO test_table VALUES (1, 'alpha')")
+    conn.execute("INSERT INTO test_table VALUES (2, 'beta')")
+    conn.commit()
+    conn.close()
+
+    _sqlite_backup(src, dst)
+
+    # Verify data survived
+    conn = sqlite3.connect(str(dst))
+    rows = conn.execute("SELECT id, name FROM test_table ORDER BY id").fetchall()
+    conn.close()
+    assert rows == [(1, "alpha"), (2, "beta")]
+
+
+def test_verify_full_fidelity_detects_count_mismatch(tmp_path):
+    """_verify_full_fidelity raises when surql counts don't match manifest."""
+    from open_notebook.services.backup_service import (
+        RestoreError,
+        _verify_full_fidelity,
+    )
+
+    output = tmp_path / "backup.tar.gz"
+
+    # Create a valid backup
+    with _stub_surreal_export(
+        "CREATE notebook SET title = 'x'; CREATE flashcard SET question = 'q';"
+    ), _stub_counts(notebook=1, flashcard=1):
+        create_backup(
+            output,
+            data_dir=tmp_path / "data",
+            rocksdb_dir=tmp_path / "data" / "rocksdb",
+            sources_dir=tmp_path / "data" / "sources",
+            config_env=tmp_path / "data" / "config.env",
+            fts5_path=tmp_path / "data" / "fts5_index.db",
+        )
+
+    # Tamper: manifest says 5 notebooks but surql only has 1
+    manifest = read_manifest(output)
+    manifest["counts"]["notebook"] = 5
+
+    # Rewrite the archive with the wrong manifest
+    with tarfile.open(output, "r:gz") as tar:
+        extracted = {m.name: tar.extractfile(m).read() for m in tar.getmembers()}
+    extracted[b"manifest.json"] = json.dumps(
+        manifest, indent=2, sort_keys=True
+    ).encode()
+    with tarfile.open(output, "w:gz") as tar:
+        for name, content in extracted.items():
+            if isinstance(name, bytes):
+                name = name.decode()
+            info = tarfile.TarInfo(name=name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
+
+    with pytest.raises(RestoreError):
+        _verify_full_fidelity(output, manifest)
+

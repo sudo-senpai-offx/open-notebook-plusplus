@@ -26,6 +26,7 @@ from open_notebook.services.backup_service import (
     BackupError,
     IncompatibleVersionError,
     RestoreError,
+    _verify_full_fidelity,
     create_backup,
     read_manifest,
     restore_backup,
@@ -480,7 +481,8 @@ def backup_create_cmd(
 ) -> None:
     output = Path(to)
     if verify:
-        # Dry-run: build the manifest in a temp location and validate checksums.
+        # Dry-run: build the manifest in a temp location, verify checksums
+        # and full-fidelity record counts.
         import tempfile
 
         tmp = Path(tempfile.mkdtemp(prefix="onpp-backup-verify-"))
@@ -491,6 +493,7 @@ def backup_create_cmd(
             )
             manifest = read_manifest(tmp / "verify.tar.gz")
             verify_checksums(tmp / "verify.tar.gz", manifest)
+            _verify_full_fidelity(tmp / "verify.tar.gz", manifest)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         if json_output:
