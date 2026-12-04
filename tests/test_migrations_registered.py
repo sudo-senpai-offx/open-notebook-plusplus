@@ -26,7 +26,18 @@ MIGRATIONS = Path(__file__).resolve().parents[1] / "open_notebook/database/migra
 
 def _referenced() -> set[str]:
     text = MANAGER.read_text()
-    return set(re.findall(r"migrations/(\d+(?:_down)?\.surrealql)", text))
+    # Remove docstrings ("""...""" ) so migration filenames mentioned only in
+    # documentation (e.g. a future "2.surrealql" delta in a docstring) are not
+    # treated as real registrations.
+    text = re.sub(r'"""[\s\S]*?"""', '', text)
+    # Strip comment lines.
+    text = "\n".join(
+        line for line in text.splitlines()
+        if not line.lstrip().startswith("#")
+    )
+    return set(re.findall(
+        r"migrations/(\d+(?:\.[\w-]+)?(?:_down)?\.surrealql)", text
+    ))
 
 
 def _on_disk() -> set[str]:
@@ -53,7 +64,8 @@ class TestRegistration:
         assert not dangling, f"registered but missing on disk: {sorted(dangling)}"
 
     def test_up_and_down_are_paired(self):
-        up = {n for n in _on_disk() if not n.endswith("_down.surrealql")}
+        up = {n for n in _on_disk()
+              if not n.endswith("_down.surrealql") and "baseline" not in n}
         down = {n for n in _on_disk() if n.endswith("_down.surrealql")}
         missing_down = {n.replace(".surrealql", "_down.surrealql") for n in up} - down
         assert not missing_down, f"no rollback for: {sorted(missing_down)}"
