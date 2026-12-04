@@ -1712,10 +1712,19 @@ async def _dispatch_extract(
 
     # ── HTML extraction via trafilatura wrapper (Day 3). ──
     # Must come BEFORE pandoc so HTML files don't get swallowed by pandoc.
+    # If trafilatura returns empty/blocked content, fall back to content-core
+    # which can handle pages trafilatura can't (e.g. some Wikipedia locales).
     if content_type in ("url", "html") and (file_path or url):
-        return await _extract_trafilatura_stage(
+        result = await _extract_trafilatura_stage(
             state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state, url
         )
+        extraction = result.get("extraction")
+        if extraction is None or not extraction.content.strip():
+            # Trafilatura returned no usable content — fall back to content-core
+            return await _extract_content_core_stage(
+                state, cmd_id, errors, warnings, timed_out_pages, content_state, url
+            )
+        return result
 
     # ── Document conversion via pandoc wrapper (docx, odt, epub, rtf). ──
     if content_type == "document" and file_path:
