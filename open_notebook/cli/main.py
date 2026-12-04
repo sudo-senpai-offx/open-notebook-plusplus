@@ -14,11 +14,23 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 from pathlib import Path
 from typing import Any, List, Optional
 
 import typer
 
+from open_notebook.services.backup_service import (
+    BACKUP_FORMAT_VERSION,
+    BackupCorruptError,
+    BackupError,
+    IncompatibleVersionError,
+    RestoreError,
+    create_backup,
+    read_manifest,
+    restore_backup,
+    verify_checksums,
+)
 from open_notebook.services.parity import (
     flashcards_analytics,
     flashcards_due,
@@ -58,6 +70,7 @@ inbox_app = typer.Typer(name="inbox", help="Inbox items (list, RSS sync, promote
 story_app = typer.Typer(name="story", help="Storytelling sessions and beats.")
 style_app = typer.Typer(name="style", help="Style scorer calibration and scoring.")
 sync_app = typer.Typer(name="sync", help="Sync manifest, export, import.")
+backup_app = typer.Typer(name="backup", help="Backup and restore ON++ state.")
 
 app.add_typer(providers_app)
 app.add_typer(settings_app)
@@ -68,6 +81,7 @@ app.add_typer(inbox_app)
 app.add_typer(story_app)
 app.add_typer(style_app)
 app.add_typer(sync_app)
+app.add_typer(backup_app)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -444,6 +458,165 @@ def sync_import_cmd(
     json_output: bool = typer.Option(False, "--json", help="Emit deterministic JSON to stdout."),
 ) -> None:
     _run(sync_import_all, json_output, root=Path(source_dir))
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# backup
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+@backup_app.command("create", help="Create a backup archive at --to.")
+def backup_create_cmd(
+    to: str = typer.Option(..., "--to", help="Path to the backup .tar.gz archive."),
+    include_logs: bool = typer.Option(
+        False, "--include-logs", help="Include the logs/ directory."
+    ),
+    verify: bool = typer.Option(
+        False,
+        "--verify",
+        help="Dry-run: validate what would be included without writing.",
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit deterministic JSON to stdout."),
+) -> None:
+    output = Path(to)
+    if verify:
+        # Dry-run: build the manifest in a temp location and validate checksums.
+        import tempfile
+
+        tmp = Path(tempfile.mkdtemp(prefix="onpp-backup-verify-"))
+        try:
+            create_backup(
+                tmp / "verify.tar.gz",
+                include_logs=include_logs,
+            )
+            manifest = read_manifest(tmp / "verify.tar.gz")
+            verify_checksums(tmp / "verify.tar.gz", manifest)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        if json_output:
+            typer.echo(json.dumps({"ok": True, "verify": "backup-archive-valid"}))
+        else:
+            typer.echo("Backup archive is valid.")
+        return
+
+    try:
+        result = create_backup(output, include_logs=include_logs)
+    except BackupError as exc:
+        _err(str(exc))
+        raise typer.Exit(code=1)
+
+    if json_output:
+        typer.echo(
+            json.dumps(
+                {"ok": True, "backup": str(result), "format": BACKUP_FORMAT_VERSION},
+                default=str,
+            )
+        )
+    else:
+        typer.echo(f"Backup created: {result}")
+
+
+@backup_app.command("list", help="Show the backup archive manifest.")
+def backup_list_cmd(
+    archive: str,
+    json_output: bool = typer.Option(False, "--json", help="Emit deterministic JSON to stdout."),
+) -> None:
+    archive_path = Path(archive)
+    if not archive_path.is_file():
+        _err(f"archive not found: {archive}")
+        raise typer.Exit(code=1)
+    try:
+        manifest = read_manifest(archive_path)
+        verify_checksums(archive_path, manifest)
+    except (BackupCorruptError, RestoreError) as exc:
+        _err(str(exc))
+        raise typer.Exit(code=1)
+
+    if json_output:
+        typer.echo(json.dumps(manifest, default=str, indent=2))
+    else:
+        typer.echo(f"Backup manifest ({archive}):")
+        typer.echo(f"  version:       {manifest.get('version')}")
+        typer.echo(f"  created:       {manifest.get('created_at')}")
+        typer.echo(f"  included:      {', '.join(manifest.get('included_paths', []))}")
+        typer.echo(f"  excluded:      {', '.join(manifest.get('excluded_paths', []))}")
+        counts = manifest.get("counts", {})
+        if counts:
+            typer.echo(f"  counts:")
+            for table, count in sorted(counts.items()):
+                typer.echo(f"    {table}: {count}")
+        warnings = manifest.get("warnings", [])
+        if warnings:
+            typer.echo(f"  warnings:")
+            for w in warnings:
+                typer.echo(f"    - {w}")
+
+
+@backup_app.command("restore", help="Restore state from a backup archive.")
+def backup_restore_cmd(
+    from_: str = typer.Option(
+        ..., "--from", help="Path to the backup .tar.gz archive."
+    ),
+    force: bool = typer.Option(
+        False, "--force", help="Confirm destructive overwrite of current state."
+    ),
+    verify: bool = typer.Option(
+        False, "--verify", help="Check integrity without restoring."
+    ),
+    keep_pre_restore: bool = typer.Option(
+        False,
+        "--keep-pre-restore",
+        help="Keep the pre-restore safety copy after a successful restore.",
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit deterministic JSON to stdout."),
+) -> None:
+    archive_path = Path(from_)
+    if not archive_path.is_file():
+        _err(f"archive not found: {from_}")
+        raise typer.Exit(code=1)
+
+    try:
+        manifest = read_manifest(archive_path)
+        verify_checksums(archive_path, manifest)
+    except (BackupCorruptError, RestoreError) as exc:
+        _err(str(exc))
+        raise typer.Exit(code=1)
+
+    if verify:
+        if json_output:
+            typer.echo(
+                json.dumps(
+                    {"ok": True, "verify": "restore-archive-valid"}, default=str
+                )
+            )
+        else:
+            typer.echo("Restore archive is valid and safe to restore.")
+        return
+
+    if not force:
+        _err(
+            "refusing to restore without --force. "
+            "Re-run with --force to confirm destructive overwrite."
+        )
+        raise typer.Exit(code=1)
+
+    try:
+        restore_backup(
+            archive_path,
+            force=True,
+            verify_only=False,
+            keep_pre_restore=keep_pre_restore,
+        )
+    except (RestoreError, IncompatibleVersionError, BackupCorruptError) as exc:
+        _err(str(exc))
+        raise typer.Exit(code=1)
+
+    if json_output:
+        typer.echo(
+            json.dumps({"ok": True, "restored_from": str(archive_path)}, default=str)
+        )
+    else:
+        typer.echo(f"Restored from: {archive_path}")
 
 
 if __name__ == "__main__":  # pragma: no cover
