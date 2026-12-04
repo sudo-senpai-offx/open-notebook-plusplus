@@ -1,4 +1,5 @@
 import apiClient from './client'
+import { ProviderHealth } from '@/lib/types/api'
 
 // Types for providers API
 export interface ProviderInfo {
@@ -16,6 +17,16 @@ export const providersApi = {
    */
   list: async (): Promise<ProviderInfo[]> => {
     const response = await apiClient.get<ProviderInfo[]>('/providers')
+    return response.data
+  },
+
+  /**
+   * Non-destructive health summary for all registered providers.
+   * Reports circuit-breaker state, quota headroom, and credential presence
+   * without firing live inference requests.
+   */
+  health: async (): Promise<ProviderHealth[]> => {
+    const response = await apiClient.get<ProviderHealth[]>('/providers/health')
     return response.data
   },
 }

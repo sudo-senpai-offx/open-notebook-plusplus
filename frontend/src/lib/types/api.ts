@@ -64,6 +64,7 @@ export interface SourceStatusResponse {
 }
 
 export interface SettingsResponse {
+  // ── Content settings ──
   default_content_processing_engine_doc?: string
   default_content_processing_engine_url?: string
   default_embedding_option?: string
@@ -73,14 +74,139 @@ export interface SettingsResponse {
   docling_vision?: boolean
   youtube_preferred_languages?: string[]
   allow_local_processing?: boolean
-  deepseek_ds_session_id?: string | null
-  deepseek_authorization_token?: string | null
   session_id?: string
   local_processing_enabled?: boolean
   cloud_processing_enabled?: boolean
   browser_session_active?: boolean
   last_refresh_at?: string
   rate_limits?: Record<string, unknown>
+
+  // ── Provider / session URLs ──
+  deepseek_ds_session_id?: string | null
+  deepseek_authorization_token?: string | null
+  deepseek_pc_url?: string | null
+  google_ai_mode_url?: string | null
+  lightpanda_cdp_url?: string | null
+  gemini_api_key?: string | null
+  duck_ai_url?: string | null
+  duck_ai_default_model?: string | null
+  ollama_base_url?: string | null
+
+  // ── Session-level cloud/local switching ──
+  session_cloud_local_switching?: boolean
+  session_auto_compaction_threshold?: number
+  session_auto_compaction_hard_limit?: number
+  session_high_priority_timeout_days?: number
+  session_lazy_load_enabled?: boolean
+
+  // ── 1. Providers & Routing (runtime overrides) ──
+  fallback_chain?: string[]
+  provider_rpm_limits?: Record<string, number>
+
+  // ── 2. Context & Preprocessing (runtime overrides) ──
+  deepseek_max_single_turn_chars?: number
+  ack_chunk_chars?: number
+  rolling_history_turns?: number
+  default_artifact_tier?: string
+
+  // ── 3. Learning & Generation Pipelines (runtime overrides) ──
+  fsrs_desired_retention?: number
+  fsrs_new_cards_per_day?: number
+  fsrs_leech_threshold?: number
+  storytelling_diversion_budget_max?: number
+  style_scorer_llm_weight?: number
+  podcast_tts_priority?: string[]
+
+  // ── 4. Ingestion, Sync & System (runtime overrides) ──
+  source_staleness_threshold_hours?: number
+  inbox_auto_sync_enabled?: boolean
+
+  // ── Secret configuration flags ──
+  deepseek_authorization_token_configured?: boolean
+  deepseek_ds_session_id_configured?: boolean
+  gemini_api_key_configured?: boolean
+}
+
+export interface SettingsUpdate {
+  // ── Content settings ──
+  default_content_processing_engine_doc?: string
+  default_content_processing_engine_url?: string
+  default_embedding_option?: string
+  auto_delete_files?: string
+  docling_ocr?: boolean
+  docling_formulas?: boolean
+  docling_vision?: boolean
+  youtube_preferred_languages?: string[]
+  allow_local_processing?: boolean
+
+  // ── Provider / session URLs ──
+  deepseek_ds_session_id?: string | null
+  deepseek_authorization_token?: string | null
+  deepseek_pc_url?: string | null
+  google_ai_mode_url?: string | null
+  lightpanda_cdp_url?: string | null
+  gemini_api_key?: string | null
+  duck_ai_url?: string | null
+  duck_ai_default_model?: string | null
+  ollama_base_url?: string | null
+
+  // ── Session-level cloud/local switching ──
+  session_cloud_local_switching?: boolean
+  session_auto_compaction_threshold?: number
+  session_auto_compaction_hard_limit?: number
+  session_high_priority_timeout_days?: number
+  session_lazy_load_enabled?: boolean
+
+  // ── 1. Providers & Routing (runtime overrides) ──
+  fallback_chain?: string[]
+  provider_rpm_limits?: Record<string, number>
+
+  // ── 2. Context & Preprocessing (runtime overrides) ──
+  deepseek_max_single_turn_chars?: number
+  ack_chunk_chars?: number
+  rolling_history_turns?: number
+  default_artifact_tier?: string
+
+  // ── 3. Learning & Generation Pipelines (runtime overrides) ──
+  fsrs_desired_retention?: number
+  fsrs_new_cards_per_day?: number
+  fsrs_leech_threshold?: number
+  storytelling_diversion_budget_max?: number
+  style_scorer_llm_weight?: number
+  podcast_tts_priority?: string[]
+
+  // ── 4. Ingestion, Sync & System (runtime overrides) ──
+  source_staleness_threshold_hours?: number
+  inbox_auto_sync_enabled?: boolean
+}
+
+// Mask sentinel sent for secret fields that the user has not edited,
+// so the backend preserves the existing secret.
+export const SETTINGS_SECRET_MASK = "••••••••"
+
+// Secret fields that require mask-preserve / clear semantics on PUT.
+export const SETTINGS_SECRET_FIELDS = [
+  "deepseek_authorization_token",
+  "deepseek_ds_session_id",
+  "gemini_api_key",
+] as const
+
+export type SettingsSecretField = (typeof SETTINGS_SECRET_FIELDS)[number]
+
+export interface ProviderHealth {
+  provider_id: string
+  registered: boolean
+  available: boolean
+  credentials_configured: boolean
+  circuit_breaker: string
+  circuit_breaker_failure_count: number
+  last_failure_time: string | null
+  rpm_limit: number
+  rpm_remaining: number
+  max_single_turn_chars: number
+  max_session_tokens: number
+  supports_multi_turn_ingestion: boolean
+  reasoning_format: string
 }
 
 export interface Capabilities {

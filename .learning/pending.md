@@ -17,5 +17,6 @@
 - Commit 16: Backend — Hybrid Local Stylometric + Regulated Style Scorer (7ecca9a9)
 - Commit 17: Frontend — Style Scorer & Calibration Studio
 - Commit 18: Backend — Unified Runtime Settings & Live Subsystem Overrides
+- Commit 19: Frontend — 4-Section / 11-Category Settings Hub
 # In Progress
-- (none) — Tier 4 #10 backend done; ready for Commit 19 (Frontend — 4-Section / 11-Category Settings Hub)
+- (none) — Tier 4 #10 complete; ready for Tier 4 #11 (Sync / MCP / CLI parity audit)

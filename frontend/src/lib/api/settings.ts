@@ -1,6 +1,7 @@
 import apiClient from './client'
 import {
   SettingsResponse,
+  SettingsUpdate,
   DeepSeekSessionStatus,
   DeepSeekConfigureRequest,
   DeepSeekConfigureResponse,
@@ -39,15 +40,11 @@ import {
   BurnoutCheckResponse,
   DynamicCourseCreate,
   DynamicCourseResponse,
-  AttachmentListResponse,
-  AttachmentContentResponse,
-  AttachmentDeleteResponse,
   EditMessageRequest,
   EditMessageResponse,
   ProcessingFlagsResponse,
   SessionStatusResponse,
   QuotaStatusResponse,
-  AttachmentRecord,
   ChatBuildContextRequest,
   ChatBuildContextResponse,
   ChatEditMessageRequest,
@@ -60,15 +57,13 @@ import {
   SyncAutoSyncResponse,
 } from '@/lib/types/api'
 
-export type { AttachmentRecord } from '@/lib/types/api'
-
 export const settingsApi = {
   get: async () => {
     const response = await apiClient.get<SettingsResponse>('/settings')
     return response.data
   },
 
-  update: async (data: Record<string, unknown>) => {
+  update: async (data: Partial<SettingsUpdate>) => {
     const response = await apiClient.put<SettingsResponse>('/settings', data)
     return response.data
   },
@@ -87,7 +82,7 @@ export const sessionApi = {
 
 export const quotaApi = {
   getStatus: async () => {
-    const response = await apiClient.get<QuotaStatusResponse>('/quota')
+    const response = await apiClient.get<QuotaStatusResponse>('/services/quota')
     return response.data
   },
 }
@@ -145,10 +140,95 @@ export const processingFlags = {
     gemini_api_key?: string | null
     duck_ai_url?: string | null
     duck_ai_default_model?: string | null
+    ollama_url?: string | null
+    ollama_default_model?: string | null
+    session_cloud_local_switching?: boolean
+    session_auto_compaction_threshold?: number
+    session_auto_compaction_hard_limit?: number
+    session_high_priority_timeout_days?: number
+    session_lazy_load_enabled?: boolean
+    preprocess_documents?: boolean
+    preprocess_audio?: boolean
+    preprocess_image?: boolean
+    preprocess_video?: boolean
+    preprocess_force_enabled?: boolean
+    sync_dir?: string | null
+    sync_token?: string | null
+    sync_paired_devices?: string[]
+    sync_auto_sync?: boolean
+    sync_userspace_only?: boolean
+    sync_notebooks?: boolean
+    sync_sessions?: boolean
+    sync_analytics_enabled?: boolean
+    sync_conflict_resolution?: string
   }) => {
     const response = await apiClient.put<ProcessingFlagsResponse>(
       '/processing-flags',
       data
+    )
+    return response.data
+  },
+}
+
+export const ollamaApi = {
+  listModels: async () => {
+    const response = await apiClient.get<{ models: Array<{ name: string; size: number; digest: string; modified_at: string }> }>(
+      '/ollama/models'
+    )
+    return response.data
+  },
+
+  listLoaded: async () => {
+    const response = await apiClient.get<{ models: Array<{ name: string }> }>(
+      '/ollama/loaded'
+    )
+    return response.data
+  },
+
+  pullModel: async (model: string) => {
+    const response = await apiClient.post<{ status: string; model: string }>(
+      '/ollama/pull',
+      { model }
+    )
+    return response.data
+  },
+
+  unloadModel: async (model?: string) => {
+    const response = await apiClient.post<{ status: string; model?: string }>(
+      '/ollama/unload',
+      { model }
+    )
+    return response.data
+  },
+
+  unloadAll: async () => {
+    const response = await apiClient.post<{ status: string }>(
+      '/ollama/unload-all',
+      {}
+    )
+    return response.data
+  },
+
+  setKeepAlive: async (model?: string, duration: string = '0s') => {
+    const response = await apiClient.post<{ status: string; model?: string; duration: string }>(
+      '/ollama/keep-alive',
+      { model, duration }
+    )
+    return response.data
+  },
+
+  ensureLoaded: async (model?: string, auto_pull: boolean = true) => {
+    const response = await apiClient.post<{ status: string; model: string }>(
+      '/ollama/ensure-loaded',
+      { model, auto_pull }
+    )
+    return response.data
+  },
+
+  embed: async (model: string, input: string) => {
+    const response = await apiClient.post<{ embeddings: number[][] }>(
+      '/ollama/embed',
+      { model, input }
     )
     return response.data
   },
@@ -166,35 +246,6 @@ export const processingFlagsApi = {
     const response = await apiClient.put<{ ok: boolean; provider: string; limit: number }>(
       `/services/quota/${provider}`,
       { provider, limit, reset_at }
-    )
-    return response.data
-  },
-}
-
-export const attachmentApi = {
-  list: async () => {
-    const response = await apiClient.get<AttachmentListResponse>('/attachments')
-    return response.data
-  },
-
-  getContent: async (attachmentId: string) => {
-    const response = await apiClient.get<AttachmentContentResponse>(
-      `/attachments/${attachmentId}/content`
-    )
-    return response.data
-  },
-
-  delete: async (attachmentId: string) => {
-    const response = await apiClient.post<AttachmentDeleteResponse>(
-      `/attachments/${attachmentId}/delete`
-    )
-    return response.data
-  },
-
-  rename: async (attachmentId: string, newName: string) => {
-    const response = await apiClient.post<AttachmentRecord>(
-      `/attachments/${attachmentId}/rename`,
-      { name: newName }
     )
     return response.data
   },
@@ -259,6 +310,22 @@ export const syncApi = {
     const response = await apiClient.post<SyncAutoSyncResponse>('/sync/auto-sync')
     return response.data
   },
+
+  export: async (device: string) => {
+    const response = await apiClient.post<{ notes_updated: number; cards_updated: number }>(
+      '/sync/export',
+      { device }
+    )
+    return response.data
+  },
+
+  import: async () => {
+    const response = await apiClient.post<{ notes_updated: number; cards_updated: number }>(
+      '/sync/import',
+      {}
+    )
+    return response.data
+  },
 }
 
 export const ttsSttApi = {
@@ -283,7 +350,7 @@ export const ttsSttApi = {
   },
 
   languages: async () => {
-    const response = await apiClient.get<SupportedLanguages>('/tts/languages')
+    const response = await apiClient.get<SupportedLanguages>('/stt/languages')
     return response.data
   },
 }
