@@ -66,7 +66,7 @@ def _content_hash(front: Optional[str], cloze_text: Optional[str]) -> str:
 
 async def get_flashcard_analytics(
     notebook_id: Optional[str] = None,
-    leech_threshold: int = 4,
+    leech_threshold: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Compute study analytics for flashcards.
 
@@ -81,6 +81,17 @@ async def get_flashcard_analytics(
         leeches: top 10 active cards sorted by lapses DESC (lapses >= threshold).
         collectors_fallacy_ratio: cards_created_7d / cards_reviewed_7d.
     """
+    # Commit 18: live fsrs_leech_threshold override from runtime settings.
+    if leech_threshold is None:
+        try:
+            from open_notebook.services.runtime_settings import (
+                get_runtime_settings_sync,
+            )
+
+            leech_threshold = get_runtime_settings_sync().fsrs_leech_threshold
+        except Exception:  # noqa: BLE001
+            leech_threshold = 4
+
     now = _utc_now()
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
 

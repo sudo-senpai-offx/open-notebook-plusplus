@@ -45,6 +45,24 @@ GLOBAL_FALLBACK_CHAIN: Tuple[str, ...] = (
     "ollama",
 )
 
+
+def get_fallback_chain() -> List[str]:
+    """Return the provider fallback chain.
+
+    Reads ``fallback_chain`` from runtime settings (Commit 18) when present,
+    falling back to the hardcoded ``GLOBAL_FALLBACK_CHAIN``. Re-read on every
+    call so live overrides take effect without a process restart.
+    """
+    try:
+        from open_notebook.services.runtime_settings import get_runtime_settings_sync
+
+        settings = get_runtime_settings_sync()
+        if settings.fallback_chain:
+            return list(settings.fallback_chain)
+    except Exception:  # noqa: BLE001
+        pass
+    return list(GLOBAL_FALLBACK_CHAIN)
+
 # ── Per-task routing ────────────────────────────────────────────────────────
 # Key: (model_tier, task) -> list of (provider, model) in preference order.
 # Each task's first entry is the preferred provider/model; the rest are the
@@ -179,8 +197,22 @@ class RateLimitState:
         counts = self._counts.get(provider_id, {}).get(model_id)
         if not counts:
             return False
+        rpm = limits["rpm"]
+        # Dynamic RPM override from runtime settings (Commit 18).
+        try:
+            from open_notebook.services.runtime_settings import (
+                get_runtime_settings_sync,
+            )
+
+            override = get_runtime_settings_sync().provider_rpm_limits.get(
+                provider_id
+            )
+            if override is not None:
+                rpm = override
+        except Exception:  # noqa: BLE001
+            pass
         # Simple check: if count >= rpm (per-minute) or >= rpd (per-day)
-        return counts.get("count", 0) >= limits["rpm"]
+        return counts.get("count", 0) >= rpm
 
     def record_request(self, provider_id: str, model_id: str) -> None:
         self._counts.setdefault(provider_id, {}).setdefault(

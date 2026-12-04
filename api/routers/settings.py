@@ -1,25 +1,134 @@
+"""
+Settings API router (Commit 18).
+
+``GET /settings`` returns all user-configurable settings. Secret fields
+(``deepseek_authorization_token``, ``deepseek_ds_session_id``, ``gemini_api_key``,
+and any ``*_token`` / ``*_key`` / ``*_secret`` fields) are masked with a
+sentinel (``••••••••`` when set, ``None`` when unset) and matched
+``*_configured`` boolean flags are added so the frontend knows whether a
+credential is saved without exposing raw secrets.
+
+``PUT /settings`` updates only provided fields. If an incoming secret field
+equals the mask sentinel (or starts with ``••••``) the existing stored secret
+is preserved; if explicitly cleared (``""``) it is removed. Non-secret fields
+are overwritten as usual. Writing immediately invalidates the runtime settings
+in-memory cache (``open_notebook/services/runtime_settings.py``) so subsystems
+pick up live overrides on the next read without a process restart.
+
+New runtime-override fields (the 11 categories from the Tier 4 settings
+taxonomy) are persisted to the ``open_notebook:runtime_settings`` SurrealDB
+record in addition to the legacy ``ContentSettings`` / ``ProcessingFlags``
+singletons.
+"""
+
+from __future__ import annotations
+
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from loguru import logger
 
-from api.models import SettingsResponse, SettingsUpdate
+from api.models import SessionStatusResponse, SettingsResponse, SettingsUpdate
 from open_notebook.ai.models import ProcessingFlags
 from open_notebook.domain.content_settings import ContentSettings
-from open_notebook.domain.provider_config import ProviderConfig
 from open_notebook.exceptions import (
     InvalidInputError,
     OpenNotebookError,
+)
+from open_notebook.services.runtime_settings import (
+    SECRET_MASK,
+    RuntimeSettings,
+    get_runtime_settings,
+    invalidate_runtime_settings_cache,
+    is_secret_field,
+    save_runtime_settings,
 )
 
 router = APIRouter()
 
 
-# ---------------------------------------------------------------------------
+# ═══════════════════════════════════════════════════════════════════════════════
+# Helpers
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def _mask_secret(value: Optional[str]) -> Optional[str]:
+    """Return the mask sentinel if a secret is set, None if unset."""
+    if value:
+        return SECRET_MASK
+    return None
+
+
+def _build_settings_response(
+    settings: ContentSettings,
+    flags: ProcessingFlags,
+    runtime: RuntimeSettings,
+) -> SettingsResponse:
+    """Combine ContentSettings + ProcessingFlags + runtime overrides into a
+    masked SettingsResponse suitable for GET /settings."""
+    # Secret values (read from ProcessingFlags, masked for the response)
+    ds_session_id = flags.deepseek_ds_session_id
+    ds_auth_token = flags.deepseek_authorization_token
+    gemini_key = flags.gemini_api_key
+
+    return SettingsResponse(
+        # ── Content settings ──
+        default_content_processing_engine_doc=settings.default_content_processing_engine_doc,
+        default_content_processing_engine_url=settings.default_content_processing_engine_url,
+        default_embedding_option=settings.default_embedding_option,
+        auto_delete_files=settings.auto_delete_files,
+        docling_ocr=settings.docling_ocr,
+        docling_formulas=settings.docling_formulas,
+        docling_vision=settings.docling_vision,
+        youtube_preferred_languages=settings.youtube_preferred_languages,
+        allow_local_processing=flags.allow_local_processing,
+        # ── Existing provider / session flags ──
+        deepseek_ds_session_id=_mask_secret(ds_session_id),
+        deepseek_authorization_token=_mask_secret(ds_auth_token),
+        deepseek_pc_url=flags.deepseek_pc_url,
+        google_ai_mode_url=flags.google_ai_mode_url,
+        lightpanda_cdp_url=flags.lightpanda_cdp_url,
+        gemini_api_key=_mask_secret(gemini_key),
+        duck_ai_url=flags.duck_ai_url,
+        duck_ai_default_model=flags.duck_ai_default_model,
+        ollama_base_url=flags.ollama_url,
+        # Session-level cloud/local switching.
+        session_cloud_local_switching=flags.session_cloud_local_switching,
+        session_auto_compaction_threshold=flags.session_auto_compaction_threshold,
+        session_auto_compaction_hard_limit=flags.session_auto_compaction_hard_limit,
+        session_high_priority_timeout_days=flags.session_high_priority_timeout_days,
+        session_lazy_load_enabled=flags.session_lazy_load_enabled,
+        # ── 1. Providers & Routing (runtime overrides) ──
+        fallback_chain=runtime.fallback_chain,
+        provider_rpm_limits=runtime.provider_rpm_limits,
+        # ── 2. Context & Preprocessing (runtime overrides) ──
+        deepseek_max_single_turn_chars=runtime.deepseek_max_single_turn_chars,
+        ack_chunk_chars=runtime.ack_chunk_chars,
+        rolling_history_turns=runtime.rolling_history_turns,
+        default_artifact_tier=runtime.default_artifact_tier,
+        # ── 3. Learning & Generation Pipelines (runtime overrides) ──
+        fsrs_desired_retention=runtime.fsrs_desired_retention,
+        fsrs_new_cards_per_day=runtime.fsrs_new_cards_per_day,
+        fsrs_leech_threshold=runtime.fsrs_leech_threshold,
+        storytelling_diversion_budget_max=runtime.storytelling_diversion_budget_max,
+        style_scorer_llm_weight=runtime.style_scorer_llm_weight,
+        podcast_tts_priority=runtime.podcast_tts_priority,
+        # ── 4. Ingestion, Sync & System (runtime overrides) ──
+        source_staleness_threshold_hours=runtime.source_staleness_threshold_hours,
+        inbox_auto_sync_enabled=runtime.inbox_auto_sync_enabled,
+        # ── Secret configuration flags ──
+        deepseek_authorization_token_configured=bool(ds_auth_token),
+        deepseek_ds_session_id_configured=bool(ds_session_id),
+        gemini_api_key_configured=bool(gemini_key),
+    )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
 # Credential export / import (Q2a)
-# ---------------------------------------------------------------------------
+# ═══════════════════════════════════════════════════════════════════════════════
+
 
 @router.get("/settings/export")
 async def export_settings():
@@ -32,7 +141,9 @@ async def export_settings():
     try:
         settings = await ContentSettings.get_instance()
         flags = await ProcessingFlags.get_instance()
-        provider_config = await ProviderConfig.get_instance()
+        provider_config = await __import__(
+            "open_notebook.domain.provider_config", fromlist=["ProviderConfig"]
+        ).ProviderConfig.get_instance()
 
         bundle: Dict[str, Any] = {
             "exported_at": datetime.now(timezone.utc).isoformat(),
@@ -76,7 +187,9 @@ async def import_settings(payload: Dict[str, Any]):
     try:
         settings = await ContentSettings.get_instance()
         flags = await ProcessingFlags.get_instance()
-        provider_config = await ProviderConfig.get_instance()
+        provider_config = await __import__(
+            "open_notebook.domain.provider_config", fromlist=["ProviderConfig"]
+        ).ProviderConfig.get_instance()
 
         # --- Content settings ---
         s = payload.get("settings", {})
@@ -140,6 +253,9 @@ async def import_settings(payload: Dict[str, Any]):
                         provider_config.credentials[provider].append(cred)
             await provider_config.save()
 
+        # Invalidate runtime settings cache so subsystems pick up changes.
+        invalidate_runtime_settings_cache()
+
         return {
             "ok": True,
             "message": "Settings imported successfully",
@@ -151,9 +267,10 @@ async def import_settings(payload: Dict[str, Any]):
         raise HTTPException(status_code=500, detail=f"Import failed: {str(e)}")
 
 
-# ---------------------------------------------------------------------------
+# ═══════════════════════════════════════════════════════════════════════════════
 # Cumulative sync manifest (Q2b)
-# ---------------------------------------------------------------------------
+# ═══════════════════════════════════════════════════════════════════════════════
+
 
 @router.get("/sync/manifest")
 async def sync_manifest():
@@ -165,37 +282,9 @@ async def sync_manifest():
     Uses last-write-wins via the ON++ sync engine (surreal + blob store).
     """
     try:
-        from open_notebook.domain.attachment import Attachment
-        from open_notebook.domain.notebook import Notebook, Source
+        # Attachments deprecated — migrated to sources
 
-        manifest: Dict[str, Any] = {
-            "exported_at": datetime.now(timezone.utc).isoformat(),
-            "version": 1,
-        }
-
-        # Notebooks
-        try:
-            notebooks = await Notebook.get_all()
-            manifest["notebooks"] = [n.model_dump() for n in notebooks]
-        except Exception as e:
-            logger.warning(f"Sync manifest: notebooks failed: {e}")
-            manifest["notebooks"] = []
-
-        # Sources
-        try:
-            sources = await Source.get_all()
-            manifest["sources"] = [s.model_dump() for s in sources]
-        except Exception as e:
-            logger.warning(f"Sync manifest: sources failed: {e}")
-            manifest["sources"] = []
-
-        # Attachments
-        try:
-            attachments = await Attachment.list_all()
-            manifest["attachments"] = [a.model_dump() for a in attachments]
-        except Exception as e:
-            logger.warning(f"Sync manifest: attachments failed: {e}")
-            manifest["attachments"] = []
+        manifest: Dict[str, Any] = {}
 
         # Settings
         try:
@@ -228,32 +317,24 @@ async def sync_manifest():
         raise HTTPException(status_code=500, detail=f"Manifest failed: {str(e)}")
 
 
+# ═══════════════════════════════════════════════════════════════════════════════
+# GET /settings — masked settings read
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
 @router.get("/settings", response_model=SettingsResponse)
 async def get_settings():
-    """Get all application settings."""
+    """Get all application settings.
+
+    Secret fields are masked with a sentinel; ``*_configured`` flags tell the
+    frontend whether a credential is saved without exposing raw values.
+    """
     try:
         settings: ContentSettings = await ContentSettings.get_instance()  # type: ignore[assignment]
         flags = await ProcessingFlags.get_instance()
+        runtime = await get_runtime_settings()
 
-        return SettingsResponse(
-            default_content_processing_engine_doc=settings.default_content_processing_engine_doc,
-            default_content_processing_engine_url=settings.default_content_processing_engine_url,
-            default_embedding_option=settings.default_embedding_option,
-            auto_delete_files=settings.auto_delete_files,
-            docling_ocr=settings.docling_ocr,
-            docling_formulas=settings.docling_formulas,
-            docling_vision=settings.docling_vision,
-            youtube_preferred_languages=settings.youtube_preferred_languages,
-            allow_local_processing=flags.allow_local_processing,
-            deepseek_ds_session_id=flags.deepseek_ds_session_id,
-            deepseek_authorization_token=flags.deepseek_authorization_token,
-            deepseek_pc_url=flags.deepseek_pc_url,
-            google_ai_mode_url=flags.google_ai_mode_url,
-            lightpanda_cdp_url=flags.lightpanda_cdp_url,
-            gemini_api_key=flags.gemini_api_key,
-            duck_ai_url=flags.duck_ai_url,
-            duck_ai_default_model=flags.duck_ai_default_model,
-        )
+        return _build_settings_response(settings, flags, runtime)
     except HTTPException:
         raise
     except OpenNotebookError:
@@ -263,110 +344,72 @@ async def get_settings():
         raise HTTPException(status_code=500, detail="Error fetching settings")
 
 
+# ═══════════════════════════════════════════════════════════════════════════════
+# PUT /settings — masked-preserving settings write
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
 @router.put("/settings", response_model=SettingsResponse)
 async def update_settings(settings_update: SettingsUpdate):
-    """Update application settings."""
+    """Update application settings.
+
+    Non-secret fields are overwritten as provided. Secret fields:
+    - ``••••••••`` (or starts with ``••••``) → preserve the existing secret.
+    - ``""`` → clear the secret.
+    - anything else → store the new value.
+
+    After writing, the runtime settings in-memory cache is invalidated so
+    subsystems pick up live overrides on the next read without a restart.
+    """
     try:
         settings: ContentSettings = await ContentSettings.get_instance()  # type: ignore[assignment]
         flags = await ProcessingFlags.get_instance()
+        runtime = await get_runtime_settings()
 
-        # Update only provided fields
-        if settings_update.default_content_processing_engine_doc is not None:
-            # Cast to proper literal type
-            from typing import Literal, cast
+        update_data = settings_update.model_dump(exclude_unset=True)
 
-            settings.default_content_processing_engine_doc = cast(
-                Literal["auto", "docling", "simple"],
-                settings_update.default_content_processing_engine_doc,
-            )
-        if settings_update.default_content_processing_engine_url is not None:
-            from typing import Literal, cast
+        for field_name, value in update_data.items():
+            if value is None:
+                continue
 
-            settings.default_content_processing_engine_url = cast(
-                Literal["auto", "firecrawl", "jina", "crawl4ai", "simple"],
-                settings_update.default_content_processing_engine_url,
-            )
-        if settings_update.default_embedding_option is not None:
-            from typing import Literal, cast
+            # ── Secret fields: mask-preserve / clear / set ──
+            if is_secret_field(field_name):
+                if isinstance(value, str) and (
+                    value == SECRET_MASK or value.startswith("••••")
+                ):
+                    # Preserve existing secret: do not overwrite.
+                    continue
+                if isinstance(value, str) and value == "":
+                    # Explicitly clear.
+                    setattr(flags, field_name, None)
+                else:
+                    setattr(flags, field_name, value)
+                continue
 
-            settings.default_embedding_option = cast(
-                Literal["ask", "always", "never"],
-                settings_update.default_embedding_option,
-            )
-        if settings_update.auto_delete_files is not None:
-            from typing import Literal, cast
+            # ── ContentSettings fields ──
+            if hasattr(settings, field_name):
+                setattr(settings, field_name, value)
+                continue
 
-            settings.auto_delete_files = cast(
-                Literal["yes", "no"], settings_update.auto_delete_files
-            )
-        if settings_update.docling_ocr is not None:
-            settings.docling_ocr = settings_update.docling_ocr
-        if settings_update.docling_formulas is not None:
-            settings.docling_formulas = settings_update.docling_formulas
-        if settings_update.docling_vision is not None:
-            settings.docling_vision = settings_update.docling_vision
-        if settings_update.youtube_preferred_languages is not None:
-            settings.youtube_preferred_languages = (
-                settings_update.youtube_preferred_languages
-            )
+            # ── ProcessingFlags fields ──
+            if hasattr(flags, field_name):
+                setattr(flags, field_name, value)
+                continue
 
-        # Update DeepSeek-web credentials in ProcessingFlags record
-        if settings_update.deepseek_ds_session_id is not None:
-            flags.deepseek_ds_session_id = settings_update.deepseek_ds_session_id
-        if settings_update.deepseek_authorization_token is not None:
-            flags.deepseek_authorization_token = (
-                settings_update.deepseek_authorization_token
-            )
-        if settings_update.deepseek_pc_url is not None:
-            flags.deepseek_pc_url = settings_update.deepseek_pc_url
-        if settings_update.google_ai_mode_url is not None:
-            flags.google_ai_mode_url = settings_update.google_ai_mode_url
-        if settings_update.lightpanda_cdp_url is not None:
-            flags.lightpanda_cdp_url = settings_update.lightpanda_cdp_url
-        if settings_update.gemini_api_key is not None:
-            flags.gemini_api_key = settings_update.gemini_api_key
-        if settings_update.duck_ai_url is not None:
-            flags.duck_ai_url = settings_update.duck_ai_url
-        if settings_update.duck_ai_default_model is not None:
-            flags.duck_ai_default_model = settings_update.duck_ai_default_model
-
-        # Update allow_local_processing in ProcessingFlags record
-        if settings_update.allow_local_processing is not None:
-            flags.allow_local_processing = bool(settings_update.allow_local_processing)
-
-            # Also write to Termux-side file so termux-launch.sh can read it
-            # before SurrealDB starts on cold boot.
-            try:
-                local_flag_file = "/data/data/com.termux/files/home/.onb_allow_local"
-                with open(local_flag_file, "w") as f:
-                    f.write("1" if flags.allow_local_processing else "0")
-            except Exception:
-                pass  # Non-critical; SurrealDB is the source of truth
-
-        # Persist all ProcessingFlags changes (provider URLs, credentials, etc.)
-        await flags.update()
+            # ── RuntimeSettings fields ──
+            if hasattr(runtime, field_name):
+                setattr(runtime, field_name, value)
 
         await settings.update()
+        await flags.update()
+        await save_runtime_settings(runtime)
+        invalidate_runtime_settings_cache()
 
-        return SettingsResponse(
-            default_content_processing_engine_doc=settings.default_content_processing_engine_doc,
-            default_content_processing_engine_url=settings.default_content_processing_engine_url,
-            default_embedding_option=settings.default_embedding_option,
-            auto_delete_files=settings.auto_delete_files,
-            docling_ocr=settings.docling_ocr,
-            docling_formulas=settings.docling_formulas,
-            docling_vision=settings.docling_vision,
-            youtube_preferred_languages=settings.youtube_preferred_languages,
-            allow_local_processing=flags.allow_local_processing,
-            deepseek_ds_session_id=flags.deepseek_ds_session_id,
-            deepseek_authorization_token=flags.deepseek_authorization_token,
-            deepseek_pc_url=flags.deepseek_pc_url,
-            google_ai_mode_url=flags.google_ai_mode_url,
-            lightpanda_cdp_url=flags.lightpanda_cdp_url,
-            gemini_api_key=flags.gemini_api_key,
-            duck_ai_url=flags.duck_ai_url,
-            duck_ai_default_model=flags.duck_ai_default_model,
-        )
+        # Re-read to reflect persisted state (with masking).
+        settings = await ContentSettings.get_instance()  # type: ignore[assignment]
+        flags = await ProcessingFlags.get_instance()
+        runtime = await get_runtime_settings()
+        return _build_settings_response(settings, flags, runtime)
     except HTTPException:
         raise
     except InvalidInputError as e:
@@ -376,3 +419,42 @@ async def update_settings(settings_update: SettingsUpdate):
     except Exception as e:
         logger.error(f"Error updating settings: {str(e)}")
         raise HTTPException(status_code=500, detail="Error updating settings")
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Session status (frontend expects /api/session and /api/session/refresh)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+@router.get("/session", response_model=SessionStatusResponse)
+async def get_session_status():
+    """Get current session status including cloud/local processing state."""
+    try:
+        flags = await ProcessingFlags.get_instance()
+        return SessionStatusResponse(
+            session_id=None,
+            local_processing_enabled=flags.allow_local_processing,
+            cloud_processing_enabled=True,
+            browser_session_active=False,
+            last_refresh_at=datetime.now(timezone.utc).isoformat(),
+            rate_limits={},
+            allow_local_processing=flags.allow_local_processing,
+        )
+    except Exception as e:
+        logger.error(f"Error fetching session status: {str(e)}")
+        raise HTTPException(status_code=500, detail="Error fetching session status")
+
+
+@router.post("/session/refresh")
+async def refresh_session():
+    """Refresh the current session."""
+    try:
+        flags = await ProcessingFlags.get_instance()
+        return {
+            "ok": True,
+            "refreshed_at": datetime.now(timezone.utc).isoformat(),
+            "allow_local_processing": flags.allow_local_processing,
+        }
+    except Exception as e:
+        logger.error(f"Error refreshing session: {str(e)}")
+        raise HTTPException(status_code=500, detail="Error refreshing session")

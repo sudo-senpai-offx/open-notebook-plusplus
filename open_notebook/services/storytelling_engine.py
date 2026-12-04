@@ -50,6 +50,19 @@ from open_notebook.domain.storytelling import (
 from open_notebook.exceptions import InvalidInputError, NotFoundError
 
 
+def _diversion_budget_max() -> int:
+    """Commit 18: live storytelling_diversion_budget_max override from runtime
+    settings (falls back to DEFAULT_DIVERSION_BUDGET = 3)."""
+    try:
+        from open_notebook.services.runtime_settings import (
+            get_runtime_settings_sync,
+        )
+
+        return int(get_runtime_settings_sync().storytelling_diversion_budget_max)
+    except Exception:  # noqa: BLE001
+        return DEFAULT_DIVERSION_BUDGET
+
+
 def _strip_markdown_fences(text: str) -> str:
     """Strip ```json / ``` markdown fences from a model response."""
     text = text.strip()
@@ -335,8 +348,8 @@ class StorytellingEngine:
             tone=tone,
             canon_anchors=anchors,
             current_anchor_index=0,
-            remaining_diversion_budget=DEFAULT_DIVERSION_BUDGET,
-            diversion_budget_max=DEFAULT_DIVERSION_BUDGET,
+            remaining_diversion_budget=_diversion_budget_max(),
+            diversion_budget_max=_diversion_budget_max(),
             status="active",
         )
         result = await repo_create(

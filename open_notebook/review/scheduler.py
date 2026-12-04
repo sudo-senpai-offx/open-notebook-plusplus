@@ -3,6 +3,9 @@
 `py-fsrs` base is typing-extensions only — safe to import at module load, but
 kept function-local anyway so non-review boots pay nothing. Card state
 travels as JSON; the store slice persists it.
+
+Commit 18: ``DESIRED_RETENTION`` can be overridden at runtime via
+``get_runtime_settings_sync().fsrs_desired_retention``.
 """
 
 from __future__ import annotations
@@ -18,7 +21,17 @@ _RATINGS = {"again": 1, "hard": 2, "good": 3, "easy": 4}
 def _scheduler():
     from fsrs import Scheduler
 
-    return Scheduler(desired_retention=DESIRED_RETENTION)
+    # Commit 18: live fsrs_desired_retention override from runtime settings
+    # (falls back to DESIRED_RETENTION default).
+    try:
+        from open_notebook.services.runtime_settings import (
+            get_runtime_settings_sync,
+        )
+
+        retention = get_runtime_settings_sync().fsrs_desired_retention
+    except Exception:  # noqa: BLE001
+        retention = DESIRED_RETENTION
+    return Scheduler(desired_retention=retention)
 
 
 def grade_card(

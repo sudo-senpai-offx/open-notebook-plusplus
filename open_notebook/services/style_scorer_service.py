@@ -450,18 +450,36 @@ class StyleScorerService:
             profile, draft_text
         )
 
+        # Commit 18: live style_scorer_llm_weight override from runtime
+        # settings (deterministic weight = 1.0 - llm_weight). Falls back to
+        # 0.60 / 0.40 defaults.
+        try:
+            from open_notebook.services.runtime_settings import (
+                get_runtime_settings_sync,
+            )
+
+            _rs = get_runtime_settings_sync()
+            llm_weight = float(_rs.style_scorer_llm_weight)
+            det_weight = 1.0 - llm_weight
+        except Exception:  # noqa: BLE001
+            llm_weight = 0.60
+            det_weight = 0.40
+
         # Combine: deterministic stylometric closeness + LLM rubric scores.
         dim_scores: Dict[str, float] = {}
         llm_dims = rubric_dict.get("dimension_scores", {}) or {}
         for dim in profile.rubric_dimensions:
             llm_score = float(llm_dims.get(dim, 50.0))
             det_score = float(comparison.get(dim, 50.0))
-            # Weight: 60% LLM rubric (semantic/tone), 40% deterministic (style).
-            dim_scores[dim] = round(0.6 * llm_score + 0.4 * det_score, 1)
+            # Weight: llm_weight LLM rubric (semantic/tone), det_weight
+            # deterministic (style).
+            dim_scores[dim] = round(llm_weight * llm_score + det_weight * det_score, 1)
 
         overall_llm = float(rubric_dict.get("overall_score", 50.0))
         overall_det = float(comparison.get("overall_style_similarity", 50.0))
-        overall_score = round(0.6 * overall_llm + 0.4 * overall_det, 1)
+        overall_score = round(
+            llm_weight * overall_llm + det_weight * overall_det, 1
+        )
 
         # Actionable rewrite deltas.
         rewrite_deltas = list(rubric_dict.get("rewrite_suggestions", []) or [])

@@ -22,6 +22,7 @@ from open_notebook.database.repository import repo_query
 from open_notebook.domain.flashcard import Flashcard
 
 DESIRED_RETENTION = 0.90
+FSRS_NEW_CARDS_PER_DAY = 20
 
 _RATING_MAP = {"again": 1, "hard": 2, "good": 3, "easy": 4}
 
@@ -37,7 +38,17 @@ _FSRS_TO_STATE = {v: k for k, v in _STATE_TO_FSRS.items()}
 
 
 def _scheduler() -> Scheduler:
-    return Scheduler(desired_retention=DESIRED_RETENTION)
+    # Commit 18: live fsrs_desired_retention override from runtime settings
+    # (falls back to DESIRED_RETENTION default).
+    try:
+        from open_notebook.services.runtime_settings import (
+            get_runtime_settings_sync,
+        )
+
+        retention = get_runtime_settings_sync().fsrs_desired_retention
+    except Exception:  # noqa: BLE001
+        retention = DESIRED_RETENTION
+    return Scheduler(desired_retention=retention)
 
 
 def _card_to_fsrs(card: Flashcard) -> Card:
@@ -122,7 +133,19 @@ async def list_due_cards(
     Applies the new_cards_per_day cap: cards in state='new' are limited
     to the cap; excess new cards stay 'new' and are not shown. Cards in
     learning/review/relearning states are not subject to the cap.
+
+    Commit 18: when ``new_cards_per_day`` is not provided, reads
+    ``fsrs_new_cards_per_day`` from runtime settings (default 20).
     """
+    if new_cards_per_day is None:
+        try:
+            from open_notebook.services.runtime_settings import (
+                get_runtime_settings_sync,
+            )
+
+            new_cards_per_day = get_runtime_settings_sync().fsrs_new_cards_per_day
+        except Exception:  # noqa: BLE001
+            new_cards_per_day = FSRS_NEW_CARDS_PER_DAY
     query = """
         SELECT id, model, front, back, cloze_text, tags, guid,
                notebook_id, source_id, state, due, buried_until, suspended_reason

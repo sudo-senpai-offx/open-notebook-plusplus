@@ -16,5 +16,6 @@
 - Commit 15: Frontend — Interactive Branching Story Studio & Spine Graph (2a3f91ac)
 - Commit 16: Backend — Hybrid Local Stylometric + Regulated Style Scorer (7ecca9a9)
 - Commit 17: Frontend — Style Scorer & Calibration Studio
+- Commit 18: Backend — Unified Runtime Settings & Live Subsystem Overrides
 # In Progress
-- (none) — Tier 3 complete; ready for Tier 4 #10: Settings Page
+- (none) — Tier 4 #10 backend done; ready for Commit 19 (Frontend — 4-Section / 11-Category Settings Hub)

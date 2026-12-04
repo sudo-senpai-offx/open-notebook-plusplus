@@ -36,6 +36,8 @@ from open_notebook.ai.providers import PROVIDER_METADATA
 
 # ── Constants ──────────────────────────────────────────────────────────────
 
+# Hardcoded defaults (Commit 18 behavior). Live overrides are read from
+# runtime settings at the point of use via get_runtime_settings_sync().
 ACK_CHUNK_CHARS = 35_000      # Max chars per ACK ingestion turn
 BM25_TOP_K = 5                # Top-K chunks to retrieve per source
 ROLLING_HISTORY_TURNS = 4     # Last N raw turns to keep in compaction
@@ -164,6 +166,33 @@ class ContextRegulator:
 
         active_source_ids = active_source_ids or []
         max_single_turn = spec.max_single_turn_chars
+        # Commit 18: deepseek_max_single_turn_chars override from runtime
+        # settings (falls back to ProviderConfig default).
+        if provider_id == "deepseek-web":
+            try:
+                from open_notebook.services.runtime_settings import (
+                    get_runtime_settings_sync,
+                )
+
+                _ds_override = (
+                    get_runtime_settings_sync().deepseek_max_single_turn_chars
+                )
+                if _ds_override:
+                    max_single_turn = _ds_override
+            except Exception:  # noqa: BLE001
+                pass
+
+        # Commit 18: live ack chunk size and rolling history turns from
+        # runtime settings (fall back to hardcoded defaults).
+        try:
+            from open_notebook.services.runtime_settings import (
+                get_runtime_settings_sync,
+            )
+
+            _rs = get_runtime_settings_sync()
+            ack_chunk_chars = _rs.ack_chunk_chars
+        except Exception:  # noqa: BLE001
+            ack_chunk_chars = ACK_CHUNK_CHARS
 
         # ── Step 1: Try raw.md for all sources ─────────────────────────
         payload = self._build_payload(
@@ -278,12 +307,12 @@ class ContextRegulator:
                     char_count=len(self.source_artifacts.get(sid, {}).get("raw", "")),
                 ) for sid in active_source_ids if sid in self.source_artifacts},
                 chunked_ingestion=True,
-                ack_chunk_size=ACK_CHUNK_CHARS,
+                ack_chunk_size=ack_chunk_chars,
                 ack_chunks=ack_chunks,
                 requires_single_shot=False,
                 reason=(
                     f"Payload {len(full_payload)} chars sliced into "
-                    f"{len(ack_chunks)} ACK turns of {ACK_CHUNK_CHARS} chars each "
+                    f"{len(ack_chunks)} ACK turns of {ack_chunk_chars} chars each "
                     f"for multi-turn ingestion on {provider_id}"
                 ),
             )
@@ -333,6 +362,18 @@ class ContextRegulator:
 
         Returns (compacted_text, was_compacted).
         """
+        # Commit 18: live rolling_history_turns override from runtime settings
+        # (falls back to ROLLING_HISTORY_TURNS default). Read once so both the
+        # TTL and size-overflow paths share the same value.
+        try:
+            from open_notebook.services.runtime_settings import (
+                get_runtime_settings_sync,
+            )
+
+            rolling_history_turns = get_runtime_settings_sync().rolling_history_turns
+        except Exception:  # noqa: BLE001
+            rolling_history_turns = ROLLING_HISTORY_TURNS
+
         # Check TTL expiry
         if session_ttl_hours and last_used_at:
             ttl_delta = timedelta(hours=session_ttl_hours)
@@ -342,9 +383,8 @@ class ContextRegulator:
                 if hierarchical_summary:
                     parts.append(hierarchical_summary)
                 if history_text:
-                    # Keep last ROLLING_HISTORY_TURNS turns
                     turns = self._split_into_turns(history_text)
-                    recent = turns[-ROLLING_HISTORY_TURNS:]
+                    recent = turns[-rolling_history_turns:]
                     parts.extend(recent)
                 return "\n\n".join(parts), True
 
@@ -354,7 +394,7 @@ class ContextRegulator:
             if hierarchical_summary:
                 parts.append(hierarchical_summary)
             turns = self._split_into_turns(history_text)
-            recent = turns[-ROLLING_HISTORY_TURNS:]
+            recent = turns[-rolling_history_turns:]
             parts.extend(recent)
             return "\n\n".join(parts), True
 

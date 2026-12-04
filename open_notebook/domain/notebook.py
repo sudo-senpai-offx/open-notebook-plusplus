@@ -29,6 +29,20 @@ from open_notebook.utils.query_cache import (
 )
 
 
+def _default_staleness_threshold_hours() -> int:
+    """Commit 18: live source_staleness_threshold_hours override from runtime
+    settings (falls back to 24h default). Uses the sync accessor so it is safe
+    as a Pydantic default_factory (no SurrealDB round-trip)."""
+    try:
+        from open_notebook.services.runtime_settings import (
+            get_runtime_settings_sync,
+        )
+
+        return int(get_runtime_settings_sync().source_staleness_threshold_hours)
+    except Exception:  # noqa: BLE001
+        return 24
+
+
 class Notebook(ObjectModel):
     table_name: ClassVar[str] = "notebook"
     name: str
@@ -498,7 +512,8 @@ class Source(ObjectModel):
         None, description="Last successful sync timestamp for synced sources"
     )
     staleness_threshold_hours: int = Field(
-        24, description="Hours after which a synced source is considered stale"
+        default_factory=_default_staleness_threshold_hours,
+        description="Hours after which a synced source is considered stale",
     )
     command: Optional[Union[str, RecordID]] = Field(
         default=None, description="Link to surreal-commands processing job"

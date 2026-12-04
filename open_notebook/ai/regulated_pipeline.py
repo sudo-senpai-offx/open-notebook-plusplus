@@ -26,7 +26,7 @@ from open_notebook.ai.providers import (
     ProviderSendResult,
     registry,
 )
-from open_notebook.ai.routing import GLOBAL_FALLBACK_CHAIN
+from open_notebook.ai.routing import get_fallback_chain
 from open_notebook.domain.notebook import Source
 
 
@@ -140,7 +140,7 @@ async def send_via_regulated_pipeline(
     provider_chain: List[str] = []
     if requested_provider_id and requested_provider_id != "ollama":
         provider_chain.append(requested_provider_id)
-    for p in GLOBAL_FALLBACK_CHAIN:
+    for p in get_fallback_chain():
         if p not in provider_chain and p != "ollama":
             provider_chain.append(p)
 

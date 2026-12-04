@@ -521,6 +521,7 @@ class SettingsResponse(BaseModel):
     gemini_api_key: Optional[str] = None
     duck_ai_url: Optional[str] = None
     duck_ai_default_model: Optional[str] = None
+    ollama_base_url: Optional[str] = None
     # Session-level cloud/local switching.
     session_cloud_local_switching: Optional[bool] = None
     # Context compaction auto-trigger threshold (0.0-1.0).
@@ -531,6 +532,28 @@ class SettingsResponse(BaseModel):
     session_high_priority_timeout_days: Optional[int] = None
     # Session lazy loading enabled.
     session_lazy_load_enabled: Optional[bool] = None
+    # ── 1. Providers & Routing (runtime overrides) ──
+    fallback_chain: Optional[List[str]] = None
+    provider_rpm_limits: Optional[Dict[str, int]] = None
+    # ── 2. Context & Preprocessing (runtime overrides) ──
+    deepseek_max_single_turn_chars: Optional[int] = None
+    ack_chunk_chars: Optional[int] = None
+    rolling_history_turns: Optional[int] = None
+    default_artifact_tier: Optional[str] = None
+    # ── 3. Learning & Generation Pipelines (runtime overrides) ──
+    fsrs_desired_retention: Optional[float] = None
+    fsrs_new_cards_per_day: Optional[int] = None
+    fsrs_leech_threshold: Optional[int] = None
+    storytelling_diversion_budget_max: Optional[int] = None
+    style_scorer_llm_weight: Optional[float] = None
+    podcast_tts_priority: Optional[List[str]] = None
+    # ── 4. Ingestion, Sync & System (runtime overrides) ──
+    source_staleness_threshold_hours: Optional[int] = None
+    inbox_auto_sync_enabled: Optional[bool] = None
+    # ── Secret configuration flags (frontend knows if a secret is saved) ──
+    deepseek_authorization_token_configured: Optional[bool] = None
+    deepseek_ds_session_id_configured: Optional[bool] = None
+    gemini_api_key_configured: Optional[bool] = None
 
 
 class SessionStatusResponse(BaseModel):
@@ -561,6 +584,7 @@ class SettingsUpdate(BaseModel):
     gemini_api_key: Optional[str] = None
     duck_ai_url: Optional[str] = None
     duck_ai_default_model: Optional[str] = None
+    ollama_base_url: Optional[str] = None
     # Session-level cloud/local switching.
     session_cloud_local_switching: Optional[bool] = None
     # Context compaction auto-trigger threshold (0.0-1.0).
@@ -571,6 +595,24 @@ class SettingsUpdate(BaseModel):
     session_high_priority_timeout_days: Optional[int] = None
     # Session lazy loading enabled.
     session_lazy_load_enabled: Optional[bool] = None
+    # ── 1. Providers & Routing (runtime overrides) ──
+    fallback_chain: Optional[List[str]] = None
+    provider_rpm_limits: Optional[Dict[str, int]] = None
+    # ── 2. Context & Preprocessing (runtime overrides) ──
+    deepseek_max_single_turn_chars: Optional[int] = None
+    ack_chunk_chars: Optional[int] = None
+    rolling_history_turns: Optional[int] = None
+    default_artifact_tier: Optional[str] = None
+    # ── 3. Learning & Generation Pipelines (runtime overrides) ──
+    fsrs_desired_retention: Optional[float] = None
+    fsrs_new_cards_per_day: Optional[int] = None
+    fsrs_leech_threshold: Optional[int] = None
+    storytelling_diversion_budget_max: Optional[int] = None
+    style_scorer_llm_weight: Optional[float] = None
+    podcast_tts_priority: Optional[List[str]] = None
+    # ── 4. Ingestion, Sync & System (runtime overrides) ──
+    source_staleness_threshold_hours: Optional[int] = None
+    inbox_auto_sync_enabled: Optional[bool] = None
 
 
 # Sources API models
