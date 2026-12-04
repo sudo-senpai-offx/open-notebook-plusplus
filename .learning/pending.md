@@ -6,5 +6,12 @@
 - Commit 5: Frontend — /transformations Testing Ground Page
 - Commit 6: Backend — Study Analytics Engine & Regulated Card Generation
 - Commit 7: Frontend — /flashcards Unified Hub (Analytics + Suggest-Mode Generator)
+- Commit 8: Backend — Course Pipeline Wired to Regulated Pipeline
+- Commit 9: Frontend — Course Draft Content Review & Edit
+- Commit 10: Backend — Regulated Podcast Script + Zero-Cost TTS Pipeline
+- Commit 11: Frontend — Podcast Studio & Transcript-Synced Player
+- Commit 12: Backend — Decoupled Socials & Inbox Pipelines + Artifact-Generating Source Promotion
+- Commit 13: Frontend — Decoupled /inbox and /socials Workspaces (9deb9fb0)
+- Commit 14: Backend — Regulated Storytelling Engine with Divert/Jump & Reconvergence Enforcement
 # In Progress
-- (none — Commit 7 complete)
+- Commit 15: Frontend — Interactive Branching Story Studio & Spine Graph

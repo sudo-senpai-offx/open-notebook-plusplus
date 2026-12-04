@@ -3111,3 +3111,42 @@ DEFINE FIELD updated ON inbox_item TYPE datetime DEFAULT time::now() VALUE time:
 DEFINE INDEX idx_inbox_item_channel_external ON inbox_item FIELDS channel, external_id;
 -- Review-queue listing by status + received time.
 DEFINE INDEX idx_inbox_item_status ON inbox_item FIELDS status, received_at;
+
+-- ===== MIGRATION 93 =====
+-- Migration 93: Regulated storytelling spine / beat tables.
+--
+-- StorySession extends the existing story_session table (created in migration
+-- 92 by the character/node story system) with regulated-engine fields.
+-- Sessions are distinguished by notebook_id (regulated engine) vs story_id
+-- (character/node system); the field sets are disjoint so both coexist.
+-- StoryBeat is a new table recording every generated beat (spine / divert /
+-- reconverge / jump) with its branch depth and telemetry.
+DEFINE FIELD IF NOT EXISTS notebook_id ON story_session TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS title ON story_session TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS premise ON story_session TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS tone ON story_session TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS canon_anchors ON story_session TYPE array<object>;
+DEFINE FIELD IF NOT EXISTS current_anchor_index ON story_session TYPE int DEFAULT 0;
+DEFINE FIELD IF NOT EXISTS active_beat_id ON story_session TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS diversion_budget_max ON story_session TYPE int DEFAULT 3;
+DEFINE FIELD IF NOT EXISTS remaining_diversion_budget ON story_session TYPE int DEFAULT 3;
+DEFINE FIELD IF NOT EXISTS reconvergence_target_anchor_id ON story_session TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS status ON story_session TYPE option<string>;
+
+DEFINE TABLE IF NOT EXISTS story_beat SCHEMAFULL;
+
+DEFINE FIELD session_id ON story_beat TYPE string;
+DEFINE FIELD parent_beat_id ON story_beat TYPE option<string>;
+DEFINE FIELD beat_type ON story_beat TYPE string;
+DEFINE FIELD anchor_id ON story_beat TYPE string;
+DEFINE FIELD branch_depth ON story_beat TYPE int DEFAULT 0;
+DEFINE FIELD title ON story_beat TYPE string;
+DEFINE FIELD narrative_text ON story_beat TYPE string;
+DEFINE FIELD choices ON story_beat TYPE array<object>;
+DEFINE FIELD source_chunk_ids ON story_beat TYPE array<string>;
+DEFINE FIELD telemetry ON story_beat TYPE object;
+DEFINE FIELD created ON story_beat TYPE datetime DEFAULT time::now() VALUE time::now();
+
+DEFINE INDEX idx_story_beat_session ON story_beat FIELDS session_id, created;
+DEFINE INDEX idx_story_beat_anchor ON story_beat FIELDS anchor_id;
+
