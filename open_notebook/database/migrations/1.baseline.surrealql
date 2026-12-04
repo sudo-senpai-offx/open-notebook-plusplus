@@ -2537,6 +2537,11 @@ DEFINE INDEX idx_podcast_segment_episode_start ON podcast_segment FIELDS episode
 -- Voice pack: name uniqueness
 DEFINE INDEX idx_voice_pack_name_u ON voice_pack FIELDS name UNIQUE;
 
+-- Style profile: user-scoped style targets with reference exemplars
+DEFINE TABLE IF NOT EXISTS style_profile SCHEMAFULL;
+-- Style score run: per-draft scoring results against a profile
+DEFINE TABLE IF NOT EXISTS style_score_run SCHEMAFULL;
+
 -- Style profile: user uniqueness
 DEFINE INDEX idx_style_profile_user_u ON style_profile FIELDS user_id UNIQUE;
 

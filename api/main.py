@@ -83,6 +83,7 @@ from api.routers import (
     social,
     source_chat,
     storytelling,
+    style,
     study,
     sources,
     speaker_profiles,
@@ -735,6 +736,7 @@ app.include_router(sources.router, prefix="/api", tags=["sources"])
 app.include_router(sites.router, prefix="/api", tags=["sites"])
 app.include_router(social.router, prefix="/api", tags=["social"])
 app.include_router(storytelling.router, prefix="/api", tags=["storytelling"])
+app.include_router(style.router, prefix="/api", tags=["style"])
 app.include_router(study.router, prefix="/api", tags=["study"])
 app.include_router(insights.router, prefix="/api", tags=["insights"])
 app.include_router(commands_router.router, prefix="/api", tags=["commands"])
