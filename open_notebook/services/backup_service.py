@@ -182,36 +182,65 @@ def _surreal_export() -> str:
     ``SURREAL_USER`` / ``SURREAL_PASSWORD``). Does NOT stop SurrealDB —
     logical export is online-safe.
     """
-    import asyncio
+    """Logical export of SurrealDB via the ``surrealdb`` CLI (online-safe).
 
-    from surrealdb import AsyncSurreal
+    SurrealDB 4.x does not expose ``EXPORT`` as a SurrealQL query, so we shell
+    out to the ``surrealdb export`` command instead.  Does NOT stop SurrealDB.
+    """
+    import subprocess
+    import tempfile
 
-    async def _export() -> str:
-        url = get_database_url()
-        ns = get_database_namespace()
-        db = get_database_name()
-        password = get_database_password()
+    from open_notebook.database.repository import (
+        get_database_name,
+        get_database_namespace,
+        get_database_password,
+        get_database_url,
+    )
 
-        client = AsyncSurreal(url)
-        await client.signin(
-            {"username": os.environ.get("SURREAL_USER"), "password": password}
+    url = get_database_url()
+    ns = get_database_namespace()
+    db = get_database_name()
+    password = get_database_password()
+    user = os.environ.get("SURREAL_USER", "")
+
+    # Convert ws:// → http:// for the CLI endpoint.
+    endpoint = url.replace("ws://", "http://").replace("wss://", "https://")
+    if endpoint.endswith("/rpc"):
+        endpoint = endpoint[:-4]
+
+    with tempfile.NamedTemporaryFile(
+        mode="w", suffix=".surql", delete=False, dir=tempfile.gettempdir()
+    ) as tmp:
+        tmp_path = tmp.name
+
+    try:
+        subprocess.run(
+            [
+                "surrealdb",
+                "export",
+                "--endpoint",
+                endpoint,
+                "--username",
+                user,
+                "--password",
+                password,
+                "--namespace",
+                ns,
+                "--database",
+                db,
+                tmp_path,
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
         )
-        await client.use(ns, db)
-        try:
-            result = await client.query("EXPORT DB")
-            # surrealdb-py returns a list; the export payload is a dict with
-            # the SurrealQL text under the "result" / "data" key.
-            if isinstance(result, list) and result:
-                first = result[0]
-                if isinstance(first, dict):
-                    for key in ("result", "data", "sql", "export"):
-                        if key in first and isinstance(first[key], str):
-                            return first[key]
-            return str(result)
-        finally:
-            await client.close()
-
-    return asyncio.run(_export())
+        return Path(tmp_path).read_text()
+    except subprocess.CalledProcessError as exc:
+        raise BackupError(
+            f"surrealdb export failed: {exc.stderr or exc.stdout or exc}"
+        ) from exc
+    finally:
+        Path(tmp_path).unlink(missing_ok=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
