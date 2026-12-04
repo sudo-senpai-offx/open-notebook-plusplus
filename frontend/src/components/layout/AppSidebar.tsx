@@ -49,6 +49,7 @@ import {
   Speaker,
   BookOpen,
   Inbox,
+  PenTool,
 } from 'lucide-react'
 
 const getNavigation = (t: TFunction) => [
@@ -78,6 +79,7 @@ const getNavigation = (t: TFunction) => [
       { name: t('navigation.inbox'), href: '/inbox', icon: Inbox, iconClass: undefined },
       { name: t('navigation.voicePacks'), href: '/voice-packs', icon: Speaker, iconClass: undefined },
       { name: t('navigation.storytelling'), href: '/storytelling', icon: BookOpen, iconClass: undefined },
+      { name: t('navigation.styleScorer'), href: '/style-scorer', icon: PenTool, iconClass: undefined },
     ],
   },
   {

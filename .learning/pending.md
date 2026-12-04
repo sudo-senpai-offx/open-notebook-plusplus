@@ -15,5 +15,6 @@
 - Commit 14: Backend — Regulated Storytelling Engine with Divert/Jump & Reconvergence Enforcement
 - Commit 15: Frontend — Interactive Branching Story Studio & Spine Graph (2a3f91ac)
 - Commit 16: Backend — Hybrid Local Stylometric + Regulated Style Scorer (7ecca9a9)
+- Commit 17: Frontend — Style Scorer & Calibration Studio
 # In Progress
-- (none) — ready for Commit 17 (Frontend — Style Scorer & Calibration Studio)
+- (none) — Tier 3 complete; ready for Tier 4 #10: Settings Page

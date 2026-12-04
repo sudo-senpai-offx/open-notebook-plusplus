@@ -67,4 +67,7 @@ export const QUERY_KEYS = {
     id,
     'tree',
   ] as const,
+  styleProfiles: (userId?: string) => ['style', 'profiles', userId] as const,
+  styleProfile: (id: string) => ['style', 'profiles', id] as const,
+  styleScoreRuns: (profileId?: string) => ['style', 'runs', profileId] as const,
 }
