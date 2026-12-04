@@ -51,4 +51,20 @@ export const QUERY_KEYS = {
     offset?: number
   }) => ['inbox', 'items', params] as const,
   inboxItem: (id: string) => ['inbox', 'items', id] as const,
+  storytellingSessions: (notebookId?: string) => [
+    'storytelling',
+    'sessions',
+    notebookId,
+  ] as const,
+  storytellingSession: (id: string) => [
+    'storytelling',
+    'sessions',
+    id,
+  ] as const,
+  storytellingTree: (id: string) => [
+    'storytelling',
+    'sessions',
+    id,
+    'tree',
+  ] as const,
 }

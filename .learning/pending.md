@@ -13,5 +13,6 @@
 - Commit 12: Backend — Decoupled Socials & Inbox Pipelines + Artifact-Generating Source Promotion
 - Commit 13: Frontend — Decoupled /inbox and /socials Workspaces (9deb9fb0)
 - Commit 14: Backend — Regulated Storytelling Engine with Divert/Jump & Reconvergence Enforcement
+- Commit 15: Frontend — Interactive Branching Story Studio & Spine Graph (draft)
 # In Progress
-- Commit 15: Frontend — Interactive Branching Story Studio & Spine Graph
+- (none) — ready for Mini Training / Style Scorer (Tier 3 #9)
