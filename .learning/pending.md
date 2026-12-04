@@ -14,5 +14,6 @@
 - Commit 13: Frontend — Decoupled /inbox and /socials Workspaces (9deb9fb0)
 - Commit 14: Backend — Regulated Storytelling Engine with Divert/Jump & Reconvergence Enforcement
 - Commit 15: Frontend — Interactive Branching Story Studio & Spine Graph (2a3f91ac)
+- Commit 16: Backend — Hybrid Local Stylometric + Regulated Style Scorer (7ecca9a9)
 # In Progress
-- (none) — ready for Mini Training / Style Scorer (Tier 3 #9)
+- (none) — ready for Commit 17 (Frontend — Style Scorer & Calibration Studio)
