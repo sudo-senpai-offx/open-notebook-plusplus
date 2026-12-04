@@ -10,6 +10,7 @@ with input normalization and structured error returns.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from open_notebook.ai.models import ProcessingFlags
@@ -576,19 +577,37 @@ async def style_calibrate(
 
 async def sync_export_manifest(
     include_runtime_settings: bool = True,
+    include_secrets: bool = False,
+    root: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Export the full sync manifest to the sync directory (writes files).
+    """Export the full sync manifest to `root` (default: sync dir).
 
     Delegates to ``open_notebook.sync.exchange.export_all``. Returns the
     manifest dict including schema_version, device, counts, and
-    (optionally) runtime_settings with secret masking.
+    (optionally) runtime_settings; secrets are masked unless
+    ``include_secrets=True`` is explicitly requested.
     """
-    from open_notebook.sync.exchange import export_all
+    from open_notebook.sync.exchange import export_all, sync_dir
 
-    manifest = await export_all(device="onpp-cli")
+    root = root or Path(sync_dir())
+    manifest = await export_all(device="onpp-cli", root=root)
     if include_runtime_settings:
         from api.routers.settings import sync_manifest as _manifest_endpoint
 
-        settings_manifest = await _manifest_endpoint(include_secrets=False)
+        settings_manifest = await _manifest_endpoint(include_secrets=include_secrets)
         manifest["runtime_settings"] = settings_manifest.get("runtime_settings", {})
     return manifest
+
+
+async def sync_import_all(
+    root: Optional[Path] = None, dry_run: bool = False
+) -> Dict[str, Any]:
+    """Import everything under `root` (default: sync dir) by stable id.
+
+    Delegates to ``open_notebook.sync.exchange.import_all``. Last-write-wins
+    on ``updated``; stale entries are counted as ``skipped_stale``.
+    """
+    from open_notebook.sync.exchange import import_all, sync_dir
+
+    root = root or Path(sync_dir())
+    return await import_all(root=root, dry_run=dry_run)

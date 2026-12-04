@@ -36,6 +36,7 @@ dependencies = [
     "langchain-mistralai>=1.1.1,<2",
     "tomli>=2.0.2",
     "python-dotenv>=1.2.2",
+    "typer>=0.12.0",
     "httpx[socks]>=0.27.0",
     "content-core==2.2.0",
     "ai-prompter>=0.4,<1",
@@ -83,6 +84,9 @@ package-dir = {"open_notebook" = "open_notebook"}
 
 [tool.setuptools.package-data]
 open_notebook = ["ai/assets/*"]
+
+[project.scripts]
+onpp = "open_notebook.cli.main:app"
 
 
 [build-system]
