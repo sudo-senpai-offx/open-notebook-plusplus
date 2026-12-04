@@ -586,6 +586,14 @@ def backup_restore_cmd(
         raise typer.Exit(code=1)
 
     if verify:
+        # Full-fidelity verification: checksums + surql record-count match.
+        try:
+            manifest = read_manifest(archive_path)
+            verify_checksums(archive_path, manifest)
+            _verify_full_fidelity(archive_path, manifest)
+        except (BackupCorruptError, RestoreError) as exc:
+            _err(str(exc))
+            raise typer.Exit(code=1)
         if json_output:
             typer.echo(
                 json.dumps(
