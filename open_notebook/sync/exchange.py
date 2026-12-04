@@ -39,16 +39,17 @@ Conflict policy, and its one acknowledged hole:
     deletes the record; a record edited after the delete comes back.
     Delete is a write like any other, not a permanent verdict.
   * Card content: last-write-wins, same rule.
-  * Card schedule: the revlog is a **union**, deduplicated on
+  * Card schedule: the review history is a **union**, deduplicated on
     (card_id, reviewed_at, rating, duration_ms), because review history
     is a fact that happened on both devices and must not be discarded.
-    `fsrs_json` itself is last-write-wins on `last_review`.
+    Individual FSRS columns (stability, difficulty, reps, lapses, state,
+    due) are last-write-wins on `last_review`.
     The hole: if both devices review the same card inside the same
-    second, both revlog rows survive but only one FSRS state does, so the
-    next interval reflects one of the two reviews, not both. Recovering
-    would mean replaying the merged log through FSRS, which is a larger
-    change than this slice takes on. It is a rare race and it loses
-    schedule precision, not history.
+    second, both review_history rows survive but only one FSRS state does,
+    so the next interval reflects one of the two reviews, not both.
+    Recovering would mean replaying the merged log through FSRS, which is
+    a larger change than this slice takes on. It is a rare race and it
+    loses schedule precision, not history.
 """
 
 from __future__ import annotations
@@ -66,33 +67,41 @@ from loguru import logger
 from pydantic import BaseModel
 
 from open_notebook.ai.models import SyncConflict, SyncOptOut
-from open_notebook.database.repository import ensure_record_id, repo_query
+from open_notebook.database.repository import (
+    ensure_record_id,
+    repo_create,
+    repo_query,
+    repo_update,
+)
 from open_notebook.domain.notebook import Asset, Source
 from open_notebook.storage.blobs import resolve_blob_path
 from open_notebook.sync import tombstones
 
-# Bumped to 2 when sources entered the manifest. A v1 repo simply has no
-# `sources/` directory, which imports as "no sources" rather than an
-# error, so an older repo stays readable and a newer one is simply
-# ignored by an older build.
-SCHEMA_VERSION = 2
+# Bumped to 3 when Commit 19's 11 runtime-settings categories plus the
+# Commit 1-19 pipeline entities (transformation_run, course/course_draft,
+# podcast_segment, inbox_item, story_session/story_beat,
+# style_profile/style_score_run) and Source.artifacts entered the manifest.
+# A v2 repo lacks the new directories, which import as empty rather than an
+# error, so an older repo stays readable and a newer one is simply ignored.
+SCHEMA_VERSION = 3
 MANIFEST = "manifest.json"
 NOTES_DIR = "notes"
 NOTEBOOKS = "notebooks/index.json"
 CARDS_DIR = "cards"
 SOURCES_DIR = "sources"
-# Model-generated insights (transformation output per source). Small
-# text, stable source ids, worth carrying: regenerating them on the
-# phone costs model inference time next to two llama-servers, while
-# transporting them costs bytes in git. Embeddings stay local for the
-# opposite reason (vectors are model-specific); insights are text.
+# Model-generated insights (transformation output per source).
 INSIGHTS_DIR = "insights"
 REVLOG = "revlog/revlog.jsonl"
-# Chat sessions. One file per session, holding metadata and the
-# transcript's hash - never the transcript. That travels as a blob, so
-# the repository stays metadata-only and a conversation stays a
-# conversation rather than becoming a commit nobody can read.
+REVIEW_HISTORY = "review_history/review_history.jsonl"
+# Chat sessions (metadata + transcript hash; bytes via blob channel).
 CHAT_DIR = "chat"
+# ── Commit 1-19 pipeline entities (new in SCHEMA_VERSION 3) ──
+TRANSFORMATIONS_DIR = "transformations"
+COURSES_DIR = "courses"
+PODCASTS_DIR = "podcasts"
+INBOX_DIR = "inbox"
+STORIES_DIR = "stories"
+STYLE_DIR = "style"
 
 
 def sync_dir() -> Path:
@@ -155,7 +164,7 @@ def _write_json(path: Path, payload: Dict[str, Any]) -> None:
 
 
 async def export_all(device: str, root: Optional[Path] = None) -> Dict[str, Any]:
-    """Write every note, source, card and revlog row to `root`.
+    """Write every note, source, card and review_history row to `root`.
 
     Files are named from the record id, so re-exporting is idempotent and
     two devices exporting the same note produce the same filename and
@@ -202,6 +211,13 @@ async def export_all(device: str, root: Optional[Path] = None) -> Dict[str, Any]
     (root / NOTES_DIR).mkdir(parents=True, exist_ok=True)
     (root / CARDS_DIR).mkdir(parents=True, exist_ok=True)
     (root / SOURCES_DIR).mkdir(parents=True, exist_ok=True)
+    # Commit 1-19 pipeline entity directories (SCHEMA_VERSION 3).
+    (root / TRANSFORMATIONS_DIR).mkdir(parents=True, exist_ok=True)
+    (root / COURSES_DIR).mkdir(parents=True, exist_ok=True)
+    (root / PODCASTS_DIR).mkdir(parents=True, exist_ok=True)
+    (root / INBOX_DIR).mkdir(parents=True, exist_ok=True)
+    (root / STORIES_DIR).mkdir(parents=True, exist_ok=True)
+    (root / STYLE_DIR).mkdir(parents=True, exist_ok=True)
 
     # Opt-out configuration: collections and record ids excluded from sync.
     optout = await _optout()
@@ -375,22 +391,154 @@ async def export_all(device: str, root: Optional[Path] = None) -> Dict[str, Any]
                 "tags": list(card.tags or []),
                 "guid": card.guid,
                 "status": card.status,
-                "fsrs_json": card.fsrs_json,
+                "buried_until": str(card.buried_until) if card.buried_until else None,
+                "state": card.state,
+                "stability": card.stability,
+                "difficulty": card.difficulty,
+                "reps": card.reps,
+                "lapses": card.lapses,
+                "due": str(card.due) if card.due else None,
+                "last_review": str(card.last_review) if card.last_review else None,
+                "elapsed_days": card.elapsed_days,
+                "scheduled_days": card.scheduled_days,
                 "updated": card.updated.isoformat() if card.updated else None,
             },
         )
 
+    # ── Commit 1-19 pipeline entity exports (SCHEMA_VERSION 3) ──
+    # Each collection is keyed by its stable record id so re-export is
+    # idempotent and multi-device sync converges deterministically.
+
+    # Collect ids for the baseline so new-entity tombstones are gated like
+    # every other collection.
+    transformation_ids: List[str] = []
+    course_ids: List[str] = []
+    course_draft_ids: List[str] = []
+    podcast_segment_ids: List[str] = []
+    inbox_item_ids: List[str] = []
+    story_session_ids: List[str] = []
+    story_beat_ids: List[str] = []
+    style_profile_ids: List[str] = []
+    style_score_run_ids: List[str] = []
+
+    transformations = await repo_query("SELECT * FROM transformation") or []
+    for t in transformations:
+        tid = str(t.get("id"))
+        if not tid:
+            continue
+        transformation_ids.append(tid)
+        _write_json(
+            root / TRANSFORMATIONS_DIR / f"{tid.replace(':', '-')}.json",
+            {k: v for k, v in t.items() if k != "id"},
+        )
+
+    courses = await repo_query("SELECT * FROM course") or []
+    for c in courses:
+        cid = str(c.get("id"))
+        if not cid:
+            continue
+        course_ids.append(cid)
+        _write_json(
+            root / COURSES_DIR / f"{cid.replace(':', '-')}.json",
+            {k: v for k, v in c.items() if k != "id"},
+        )
+
+    course_drafts = await repo_query("SELECT * FROM course_draft") or []
+    for d in course_drafts:
+        did = str(d.get("id"))
+        if not did:
+            continue
+        course_draft_ids.append(did)
+        _write_json(
+            root / COURSES_DIR / f"draft-{did.replace(':', '-')}.json",
+            {k: v for k, v in d.items() if k != "id"},
+        )
+
+    podcast_segments = await repo_query("SELECT * FROM podcast_segment") or []
+    for p in podcast_segments:
+        pid = str(p.get("id"))
+        if not pid:
+            continue
+        podcast_segment_ids.append(pid)
+        _write_json(
+            root / PODCASTS_DIR / f"{pid.replace(':', '-')}.json",
+            {k: v for k, v in p.items() if k != "id"},
+        )
+
+    inbox_items = await repo_query("SELECT * FROM inbox_item") or []
+    for item in inbox_items:
+        iid = str(item.get("id"))
+        if not iid:
+            continue
+        inbox_item_ids.append(iid)
+        _write_json(
+            root / INBOX_DIR / f"{iid.replace(':', '-')}.json",
+            {k: v for k, v in item.items() if k != "id"},
+        )
+
+    story_sessions = await repo_query("SELECT * FROM story_session") or []
+    for s in story_sessions:
+        sid = str(s.get("id"))
+        if not sid:
+            continue
+        story_session_ids.append(sid)
+        _write_json(
+            root / STORIES_DIR / f"session-{sid.replace(':', '-')}.json",
+            {k: v for k, v in s.items() if k != "id"},
+        )
+    story_beats = await repo_query("SELECT * FROM story_beat") or []
+    for b in story_beats:
+        bid = str(b.get("id"))
+        if not bid:
+            continue
+        story_beat_ids.append(bid)
+        _write_json(
+            root / STORIES_DIR / f"beat-{bid.replace(':', '-')}.json",
+            {k: v for k, v in b.items() if k != "id"},
+        )
+
+    style_profiles = await repo_query("SELECT * FROM style_profile") or []
+    for sp in style_profiles:
+        spid = str(sp.get("id"))
+        if not spid:
+            continue
+        style_profile_ids.append(spid)
+        _write_json(
+            root / STYLE_DIR / f"profile-{spid.replace(':', '-')}.json",
+            {k: v for k, v in sp.items() if k != "id"},
+        )
+    style_score_runs = await repo_query("SELECT * FROM style_score_run") or []
+    for sr in style_score_runs:
+        srid = str(sr.get("id"))
+        if not srid:
+            continue
+        style_score_run_ids.append(srid)
+        _write_json(
+            root / STYLE_DIR / f"run-{srid.replace(':', '-')}.json",
+            {k: v for k, v in sr.items() if k != "id"},
+        )
+
     insights = await _export_insights(root)
 
-    revlog_rows = await repo_query(
-        "SELECT card_id, rating, reviewed_at, duration_ms FROM revlog ORDER BY reviewed_at ASC"
+    review_history_rows = await repo_query(
+        """
+        SELECT card_id, rating, reviewed_at, duration_ms,
+               stability_before, stability_after, difficulty_before, difficulty_after,
+               state_before, state_after, due_before, due_after,
+               reps_before, reps_after, lapses_before, lapses_after,
+               last_review_before, last_review_after,
+               elapsed_days_before, elapsed_days_after,
+               scheduled_days_before, scheduled_days_after,
+               session_id, device_id
+        FROM review_history ORDER BY reviewed_at ASC
+        """
     )
-    revlog_path = root / REVLOG
-    revlog_path.parent.mkdir(parents=True, exist_ok=True)
-    revlog_path.write_text(
+    review_history_path = root / REVIEW_HISTORY
+    review_history_path.parent.mkdir(parents=True, exist_ok=True)
+    review_history_path.write_text(
         "".join(
             json.dumps(r, default=str, sort_keys=True) + "\n"
-            for r in (revlog_rows or [])
+            for r in (review_history_rows or [])
         ),
         encoding="utf-8",
     )
@@ -431,11 +579,21 @@ async def export_all(device: str, root: Optional[Path] = None) -> Dict[str, Any]
             "notes": len(notes),
             "cards": len(cards),
             "sources": len(sources),
-            "revlog": len(revlog_rows or []),
+            "revlog": len(review_history_rows or []),
             "notebooks": len(notebook_names),
             "tombstoned": len(removed),
             "chats": len(chat_entries),
             "insights": len(insights),
+            # Commit 1-19 pipeline entities (SCHEMA_VERSION 3).
+            "transformations": len(transformations or []),
+            "courses": len(courses or []),
+            "course_drafts": len(course_drafts or []),
+            "podcast_segments": len(podcast_segments or []),
+            "inbox_items": len(inbox_items or []),
+            "story_sessions": len(story_sessions or []),
+            "story_beats": len(story_beats or []),
+            "style_profiles": len(style_profiles or []),
+            "style_score_runs": len(style_score_runs or []),
         },
         # Sources whose bytes this device does not hold. The blob channel
         # uses it to decide what to ask for; it is informational in git.
@@ -478,6 +636,13 @@ async def export_all(device: str, root: Optional[Path] = None) -> Dict[str, Any]
             CHAT_DIR: list(chat_entries),
             INSIGHTS_DIR: list(insights),
             NOTEBOOKS: sorted(notebook_entries.keys()),
+            # Commit 1-19 pipeline entities (SCHEMA_VERSION 3).
+            TRANSFORMATIONS_DIR: transformation_ids,
+            COURSES_DIR: course_ids + course_draft_ids,
+            PODCASTS_DIR: podcast_segment_ids,
+            INBOX_DIR: inbox_item_ids,
+            STORIES_DIR: story_session_ids + story_beat_ids,
+            STYLE_DIR: style_profile_ids + style_score_run_ids,
         }
     )
     return manifest
@@ -759,7 +924,9 @@ def _is_opted_out(optout: SyncOptOut, collection: str, record_id: str) -> bool:
     return False
 
 
-def _records_differ(local: Optional[Dict[str, Any]], remote: Optional[Dict[str, Any]]) -> bool:
+def _records_differ(
+    local: Optional[Dict[str, Any]], remote: Optional[Dict[str, Any]]
+) -> bool:
     """True if two record dicts differ in any field (full-record comparison)."""
     if local is None and remote is None:
         return False
@@ -767,7 +934,10 @@ def _records_differ(local: Optional[Dict[str, Any]], remote: Optional[Dict[str, 
         return True
     # Normalise: compare sorted JSON serialization
     import json
-    return json.dumps(local, sort_keys=True, default=str) != json.dumps(remote, sort_keys=True, default=str)
+
+    return json.dumps(local, sort_keys=True, default=str) != json.dumps(
+        remote, sort_keys=True, default=str
+    )
 
 
 async def _queue_conflict(
@@ -883,8 +1053,8 @@ async def import_all(
         "notes_attached": 0,
         "notes_unattached": 0,
         "missing_notebooks": [],
-        "revlog_added": 0,
-        "revlog_duplicates": 0,
+        "review_history_added": 0,
+        "review_history_duplicates": 0,
         # Chat sessions, and the two numbers that are not the same
         # thing: `messages_added` counts messages that actually arrived,
         # `chats_awaiting_blobs` counts sessions whose transcript is
@@ -1088,9 +1258,15 @@ async def import_all(
                 "updated": local_updated,
                 "asset": {
                     "url": existing_source.asset.url if existing_source.asset else None,
-                    "sha256": existing_source.asset.sha256 if existing_source.asset else None,
-                    "filename": existing_source.asset.filename if existing_source.asset else None,
-                    "size": existing_source.asset.size if existing_source.asset else None,
+                    "sha256": existing_source.asset.sha256
+                    if existing_source.asset
+                    else None,
+                    "filename": existing_source.asset.filename
+                    if existing_source.asset
+                    else None,
+                    "size": existing_source.asset.size
+                    if existing_source.asset
+                    else None,
                 },
             }
             if _records_differ(source_local_data, data):
@@ -1171,9 +1347,50 @@ async def import_all(
     result["insights_skipped_stale"] = insights_result[2]
     result["resurrections_suppressed"] += insights_result[3]
 
-    revlog_result = await _import_revlog(root, dry_run)
-    result["revlog_added"] = revlog_result[0]
-    result["revlog_duplicates"] = revlog_result[1]
+    review_history_result = await _import_review_history(root, dry_run)
+    result["review_history_added"] = review_history_result[0]
+    result["review_history_duplicates"] = review_history_result[1]
+
+    # Commit 1-19 pipeline entity imports (SCHEMA_VERSION 3).
+    transformations_result = await _import_transformations(root, dry_run, seen)
+    result["transformations_created"] = transformations_result[0]
+    result["transformations_updated"] = transformations_result[1]
+    result["transformations_skipped_stale"] = transformations_result[2]
+
+    courses_result = await _import_courses_and_drafts(root, dry_run, seen)
+    result["courses_created"] = courses_result[0]
+    result["courses_updated"] = courses_result[1]
+    result["courses_skipped_stale"] = courses_result[2]
+    result["course_drafts_created"] = courses_result[3]
+    result["course_drafts_updated"] = courses_result[4]
+    result["course_drafts_skipped_stale"] = courses_result[5]
+
+    podcasts_result = await _import_podcast_segments(root, dry_run, seen)
+    result["podcast_segments_created"] = podcasts_result[0]
+    result["podcast_segments_updated"] = podcasts_result[1]
+    result["podcast_segments_skipped_stale"] = podcasts_result[2]
+
+    inbox_result = await _import_inbox_items(root, dry_run, seen)
+    result["inbox_items_created"] = inbox_result[0]
+    result["inbox_items_updated"] = inbox_result[1]
+    result["inbox_items_skipped_stale"] = inbox_result[2]
+
+    stories_result = await _import_story_sessions_and_beats(root, dry_run, seen)
+    result["story_sessions_created"] = stories_result[0]
+    result["story_sessions_updated"] = stories_result[1]
+    result["story_sessions_skipped_stale"] = stories_result[2]
+    result["story_beats_created"] = stories_result[3]
+    result["story_beats_updated"] = stories_result[4]
+    result["story_beats_skipped_stale"] = stories_result[5]
+
+    style_result = await _import_style_profiles_and_runs(root, dry_run, seen)
+    result["style_profiles_created"] = style_result[0]
+    result["style_profiles_updated"] = style_result[1]
+    result["style_profiles_skipped_stale"] = style_result[2]
+    result["style_score_runs_created"] = style_result[3]
+    result["style_score_runs_updated"] = style_result[4]
+    result["style_score_runs_skipped_stale"] = style_result[5]
+
     result["missing_notebooks"] = sorted(missing)
     result["notebooks_created"] = notebooks_created
     result["notebooks_updated"] = notebooks_updated
@@ -1803,22 +2020,6 @@ def _needs_blob(source: Source) -> bool:
     return _source_kind(source.asset) == "file" and not source.has_local_file
 
 
-def _revlog_key(row: Dict[str, Any]) -> Tuple[Any, str, str, Any]:
-    """Identity of a review event.
-
-    Single definition on purpose. An earlier version built the `seen` set
-    and the per-row `key` from two separate but identical tuple
-    expressions; changing one and not the other silently disables dedupe
-    in one direction, and a test mutation slipped past because of it.
-    """
-    return (
-        row.get("card_id"),
-        str(row.get("rating")),
-        str(row.get("reviewed_at")),
-        row.get("duration_ms", 0),
-    )
-
-
 def _as_iso(value: Any) -> Any:
     """Normalise a timestamp to something a `datetime` field will accept.
 
@@ -1845,22 +2046,40 @@ def _as_iso(value: Any) -> Any:
     return value
 
 
-async def _import_revlog(root: Path, dry_run: bool) -> Tuple[int, int]:
-    """Union the incoming review log against ours, deduped.
+async def _import_review_history(root: Path, dry_run: bool) -> Tuple[int, int]:
+    """Union the incoming review history against ours, deduped.
 
     Reviews are facts that occurred. Two devices each reviewed a card
     while offline; both rows are true and both are kept. Deduplication is
     on the full tuple, so a genuine repeat of the same rating is kept as
     long as it landed at a different time.
     """
-    path = root / REVLOG
+    path = root / REVIEW_HISTORY
     if not path.exists():
         return 0, 0
 
     existing_rows = await repo_query(
-        "SELECT card_id, rating, reviewed_at, duration_ms FROM revlog"
+        """
+        SELECT card_id, rating, reviewed_at, duration_ms,
+               stability_before, stability_after, difficulty_before, difficulty_after,
+               state_before, state_after, due_before, due_after,
+               reps_before, reps_after, lapses_before, lapses_after,
+               last_review_before, last_review_after,
+               elapsed_days_before, elapsed_days_after,
+               scheduled_days_before, scheduled_days_after,
+               session_id, device_id
+        FROM review_history
+        """
     )
-    seen = {_revlog_key(r) for r in (existing_rows or [])}
+    seen = {
+        (
+            r.get("card_id"),
+            str(r.get("rating")),
+            str(r.get("reviewed_at")),
+            r.get("duration_ms", 0),
+        )
+        for r in (existing_rows or [])
+    }
 
     added = duplicates = 0
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -1871,7 +2090,12 @@ async def _import_revlog(root: Path, dry_run: bool) -> Tuple[int, int]:
             row = json.loads(line)
         except json.JSONDecodeError:
             continue
-        key = _revlog_key(row)
+        key = (
+            row.get("card_id"),
+            str(row.get("rating")),
+            str(row.get("reviewed_at")),
+            row.get("duration_ms", 0),
+        )
         if key in seen:
             duplicates += 1
             continue
@@ -1880,16 +2104,412 @@ async def _import_revlog(root: Path, dry_run: bool) -> Tuple[int, int]:
         if dry_run:
             continue
         await repo_query(
-            "CREATE revlog SET card_id = $card_id, rating = $rating, "
-            "reviewed_at = $reviewed_at, duration_ms = $duration_ms",
+            """
+            CREATE review_history SET
+                card_id = $card_id,
+                reviewed_at = $reviewed_at,
+                rating = $rating,
+                duration_ms = $duration_ms,
+                stability_before = $stability_before,
+                stability_after = $stability_after,
+                difficulty_before = $difficulty_before,
+                difficulty_after = $difficulty_after,
+                state_before = $state_before,
+                state_after = $state_after,
+                due_before = $due_before,
+                due_after = $due_after,
+                reps_before = $reps_before,
+                reps_after = $reps_after,
+                lapses_before = $lapses_before,
+                lapses_after = $lapses_after,
+                last_review_before = $last_review_before,
+                last_review_after = $last_review_after,
+                elapsed_days_before = $elapsed_days_before,
+                elapsed_days_after = $elapsed_days_after,
+                scheduled_days_before = $scheduled_days_before,
+                scheduled_days_after = $scheduled_days_after,
+                session_id = $session_id,
+                device_id = $device_id
+            """,
             {
                 "card_id": row.get("card_id"),
-                "rating": row.get("rating"),
                 "reviewed_at": _as_iso(row.get("reviewed_at")),
+                "rating": row.get("rating"),
                 "duration_ms": row.get("duration_ms", 0),
+                "stability_before": row.get("stability_before"),
+                "stability_after": row.get("stability_after"),
+                "difficulty_before": row.get("difficulty_before"),
+                "difficulty_after": row.get("difficulty_after"),
+                "state_before": row.get("state_before"),
+                "state_after": row.get("state_after"),
+                "due_before": _as_iso(row.get("due_before")),
+                "due_after": _as_iso(row.get("due_after")),
+                "reps_before": row.get("reps_before"),
+                "reps_after": row.get("reps_after"),
+                "lapses_before": row.get("lapses_before"),
+                "lapses_after": row.get("lapses_after"),
+                "last_review_before": _as_iso(row.get("last_review_before")),
+                "last_review_after": _as_iso(row.get("last_review_after")),
+                "elapsed_days_before": row.get("elapsed_days_before"),
+                "elapsed_days_after": row.get("elapsed_days_after"),
+                "scheduled_days_before": row.get("scheduled_days_before"),
+                "scheduled_days_after": row.get("scheduled_days_after"),
+                "session_id": row.get("session_id"),
+                "device_id": row.get("device_id"),
             },
         )
     return added, duplicates
+
+
+# ── Commit 1-19 pipeline entity imports (SCHEMA_VERSION 3) ──
+
+
+async def _import_transformations(
+    root: Path, dry_run: bool, seen: Dict[str, list]
+) -> Tuple[int, int, int]:
+    """Upsert transformation records by stable id."""
+    from open_notebook.domain.transformation import Transformation
+
+    created = updated = stale = 0
+    known_ids = set(seen.get(TRANSFORMATIONS_DIR, ()))
+    dir_path = root / TRANSFORMATIONS_DIR
+    if not dir_path.is_dir():
+        return created, updated, stale
+    for path in sorted(dir_path.glob("*.json")):
+        data = _read_json(path)
+        if not data or not data.get("id"):
+            continue
+        record_id = str(data["id"])
+        if record_id in known_ids:
+            continue  # locally deleted, not yet tombstoned
+        existing = await _maybe_get(Transformation, record_id)
+        local_updated = (
+            existing.updated.isoformat() if (existing and existing.updated) else None
+        )
+        if existing and not _newer(data.get("updated"), local_updated):
+            stale += 1
+            continue
+        if dry_run:
+            created += not existing
+            updated += bool(existing)
+            continue
+        if existing:
+            for key, value in data.items():
+                if key == "id":
+                    continue
+                setattr(existing, key, value)
+            await existing.save()
+            updated += 1
+        else:
+            instance = Transformation(
+                name=data.get("name") or "",
+                title=data.get("title") or "",
+                description=data.get("description") or "",
+                prompt=data.get("prompt") or "",
+                apply_default=bool(data.get("apply_default", False)),
+                model_id=data.get("model_id"),
+            )
+            await _create_with_id(instance, record_id)
+            await _apply_timestamp(instance, data.get("updated"))
+            created += 1
+    return created, updated, stale
+
+
+async def _import_courses_and_drafts(
+    root: Path, dry_run: bool, seen: Dict[str, list]
+) -> Tuple[int, int, int, int, int, int]:
+    """Upsert courses and course drafts by stable id.
+
+    Returns (courses_created, courses_updated, courses_stale,
+             drafts_created, drafts_updated, drafts_stale).
+    """
+    from open_notebook.domain.course import Course, CourseDraft
+
+    cc = cu = cs = dc = du = ds = 0
+    known_ids = set(seen.get(COURSES_DIR, ()))
+    dir_path = root / COURSES_DIR
+    if not dir_path.is_dir():
+        return cc, cu, cs, dc, du, ds
+    for path in sorted(dir_path.glob("*.json")):
+        data = _read_json(path)
+        if not data or not data.get("id"):
+            continue
+        record_id = str(data["id"])
+        if record_id in known_ids:
+            continue
+        is_draft = record_id.startswith("draft-")
+        real_id = record_id[len("draft-") :] if is_draft else record_id
+        Cls = CourseDraft if is_draft else Course
+        existing = await _maybe_get(Cls, real_id)
+        local_updated = (
+            existing.updated.isoformat() if (existing and existing.updated) else None
+        )
+        if existing and not _newer(data.get("updated"), local_updated):
+            if is_draft:
+                ds += 1
+            else:
+                cs += 1
+            continue
+        if dry_run:
+            if is_draft:
+                dc += not existing
+                du += bool(existing)
+            else:
+                cc += not existing
+                cu += bool(existing)
+            continue
+        if existing:
+            for key, value in data.items():
+                if key == "id":
+                    continue
+                setattr(existing, key, value)
+            await existing.save()
+            if is_draft:
+                du += 1
+            else:
+                cu += 1
+        else:
+            kwargs = {k: v for k, v in data.items() if k != "id"}
+            instance = Cls(**kwargs)
+            await _create_with_id(instance, real_id)
+            await _apply_timestamp(instance, data.get("updated"))
+            if is_draft:
+                dc += 1
+            else:
+                cc += 1
+    return cc, cu, cs, dc, du, ds
+
+
+async def _import_podcast_segments(
+    root: Path, dry_run: bool, seen: Dict[str, list]
+) -> Tuple[int, int, int]:
+    """Upsert podcast_segment rows by stable id."""
+    created = updated = stale = 0
+    known_ids = set(seen.get(PODCASTS_DIR, ()))
+    dir_path = root / PODCASTS_DIR
+    if not dir_path.is_dir():
+        return created, updated, stale
+    for path in sorted(dir_path.glob("*.json")):
+        data = _read_json(path)
+        if not data or not data.get("id"):
+            continue
+        record_id = str(data["id"])
+        if record_id in known_ids:
+            continue
+        existing = await _maybe_get_by_id("podcast_segment", record_id)
+        local_updated = (
+            existing.get("updated")
+            if isinstance(existing, dict) and existing.get("updated")
+            else None
+        )
+        if existing and not _newer(data.get("updated"), local_updated):
+            stale += 1
+            continue
+        if dry_run:
+            created += not existing
+            updated += bool(existing)
+            continue
+        payload = {k: v for k, v in data.items() if k != "id"}
+        if existing:
+            await repo_update("podcast_segment", record_id, payload)
+            updated += 1
+        else:
+            await repo_create("podcast_segment", payload)
+            await repo_query(
+                "UPDATE $id SET updated = time::now()",
+                {"id": ensure_record_id(record_id)},
+            )
+            created += 1
+    return created, updated, stale
+
+
+async def _import_inbox_items(
+    root: Path, dry_run: bool, seen: Dict[str, list]
+) -> Tuple[int, int, int]:
+    """Upsert inbox_item records by stable id."""
+    from open_notebook.domain.inbox import InboxItem
+
+    created = updated = stale = 0
+    known_ids = set(seen.get(INBOX_DIR, ()))
+    dir_path = root / INBOX_DIR
+    if not dir_path.is_dir():
+        return created, updated, stale
+    for path in sorted(dir_path.glob("*.json")):
+        data = _read_json(path)
+        if not data or not data.get("id"):
+            continue
+        record_id = str(data["id"])
+        if record_id in known_ids:
+            continue
+        existing = await _maybe_get(InboxItem, record_id)
+        local_updated = (
+            existing.updated.isoformat() if (existing and existing.updated) else None
+        )
+        if existing and not _newer(data.get("updated"), local_updated):
+            stale += 1
+            continue
+        if dry_run:
+            created += not existing
+            updated += bool(existing)
+            continue
+        if existing:
+            for key, value in data.items():
+                if key == "id":
+                    continue
+                setattr(existing, key, value)
+            await existing.save()
+            updated += 1
+        else:
+            instance = InboxItem(
+                channel=data.get("channel") or "manual",
+                external_id=data.get("external_id") or "",
+                title=data.get("title") or "",
+                content=data.get("content") or "",
+                sender_or_feed=data.get("sender_or_feed"),
+                url=data.get("url"),
+                status=data.get("status") or "unread",
+                promoted_source_id=data.get("promoted_source_id"),
+                received_at=data.get("received_at"),
+                fetched_at=data.get("fetched_at"),
+            )
+            await _create_with_id(instance, record_id)
+            await _apply_timestamp(instance, data.get("updated"))
+            created += 1
+    return created, updated, stale
+
+
+async def _import_story_sessions_and_beats(
+    root: Path, dry_run: bool, seen: Dict[str, list]
+) -> Tuple[int, int, int, int, int, int]:
+    """Upsert story_session and story_beat rows by stable id.
+
+    Returns (sessions_created, sessions_updated, sessions_stale,
+             beats_created, beats_updated, beats_stale).
+    """
+    sc = su = ss = bc = bu = bs = 0
+    known_ids = set(seen.get(STORIES_DIR, ()))
+    dir_path = root / STORIES_DIR
+    if not dir_path.is_dir():
+        return sc, su, ss, bc, bu, bs
+    for path in sorted(dir_path.glob("*.json")):
+        data = _read_json(path)
+        if not data or not data.get("id"):
+            continue
+        record_id = str(data["id"])
+        if record_id in known_ids:
+            continue
+        is_beat = record_id.startswith("beat-")
+        real_id = record_id[len("beat-") :] if is_beat else record_id
+        table = "story_beat" if is_beat else "story_session"
+        existing = await _maybe_get_by_id(table, real_id)
+        local_updated = (
+            existing.get("updated")
+            if isinstance(existing, dict) and existing.get("updated")
+            else None
+        )
+        if existing and not _newer(data.get("updated"), local_updated):
+            if is_beat:
+                bs += 1
+            else:
+                ss += 1
+            continue
+        if dry_run:
+            if is_beat:
+                bc += not existing
+                bu += bool(existing)
+            else:
+                sc += not existing
+                su += bool(existing)
+            continue
+        payload = {k: v for k, v in data.items() if k != "id"}
+        if existing:
+            await repo_update(table, real_id, payload)
+            if is_beat:
+                bu += 1
+            else:
+                su += 1
+        else:
+            await repo_create(table, payload)
+            await repo_query(
+                "UPDATE $id SET updated = time::now()",
+                {"id": ensure_record_id(real_id)},
+            )
+            if is_beat:
+                bc += 1
+            else:
+                sc += 1
+    return sc, su, ss, bc, bu, bs
+
+
+async def _import_style_profiles_and_runs(
+    root: Path, dry_run: bool, seen: Dict[str, list]
+) -> Tuple[int, int, int, int, int, int]:
+    """Upsert style_profile and style_score_run rows by stable id.
+
+    Returns (profiles_created, profiles_updated, profiles_stale,
+             runs_created, runs_updated, runs_stale).
+    """
+    pc = pu = ps = rc = ru = rs = 0
+    known_ids = set(seen.get(STYLE_DIR, ()))
+    dir_path = root / STYLE_DIR
+    if not dir_path.is_dir():
+        return pc, pu, ps, rc, ru, rs
+    for path in sorted(dir_path.glob("*.json")):
+        data = _read_json(path)
+        if not data or not data.get("id"):
+            continue
+        record_id = str(data["id"])
+        if record_id in known_ids:
+            continue
+        is_run = record_id.startswith("run-")
+        real_id = record_id[len("run-") :] if is_run else record_id
+        table = "style_score_run" if is_run else "style_profile"
+        existing = await _maybe_get_by_id(table, record_id)
+        local_updated = (
+            existing.get("updated")
+            if isinstance(existing, dict) and existing.get("updated")
+            else None
+        )
+        if existing and not _newer(data.get("updated"), local_updated):
+            if is_run:
+                rs += 1
+            else:
+                ps += 1
+            continue
+        if dry_run:
+            if is_run:
+                rc += not existing
+                ru += bool(existing)
+            else:
+                pc += not existing
+                pu += bool(existing)
+            continue
+        payload = {k: v for k, v in data.items() if k != "id"}
+        if existing:
+            await repo_update(table, real_id, payload)
+            if is_run:
+                ru += 1
+            else:
+                pu += 1
+        else:
+            await repo_create(table, payload)
+            await repo_query(
+                "UPDATE $id SET updated = time::now()",
+                {"id": ensure_record_id(real_id)},
+            )
+            if is_run:
+                rc += 1
+            else:
+                pc += 1
+    return pc, pu, ps, rc, ru, rs
+
+
+async def _maybe_get_by_id(table: str, record_id: str) -> Optional[dict]:
+    """Fetch a row by table + id, returning None when absent."""
+    rows = await repo_query(
+        f"SELECT * FROM {table} WHERE id = $id", {"id": record_id}
+    )
+    return rows[0] if rows else None
 
 
 def iter_sync_files(root: Optional[Path] = None) -> Iterable[Path]:

@@ -273,12 +273,13 @@ async def import_settings(payload: Dict[str, Any]):
 
 
 @router.get("/sync/manifest")
-async def sync_manifest():
+async def sync_manifest(include_secrets: bool = False):
     """Return a cumulative sync manifest: everything that should replicate
     across devices (except model selection, which is deferred per-device).
 
     Includes: notebooks, sources, attachments, chat sessions + messages,
-    settings, deepseek credentials, provider config.
+    settings, deepseek credentials, provider config, and all 11
+    runtime-settings categories.
     Uses last-write-wins via the ON++ sync engine (surreal + blob store).
     """
     try:
@@ -310,6 +311,26 @@ async def sync_manifest():
             logger.warning(f"Sync manifest: settings failed: {e}")
             manifest["settings"] = {}
             manifest["deepseek"] = {}
+
+        # ── 11 runtime-settings categories (Commit 18) ──
+        # Secrets are masked unless the caller explicitly opts in with
+        # include_secrets=True, so a manifest shared between devices never
+        # leaks raw credentials by default.
+        try:
+            runtime = await get_runtime_settings()
+            runtime_dict = runtime.to_dict()
+            if not include_secrets:
+                for field_name in (
+                    "deepseek_ds_session_id",
+                    "deepseek_authorization_token",
+                    "gemini_api_key",
+                ):
+                    if runtime_dict.get(field_name):
+                        runtime_dict[field_name] = SECRET_MASK
+            manifest["runtime_settings"] = runtime_dict
+        except Exception as e:
+            logger.warning(f"Sync manifest: runtime settings failed: {e}")
+            manifest["runtime_settings"] = {}
 
         return manifest
     except Exception as e:
