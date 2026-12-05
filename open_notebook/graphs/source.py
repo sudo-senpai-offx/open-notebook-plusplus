@@ -2967,7 +2967,11 @@ workflow_7stage.add_conditional_edges(
 )
 workflow_7stage.add_conditional_edges(
     "index",
-    lambda state: "compensate" if state.get("errors") else END,
+    # Only compensate if the index stage itself failed (no chunks inserted).
+    # Non-fatal errors from earlier stages (e.g. trafilatura fallback warnings)
+    # are carried in state.errors but must NOT trigger compensation — that
+    # would delete successfully-inserted chunks and cause data loss.
+    lambda state: "compensate" if state.get("embedded_count", 0) == 0 else END,
     {"compensate": "compensate_index", END: END},
 )
 
