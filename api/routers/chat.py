@@ -61,6 +61,9 @@ from open_notebook.services.context_counter_service import (
 from open_notebook.services.ollama_provider import ollama_provider
 from open_notebook.services.prompter_service import prompter_service
 from open_notebook.services.quota_tracker import quota_tracker
+from open_notebook.services.session_continuity_service import (
+    session_continuity_service,
+)
 from open_notebook.utils import token_count
 from open_notebook.utils.context_builder import (
     _ensure_prefix,
@@ -813,6 +816,15 @@ async def delete_session(session_id: str):
 
         await session.delete()
 
+        # Cascade deletion to session continuity service (provider sessions,
+        # DeepSeek session series, browser AI session tokens).
+        try:
+            session_continuity_service.delete_session(session_id)
+        except Exception as exc:  # noqa: BLE001 - never fail a delete over this
+            logger.warning(
+                f"Could not delete session continuity state for {session_id}: {exc}"
+            )
+
         return SuccessResponse(success=True, message="Session deleted successfully")
     except NotFoundError:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -1097,6 +1109,52 @@ async def execute_chat(request: ExecuteChatRequest):
             if p not in cloud_providers:
                 cloud_providers.append(p)
 
+        # ── Session continuity: ON++ conversation history as source of truth ──
+        # Create or get the ON++ session for cross-provider context continuity.
+        ons_session = session_continuity_service.get_session(request.session_id)
+        if ons_session is None:
+            ons_session = session_continuity_service.create_session(
+                session_id=request.session_id,
+                notebook_id=notebook.id if notebook else None,
+                initial_provider=requested_provider_id or PROVIDER_DEEPSEEK_WEB,
+            )
+
+        # Record the user turn in the ON++ session (source of truth).
+        session_continuity_service.add_turn(
+            session_id=request.session_id,
+            role="user",
+            content=request.message,
+            provider=requested_provider_id or PROVIDER_DEEPSEEK_WEB,
+            model=model_name,
+        )
+
+        # Detect provider switch mid-conversation: if the requested provider
+        # differs from the session's active provider, bake full conversation
+        # history into the prompt for the new provider. This ensures zero data
+        # loss when switching between deepseek-web, duck-ai, and google-ai-mode.
+        provider_switching = False
+        if (
+            requested_provider_id
+            and requested_provider_id != PROVIDER_OLLAMA
+            and ons_session.active_provider
+            and ons_session.active_provider != requested_provider_id
+        ):
+            provider_switching = True
+
+        if provider_switching:
+            # Build context-aware prompt with full history baked in for the
+            # new provider, respecting its char limit.
+            context_prompt = session_continuity_service.build_context_prompt(
+                session_id=request.session_id,
+                target_provider=requested_provider_id,
+                user_query=request.message,
+                system_prompt=system_prompt,
+            )
+            # Override the message with the full context prompt. history_text
+            # is cleared so the regulator doesn't duplicate history.
+            transformed_prompt = context_prompt
+            history_text = ""
+
         # ── Regulated pipeline setup ──
         # Build system prompt, history text, and source artifacts for context
         # regulation. These feed context_regulator.regulate() which selects the
@@ -1156,6 +1214,24 @@ async def execute_chat(request: ExecuteChatRequest):
             if used_provider_id:
                 _pcfg = get_provider_config(used_provider_id)
                 used_model_name = _pcfg.default_model if _pcfg else model_name
+
+            # Record assistant turn in session continuity (source of truth).
+            session_continuity_service.add_turn(
+                session_id=request.session_id,
+                role="assistant",
+                content=regulated_result.response or "",
+                provider=regulated_result.used_provider,
+                model=model_name,
+            )
+            # Link DeepSeek-web session ID for session series tracking.
+            provider_session_id = getattr(
+                regulated_result, "provider_session_id", None
+            )
+            if provider_session_id:
+                session_continuity_service.set_deepseek_session(
+                    session_id=request.session_id,
+                    deepseek_session_id=provider_session_id,
+                )
         else:
             # All cloud providers exhausted
             cloud_exhausted = True
@@ -1243,6 +1319,15 @@ async def execute_chat(request: ExecuteChatRequest):
                         }
                         if internet_available:
                             switch_to_cloud_suggested = True
+
+                        # Record assistant turn in session continuity (source of truth).
+                        session_continuity_service.add_turn(
+                            session_id=request.session_id,
+                            role="assistant",
+                            content=provider_send_result.response or "",
+                            provider=PROVIDER_OLLAMA,
+                            model=ollama_model,
+                        )
                     else:
                         last_error = (
                             provider_send_result.error or "Ollama returned error"
@@ -1569,6 +1654,18 @@ async def edit_chat_message(
         if not updated:
             raise HTTPException(status_code=500, detail="Failed to update message")
 
+        # Record the edited user turn in session continuity (source of truth).
+        try:
+            session_continuity_service.edit_turn(
+                session_id=session_id,
+                turn_id=message_id,
+                new_content=message_content,
+            )
+        except Exception as exc:  # noqa: BLE001 - never fail an edit over this
+            logger.warning(
+                f"Could not record edited turn in session continuity: {exc}"
+            )
+
         # Build context from notebook sources (same as execute)
         context: dict[str, Any] = {}
         if notebook:
@@ -1688,6 +1785,15 @@ async def edit_chat_message(
             messages=messages_out,
             edit_count=new_edit_count,
             continuations_deleted=continuations_deleted,
+        )
+
+        # Record assistant turn in session continuity (source of truth).
+        session_continuity_service.add_turn(
+            session_id=session_id,
+            role="assistant",
+            content=response_text or "",
+            provider=provider_id,
+            model=model_name,
         )
 
         # Non-deepseek-web: use LangGraph graph
