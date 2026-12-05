@@ -28,6 +28,9 @@ from open_notebook.ai.providers import (
 )
 from open_notebook.ai.routing import get_fallback_chain
 from open_notebook.domain.notebook import Source
+from open_notebook.services.session_continuity_service import (
+    session_continuity_service,
+)
 
 
 def _resolve_provider_and_model(
@@ -110,6 +113,7 @@ async def send_via_regulated_pipeline(
     pc_fallback: bool = False,
     artifact_tier: Optional[str] = None,
     chain_ids: Optional[List[str]] = None,
+    is_chat_context: bool = True,
 ) -> ProviderSendResult:
     """Send a message through the regulated provider pipeline.
 
@@ -120,17 +124,54 @@ async def send_via_regulated_pipeline(
     3. Executes the send with automatic failover on
        ProviderRateLimitOrCaptchaError / rate limit → next provider.
 
+    If session_id is provided and is_chat_context is True, the full
+    conversation history from the ON++ session continuity service is baked
+    into the prompt (source of truth across providers). This enables
+    seamless mid-conversation provider switching — the new provider receives
+    the complete context regardless of which provider generated earlier turns.
+
     Args:
-        artifact_tier: Override artifact tier ("raw", "dense_facts",
-            "hierarchical_summary", "auto"). If None, regulator auto-selects.
-        chain_ids: List of transformation IDs in the chain (for input_hash
-            cache separation and drift prevention).
+        message: The user's current query (or full prompt if is_chat_context=False).
+        session_id: ON++ session ID for context continuity.
+        notebook_id: Notebook ID for scoping.
+        source_artifacts: Multi-resolution artifacts for context regulation.
+        system_prompt: System instructions.
+        history_text: Conversation history (used if session_id is None).
+        model_override: Requested provider/model (e.g. "duck-ai:gpt-6-luna").
+        timeout: Request timeout in seconds.
+        pc_fallback: Enable PC browser-use fallback for DeepSeek-web PoW.
+        artifact_tier: Override artifact tier ("raw", "dense_facts", etc.).
+        chain_ids: Transformation chain IDs for input_hash cache separation.
+        is_chat_context: If True, treat message as a chat turn and bake
+            session history into the prompt. If False, use message as-is
+            (for transformations, etc.).
 
     Returns the first successful ProviderSendResult, or a failure result if
     all providers are exhausted.
     """
     # Use the global registry directly
     provider_registry = registry
+
+    # ── Session continuity: bake full conversation history into prompt ──
+    if is_chat_context and session_id:
+        session_ctx = session_continuity_service.build_context_prompt(
+            session_id=session_id,
+            target_provider=model_override.split(":")[0] if model_override and ":" in model_override else "google-ai-mode",
+            user_query=message,
+            system_prompt=system_prompt,
+        )
+        # Override message with the full context prompt
+        message = session_ctx
+        # Clear history_text since it's now baked into message
+        history_text = ""
+
+        # Record the user turn in session continuity (source of truth)
+        session_continuity_service.add_turn(
+            session_id=session_id,
+            role="user",
+            content=message,
+            provider=model_override.split(":")[0] if model_override and ":" in model_override else None,
+        )
 
     # Build provider chain: requested provider first, then fallback chain
     requested_provider_id, requested_model = _resolve_provider_and_model(
@@ -213,6 +254,15 @@ async def send_via_regulated_pipeline(
                 )
 
             if result.ok:
+                # Record assistant turn in session continuity (source of truth)
+                if is_chat_context and session_id:
+                    session_continuity_service.add_turn(
+                        session_id=session_id,
+                        role="assistant",
+                        content=result.response or "",
+                        provider=result.used_provider or target_provider_id,
+                        model=budget.model_id,
+                    )
                 return result
 
             last_error = result.error or "Provider returned error"

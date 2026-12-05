@@ -450,7 +450,7 @@ ollama_provider = OllamaProvider(
         rate_limit_requests=0,
         rate_limit_window_seconds=60,
         min_interval_seconds=0.0,
-        test_model="llama3.2:3b",
+        test_model="llama3.2:1b",
         test_model_type="chat",
         modalities=("language", "embedding"),
     )

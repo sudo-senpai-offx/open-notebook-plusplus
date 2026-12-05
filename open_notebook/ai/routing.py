@@ -35,13 +35,20 @@ ModelTier = Literal["cloud", "cloud_free", "local"]
 # Groq / OpenRouter / SambaNova: free API fallbacks.
 # Ollama terminal last: local offline.
 GLOBAL_FALLBACK_CHAIN: Tuple[str, ...] = (
-    "google-ai-mode",
+    "ovhcloud",
+    "kilo",
+    "blockrun",
+    "ai-horde",
+    "pollinations",
+    "meganova",
     "deepseek-web",
+    "google-ai-mode",
     "duck-ai",
-    "nvidia",
     "groq",
+    "nvidia",
     "openrouter",
-    "sambanova",
+    "gemini",
+    "cloudflare-workers",
     "ollama",
 )
 
@@ -69,47 +76,78 @@ def get_fallback_chain() -> List[str]:
 # task-specific fallback sequence before falling back to GLOBAL_FALLBACK_CHAIN.
 
 TASK_ROUTING: Dict[Tuple[ModelTier, str], List[Tuple[str, str]]] = {
-    # Course pipeline (C0-C5)
+    # Course pipeline (C0-C5) — Tier 1 accountless first, then Tier 2/3, then local
     ("cloud_free", "brief"): [
-        ("sambanova", "DeepSeek-R1"),
+        ("ovhcloud", "gpt-oss-120b"),
+        ("kilo", "kilo-auto/free"),
+        ("blockrun", "blockrun-free"),
+        ("deepseek-web", None),
+        ("google-ai-mode", None),
         ("groq", "openai/gpt-oss-120b"),
         ("nvidia", "meta/llama-3.1-70b-instruct"),
         ("openrouter", "openai/gpt-oss-20b"),
+        ("ollama", "llama3.2:1b"),
     ],
     ("cloud_free", "objectives"): [
-        ("sambanova", "DeepSeek-R1"),
+        ("ovhcloud", "gpt-oss-120b"),
+        ("kilo", "kilo-auto/free"),
+        ("blockrun", "blockrun-free"),
+        ("deepseek-web", None),
+        ("google-ai-mode", None),
         ("groq", "openai/gpt-oss-120b"),
         ("nvidia", "meta/llama-3.1-70b-instruct"),
         ("openrouter", "openai/gpt-oss-20b"),
+        ("ollama", "llama3.2:1b"),
     ],
     ("cloud_free", "outline"): [
-        ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
+        ("ovhcloud", "gpt-oss-120b"),
+        ("nvidia", "meta/llama-3.1-70b-instruct"),
         ("groq", "openai/gpt-oss-120b"),
         ("openrouter", "openai/gpt-oss-20b"),
-        ("sambanova", "DeepSeek-R1"),
+        ("deepseek-web", None),
+        ("google-ai-mode", None),
+        ("ollama", "llama3.2:1b"),
     ],
     ("cloud_free", "lessons"): [
         ("groq", "openai/gpt-oss-120b"),
         ("nvidia", "meta/llama-3.1-70b-instruct"),
         ("openrouter", "openai/gpt-oss-20b"),
-        ("sambanova", "Meta-Llama-3.1-8B-Instruct"),
+        ("deepseek-web", None),
+        ("google-ai-mode", None),
+        ("ollama", "llama3.2:1b"),
     ],
     ("cloud_free", "assessments"): [
         ("groq", "openai/gpt-oss-120b"),
-        ("sambanova", "DeepSeek-R1"),
+        ("deepseek-web", None),
+        ("google-ai-mode", None),
         ("nvidia", "meta/llama-3.1-70b-instruct"),
         ("openrouter", "openai/gpt-oss-20b"),
+        ("ollama", "llama3.2:1b"),
     ],
-    # Non-course tasks (any tier)
+    # Non-course tasks (any tier) — three main chat services equal priority,
+    # defaulting to deepseek-web
     ("cloud_free", "chat"): [
+        ("deepseek-web", None),       # default
+        ("duck-ai", "gpt-6-luna"),     # GPT-6 Luna default for Duck.ai
+        ("google-ai-mode", None),      # Gemini 4 Hydrogen
+        ("ovhcloud", "gpt-oss-120b"),
+        ("kilo", "kilo-auto/free"),
+        ("blockrun", "blockrun-free"),
         ("groq", "openai/gpt-oss-20b"),
         ("openrouter", "openai/gpt-oss-20b"),
         ("nvidia", "meta/llama-3.1-70b-instruct"),
+        ("gemini", "gemini-4-hydrogen"),
+        ("cloudflare-workers", "@cf/meta/llama-3.1-8b-instruct"),
+        ("ollama", "llama3.2:1b"),
     ],
     ("cloud_free", "transformation"): [
+        ("deepseek-web", None),
+        ("duck-ai", "gpt-6-luna"),
+        ("google-ai-mode", None),
         ("openrouter", "openai/gpt-oss-20b"),
         ("groq", "openai/gpt-oss-120b"),
         ("nvidia", "meta/llama-3.1-70b-instruct"),
+        ("ollama", "llama3.2:1b"),
     ],
     # Embeddings never route to cloud — Ollama only (Q4 decision).
     ("cloud_free", "embedding"): [("ollama", "nomic-embed-text")],

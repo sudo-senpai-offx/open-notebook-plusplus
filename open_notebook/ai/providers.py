@@ -26,23 +26,44 @@ from loguru import logger
 # Provider metadata
 # ---------------------------------------------------------------------------
 
+# ── Tier 1: Accountless / API-less cloud services (no signup, no key) ──
+PROVIDER_OVHCLOUD = "ovhcloud"
+PROVIDER_KILO = "kilo"
+PROVIDER_BLOCKRUN = "blockrun"
+PROVIDER_AI_HORDE = "ai-horde"
+PROVIDER_POLLINATIONS = "pollinations"
+PROVIDER_MEGANOVA = "meganova"
+
+# ── Tier 2: Account-dependent, API-less (session-cookie based) ──
 PROVIDER_DEEPSEEK_WEB = "deepseek-web"
 PROVIDER_GOOGLE_AI_MODE = "google-ai-mode"
 PROVIDER_DUCK_AI = "duck-ai"
-PROVIDER_OLLAMA = "ollama"
+
+# ── Tier 3: API-dependent (free tiers, no card required — narrowed to 5) ──
 PROVIDER_GROQ = "groq"
 PROVIDER_NVIDIA = "nvidia"
 PROVIDER_OPENROUTER = "openrouter"
-PROVIDER_SAMBANOVA = "sambanova"
+PROVIDER_GEMINI = "gemini"
+PROVIDER_CLOUDFLARE_WORKERS = "cloudflare-workers"
+
+# ── Tier 4: Local (Ollama) ──
+PROVIDER_OLLAMA = "ollama"
 
 ALL_CLOUD_PROVIDERS = [
+    PROVIDER_OVHCLOUD,
+    PROVIDER_KILO,
+    PROVIDER_BLOCKRUN,
+    PROVIDER_AI_HORDE,
+    PROVIDER_POLLINATIONS,
+    PROVIDER_MEGANOVA,
     PROVIDER_DEEPSEEK_WEB,
     PROVIDER_GOOGLE_AI_MODE,
     PROVIDER_DUCK_AI,
     PROVIDER_GROQ,
     PROVIDER_NVIDIA,
     PROVIDER_OPENROUTER,
-    PROVIDER_SAMBANOVA,
+    PROVIDER_GEMINI,
+    PROVIDER_CLOUDFLARE_WORKERS,
 ]
 
 DEFAULT_DUCK_AI_MODELS = [
@@ -368,6 +389,240 @@ PROVIDER_METADATA: Dict[str, ProviderConfig] = {
         supports_multi_turn_ingestion=False,
         reasoning_format="reasoning_content",
     ),
+    # ── Tier 1: Accountless / API-less (OpenAI-compatible) ──
+    PROVIDER_OVHCLOUD: ProviderConfig(
+        provider_id=PROVIDER_OVHCLOUD,
+        display_name="OVHcloud AI Endpoints",
+        supports_attachments=False,
+        supports_reasoning=True,
+        max_files=0,
+        max_size_mb=0,
+        context_window_tokens=262_144,
+        default_model="gpt-oss-120b",
+        available_models=[
+            "gpt-oss-120b",
+            "gpt-oss-20b",
+            "Meta-Llama-3_3-70B-Instruct",
+            "Qwen3.8-27B",
+            "Qwen3.5-397B-A17B",
+            "DeepSeek-V4.1-Flash-1017",
+            "Mistral-Small-3.2-24B-Instruct-2506",
+        ],
+        rate_limit_requests=2,
+        rate_limit_window_seconds=60,
+        min_interval_seconds=30.0,
+        test_model="gpt-oss-20b",
+        test_model_type="chat",
+        modalities=("language",),
+        env_config=_default_env_config,
+        openai_compat_discovery_url="https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/models",
+        required_env=(),
+        base_url_env="OVHCLOUD_API_BASE",
+        max_single_turn_chars=None,
+        max_session_tokens=262_144,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="reasoning_content",
+    ),
+    PROVIDER_KILO: ProviderConfig(
+        provider_id=PROVIDER_KILO,
+        display_name="Kilo AI Gateway",
+        supports_attachments=False,
+        supports_reasoning=True,
+        max_files=0,
+        max_size_mb=0,
+        context_window_tokens=131_072,
+        default_model="kilo-auto/free",
+        available_models=[
+            "kilo-auto/free",
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "nvidia/nemotron-3.5-super-vl:free",
+            "recursive/flint-v1.0:free",
+            "baidu/ernie-5.5-flash-preview:free",
+        ],
+        rate_limit_requests=200,
+        rate_limit_window_seconds=3600,
+        min_interval_seconds=18.0,
+        test_model="kilo-auto/free",
+        test_model_type="chat",
+        modalities=("language",),
+        env_config=_default_env_config,
+        openai_compat_discovery_url="https://ai-gateway.kilo.ai/api/v1/models",
+        required_env=(),
+        base_url_env="KILO_API_BASE",
+        max_single_turn_chars=None,
+        max_session_tokens=131_072,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="reasoning_content",
+    ),
+    PROVIDER_BLOCKRUN: ProviderConfig(
+        provider_id=PROVIDER_BLOCKRUN,
+        display_name="BlockRun",
+        supports_attachments=False,
+        supports_reasoning=True,
+        max_files=0,
+        max_size_mb=0,
+        context_window_tokens=131_072,
+        default_model="blockrun-free",
+        available_models=["blockrun-free"],
+        rate_limit_requests=30,
+        rate_limit_window_seconds=60,
+        min_interval_seconds=2.0,
+        test_model="blockrun-free",
+        test_model_type="chat",
+        modalities=("language",),
+        env_config=_default_env_config,
+        openai_compat_discovery_url="https://api.blockrun.co/v1/models",
+        required_env=(),
+        base_url_env="BLOCKRUN_API_BASE",
+        max_single_turn_chars=None,
+        max_session_tokens=131_072,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="reasoning_content",
+    ),
+    PROVIDER_AI_HORDE: ProviderConfig(
+        provider_id=PROVIDER_AI_HORDE,
+        display_name="AI Horde",
+        supports_attachments=False,
+        supports_reasoning=False,
+        max_files=0,
+        max_size_mb=0,
+        context_window_tokens=131_072,
+        default_model="horde-free",
+        available_models=["horde-free"],
+        rate_limit_requests=2,
+        rate_limit_window_seconds=1,
+        min_interval_seconds=0.5,
+        test_model="horde-free",
+        test_model_type="chat",
+        modalities=("language",),
+        env_config=_default_env_config,
+        openai_compat_discovery_url="https://oai.aihorde.net/v1/models",
+        required_env=(),
+        base_url_env="AI_HORDE_API_BASE",
+        max_single_turn_chars=None,
+        max_session_tokens=131_072,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="none",
+    ),
+    PROVIDER_POLLINATIONS: ProviderConfig(
+        provider_id=PROVIDER_POLLINATIONS,
+        display_name="Pollinations",
+        supports_attachments=False,
+        supports_reasoning=False,
+        max_files=0,
+        max_size_mb=0,
+        context_window_tokens=131_072,
+        default_model="pollinations-free",
+        available_models=["pollinations-free"],
+        rate_limit_requests=60,
+        rate_limit_window_seconds=60,
+        min_interval_seconds=1.0,
+        test_model="pollinations-free",
+        test_model_type="chat",
+        modalities=("language",),
+        env_config=_default_env_config,
+        openai_compat_discovery_url=None,
+        required_env=(),
+        base_url_env="POLLINATIONS_API_BASE",
+        max_single_turn_chars=None,
+        max_session_tokens=131_072,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="none",
+    ),
+    PROVIDER_MEGANOVA: ProviderConfig(
+        provider_id=PROVIDER_MEGANOVA,
+        display_name="MegaNova",
+        supports_attachments=False,
+        supports_reasoning=True,
+        max_files=0,
+        max_size_mb=0,
+        context_window_tokens=131_072,
+        default_model="manta-mini-1.0",
+        available_models=["manta-mini-1.0"],
+        rate_limit_requests=50,
+        rate_limit_window_seconds=86400,
+        min_interval_seconds=1728.0,
+        test_model="manta-mini-1.0",
+        test_model_type="chat",
+        modalities=("language",),
+        env_config=_default_env_config,
+        openai_compat_discovery_url="https://api.meganova.ai/v1/models",
+        required_env=(),
+        base_url_env="MEGANOVA_API_BASE",
+        max_single_turn_chars=None,
+        max_session_tokens=131_072,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="reasoning_content",
+    ),
+    # ── Tier 3: API-dependent (narrowed to 5) ──
+    PROVIDER_GEMINI: ProviderConfig(
+        provider_id=PROVIDER_GEMINI,
+        display_name="Google Gemini",
+        supports_attachments=True,
+        supports_reasoning=True,
+        max_files=10,
+        max_size_mb=100,
+        context_window_tokens=1_000_000,
+        default_model="gemini-4-hydrogen",
+        available_models=[
+            "gemini-4-hydrogen",
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+            "gemini-2.5-flash",
+            "gemma-4",
+        ],
+        rate_limit_requests=60,
+        rate_limit_window_seconds=60,
+        min_interval_seconds=1.0,
+        test_model="gemini-4-hydrogen",
+        test_model_type="chat",
+        modalities=("language",),
+        env_config=_default_env_config,
+        openai_compat_discovery_url="https://generativelanguage.googleapis.com/v1beta/openai/models",
+        required_env=("GEMINI_API_KEY",),
+        base_url_env="GEMINI_API_BASE",
+        max_single_turn_chars=None,
+        max_session_tokens=1_000_000,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="reasoning_content",
+    ),
+    PROVIDER_CLOUDFLARE_WORKERS: ProviderConfig(
+        provider_id=PROVIDER_CLOUDFLARE_WORKERS,
+        display_name="Cloudflare Workers AI",
+        supports_attachments=False,
+        supports_reasoning=True,
+        max_files=0,
+        max_size_mb=0,
+        context_window_tokens=131_072,
+        default_model="@cf/meta/llama-3.1-8b-instruct",
+        available_models=[
+            "@cf/meta/llama-3.1-8b-instruct",
+            "@cf/meta/llama-3.2-1b-instruct",
+            "@cf/mistral/mistral-7b-instruct-v0.1",
+        ],
+        rate_limit_requests=100,
+        rate_limit_window_seconds=86400,
+        min_interval_seconds=864.0,
+        test_model="@cf/meta/llama-3.1-8b-instruct",
+        test_model_type="chat",
+        modalities=("language",),
+        env_config=_default_env_config,
+        openai_compat_discovery_url=None,
+        required_env=("CLOUDFLARE_API_TOKEN",),
+        base_url_env="CLOUDFLARE_API_BASE",
+        max_single_turn_chars=None,
+        max_session_tokens=131_072,
+        session_ttl_hours=None,
+        supports_multi_turn_ingestion=False,
+        reasoning_format="reasoning_content",
+    ),
 }
 
 
@@ -424,7 +679,7 @@ class ProviderSendResult:
         rate_limited: bool = False,
         retry_after: Optional[float] = None,
         session_id: Optional[str] = None,
-        used_provider: Optional[str] = None,
+        provider_session_id: Optional[str] = None,
         ref_file_ids: Optional[List[str]] = None,
     ):
         self.ok = ok
@@ -436,6 +691,7 @@ class ProviderSendResult:
         self.rate_limited = rate_limited
         self.retry_after = retry_after
         self.session_id = session_id
+        self.provider_session_id = provider_session_id
         self.used_provider = used_provider
         self.ref_file_ids = ref_file_ids or []
 
