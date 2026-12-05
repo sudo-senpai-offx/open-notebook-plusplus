@@ -1417,7 +1417,7 @@ async def execute_chat(request: ExecuteChatRequest):
             additional_kwargs={"thinking": thinking_text} if thinking_text else {},
             additional_kwargs2={
                 "provider": used_provider_id,
-                "model": model_name or (provider_cfg.default_model if provider_cfg else None),
+                "model": used_model_name,
             } if (used_provider_id or model_name) else {},
         )
         state_values["messages"].append(assistant_message)

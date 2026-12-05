@@ -648,6 +648,7 @@ class ProviderSendResult:
         retry_after: Optional[float] = None,
         session_id: Optional[str] = None,
         provider_session_id: Optional[str] = None,
+        used_provider: Optional[str] = None,
         ref_file_ids: Optional[List[str]] = None,
     ):
         self.ok = ok

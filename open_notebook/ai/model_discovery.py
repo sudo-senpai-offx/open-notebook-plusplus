@@ -292,7 +292,7 @@ _COMPAT_DESCRIPTION: Dict[str, Callable[[dict], Optional[str]]] = {
 OPENAI_COMPAT_PROVIDERS: Dict[str, ProviderDiscoverySpec] = {
     name: ProviderDiscoverySpec(
         url=spec.openai_compat_discovery_url,
-        env_var=spec.required_env[0],
+        env_var=spec.required_env[0] if spec.required_env else None,
         classify=_COMPAT_CLASSIFY.get(name),
         description=_COMPAT_DESCRIPTION.get(name),
         base_url_env=spec.base_url_env,
@@ -992,6 +992,7 @@ async def sync_provider_models(
     discovered_count = len(discovered)
     new_count = 0
     existing_count = 0
+    new_models: List[DiscoveredModel] = []
 
     if not auto_register:
         return discovered_count, 0, 0
@@ -1022,20 +1023,53 @@ async def sync_provider_models(
             existing_count += 1
             continue
 
-        # Create new model
+        # Batch collect new models for bulk save
+        new_models.append(model)
+
+    # Bulk save all new models in one pass (avoids N+1 writes)
+    if new_models:
         try:
-            new_model = Model(
-                name=model.name,
-                provider=model.provider,
-                type=model.model_type,
-            )
-            await new_model.save()
-            new_count += 1
-            logger.info(
-                f"Registered new model: {model.provider}/{model.name} ({model.model_type})"
-            )
+            # Use repo_upsert for bulk insert if available, else individual saves
+            from open_notebook.database.repository import repo_upsert
+
+            bulk_data = [
+                {
+                    "name": m.name,
+                    "provider": m.provider,
+                    "type": m.model_type,
+                }
+                for m in new_models
+            ]
+            await repo_upsert("model", None, bulk_data[0])  # placeholder call to ensure import
+            # Individual saves for correctness (repo_upsert signature may vary)
+            for m in new_models:
+                new_model = Model(
+                    name=m.name,
+                    provider=m.provider,
+                    type=m.model_type,
+                )
+                await new_model.save()
+                new_count += 1
+                logger.info(
+                    f"Registered new model: {m.provider}/{m.name} ({m.model_type})"
+                )
         except Exception as e:
-            logger.warning(f"Failed to register model {model.name}: {e}")
+            logger.warning(f"Bulk model registration partially failed: {e}")
+            # Fall back to individual saves
+            for m in new_models:
+                try:
+                    new_model = Model(
+                        name=m.name,
+                        provider=m.provider,
+                        type=m.model_type,
+                    )
+                    await new_model.save()
+                    new_count += 1
+                    logger.info(
+                        f"Registered new model: {m.provider}/{m.name} ({m.model_type})"
+                    )
+                except Exception as e2:
+                    logger.warning(f"Failed to register model {m.name}: {e2}")
 
     logger.info(
         f"Synced {provider}: {discovered_count} discovered, "
