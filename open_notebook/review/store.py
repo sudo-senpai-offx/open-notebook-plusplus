@@ -392,13 +392,14 @@ async def undo_grade(card_id: str) -> Dict[str, Any]:
     card.reps = row.get("reps_before", 0)
     card.lapses = row.get("lapses_before", 0)
     card.state = row["state_before"]  # type: ignore[assignment]
-    due_raw = row["due_before"]
+    due_raw = row.get("due_before")
     card.due = (
         datetime.fromisoformat(due_raw) if isinstance(due_raw, str) else due_raw
     )
+    last_review_raw = row.get("last_review_before")
     card.last_review = (
-        datetime.fromisoformat(row["last_review_before"])
-        if row.get("last_review_before")
+        datetime.fromisoformat(last_review_raw)
+        if last_review_raw
         else None
     )
     card.elapsed_days = row.get("elapsed_days_before")

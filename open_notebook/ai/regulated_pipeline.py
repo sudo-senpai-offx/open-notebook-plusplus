@@ -106,7 +106,7 @@ async def send_via_regulated_pipeline(
     system_prompt: str = "",
     history_text: str = "",
     model_override: Optional[str] = None,
-    timeout: float = 120.0,
+    timeout: float = 300.0,
     pc_fallback: bool = False,
     artifact_tier: Optional[str] = None,
     chain_ids: Optional[List[str]] = None,

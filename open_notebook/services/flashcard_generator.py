@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from dataclasses import dataclass
 from typing import Dict, List, Literal, Optional
 
@@ -99,8 +100,9 @@ Instructions:
 - For cloze cards: output "cloze_text" with "{{{{c1::answer}}}}" deletion markers.
 - Include "chunk_id" referencing the source chunk anchor (e.g. "c_0001") when the card derives from a specific chunk.
 - Include a brief "hint" explaining why this card is important.
-- Output ONLY a JSON array of card objects matching this schema per item:
-  {{"template_id": "basic"|"cloze", "front": "...", "back": "...", "cloze_text": "...", "hint": "...", "chunk_id": "c_0001", "tags": []}}
+- Output ONLY a JSON array of {count} card objects matching this schema per item:
+  [{{\"template_id\": \"basic\"|\"cloze\", \"front\": \"...\", \"back\": \"...\", \"cloze_text\": \"...\", \"hint\": \"...\", \"chunk_id\": \"c_0001\", \"tags\": []}}]
+- Wrap the entire output in square brackets: [...].
 - No markdown fences, no explanation, no text before or after the JSON array.
 
 Cards:"""
@@ -169,6 +171,7 @@ Cards:"""
 
         # ── Dispatch via regulated pipeline ──
         try:
+            start_time = time.time()
             result = await send_via_regulated_pipeline(
                 message=prompt,
                 notebook_id=notebook_id,
@@ -177,6 +180,8 @@ Cards:"""
                 artifact_tier=resolved_tier if source_id else artifact_tier,
                 chain_ids=None,
             )
+            latency_ms = int((time.time() - start_time) * 1000)
+            input_chars = len(prompt)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"flashcard generation regulated pipeline error: {exc}")
             return FlashcardGenerationResult(
@@ -191,8 +196,8 @@ Cards:"""
                 error=result.error or "All providers failed",
                 provider_used=result.used_provider,
                 artifact_tier_used=resolved_tier,
-                latency_ms=None,
-                input_chars=len(prompt),
+                latency_ms=latency_ms,
+                input_chars=input_chars,
                 output_chars=0,
             )
 
@@ -203,9 +208,9 @@ Cards:"""
                 error="empty response from regulated pipeline",
                 provider_used=result.used_provider,
                 artifact_tier_used=resolved_tier,
-                latency_ms=result.latency_ms,
-                input_chars=result.input_chars,
-                output_chars=result.output_chars,
+                latency_ms=latency_ms,
+                input_chars=input_chars,
+                output_chars=len(response_text),
             )
 
         # ── Parse and validate with Pydantic ──
@@ -225,9 +230,9 @@ Cards:"""
                 error="could not parse valid flashcards from response",
                 provider_used=result.used_provider,
                 artifact_tier_used=resolved_tier,
-                latency_ms=result.latency_ms,
-                input_chars=result.input_chars,
-                output_chars=result.output_chars,
+                latency_ms=latency_ms,
+                input_chars=input_chars,
+                output_chars=len(response_text),
             )
 
         # ── Save cards as drafts with notebook-scoped dedup ──
@@ -304,9 +309,9 @@ Cards:"""
             count=len(saved),
             provider_used=result.used_provider,
             artifact_tier_used=resolved_tier,
-            latency_ms=result.latency_ms,
-            input_chars=result.input_chars,
-            output_chars=result.output_chars,
+            latency_ms=latency_ms,
+            input_chars=input_chars,
+            output_chars=len(response_text),
             skipped_duplicates=skipped_duplicates,
         )
 
@@ -321,11 +326,10 @@ Cards:"""
         """
         source_artifacts: Dict[str, Dict[str, str]] = {}
         for source_id in source_ids:
-            clean_id = source_id.split(":", 1)[-1] if ":" in source_id else source_id
             try:
-                src = await Source.get(clean_id)
+                src = await Source.get(source_id)
                 if src and src.artifacts:
-                    source_artifacts[clean_id] = {
+                    source_artifacts[source_id] = {
                         "raw": src.artifacts.get("raw", ""),
                         "dense_facts": src.artifacts.get("dense_facts", ""),
                         "hierarchical_summary": src.artifacts.get(
@@ -333,22 +337,29 @@ Cards:"""
                         ),
                     }
                 elif src and src.full_text:
-                    art = generate_artifacts(src.full_text, source_id=clean_id)
-                    src.artifacts = art.to_dict()
-                    await src.save()
-                    source_artifacts[clean_id] = {
+                    art = generate_artifacts(src.full_text, source_id=source_id)
+                    source_artifacts[source_id] = {
                         "raw": art.raw,
                         "dense_facts": art.dense_facts,
                         "hierarchical_summary": art.hierarchical_summary,
                     }
+                    # Persist artifacts on the source record if the schema
+                    # supports it (legacy sources may lack the artifacts field).
+                    try:
+                        src.artifacts = art.to_dict()
+                        await src.save()
+                    except Exception as save_exc:  # noqa: BLE001
+                        logger.warning(
+                            f"Could not persist artifacts for source {source_id}: {save_exc}"
+                        )
                     logger.info(
-                        f"Generated on-the-fly artifacts for source {clean_id}: "
+                        f"Generated on-the-fly artifacts for source {source_id}: "
                         f"raw={art.raw_char_count}ch, "
                         f"dense_facts={art.dense_facts_char_count}ch"
                     )
             except Exception as exc:  # noqa: BLE001
                 logger.warning(
-                    f"Could not load artifacts for source {clean_id}: {exc}"
+                    f"Could not load artifacts for source {source_id}: {exc}"
                 )
         return source_artifacts
 
@@ -360,7 +371,7 @@ Cards:"""
             """
             SELECT front, cloze_text FROM flashcard
             WHERE notebook_id = $notebook_id
-            AND status IN ('draft', 'approved')
+            AND status IN ['draft', 'approved']
             """,
             {"notebook_id": notebook_id},
         ) or []
@@ -374,7 +385,9 @@ Cards:"""
     def _parse_json_array(self, response_text: str) -> List[dict]:
         """Parse a JSON array of card objects from the model response.
 
-        Handles: pure JSON, JSON in markdown fences, JSON with surrounding text.
+        Handles: pure JSON, JSON in markdown fences, JSON with surrounding text,
+        and multiple consecutive JSON arrays (one per line) emitted by some
+        models instead of a single combined array.
         """
         text = response_text.strip()
 
@@ -389,22 +402,47 @@ Cards:"""
                 end += 1
             text = "\n".join(lines[start:end]).strip()
 
-        # Find the first '[' and last ']' to extract the array.
-        first = text.find("[")
-        last = text.rfind("]")
-        if first == -1 or last == -1 or last < first:
-            return []
-
-        json_text = text[first : last + 1]
+        # First, try parsing the entire text as a single JSON array.
         try:
-            data = json.loads(json_text)
+            data = json.loads(text)
+            if isinstance(data, list):
+                merged: List[dict] = []
+                for item in data:
+                    if isinstance(item, dict):
+                        merged.append(item)
+                    elif isinstance(item, list):
+                        merged.extend(x for x in item if isinstance(x, dict))
+                return merged
         except json.JSONDecodeError:
-            return []
+            pass
 
-        if not isinstance(data, list):
-            return []
+        # Fallback: find all top-level [...]-wrapped arrays and merge them.
+        merged: List[dict] = []
+        depth = 0
+        start_idx = -1
+        for i, ch in enumerate(text):
+            if ch == "[" and depth == 0:
+                start_idx = i
+                depth = 1
+            elif ch == "[" and depth > 0:
+                depth += 1
+            elif ch == "]" and depth > 0:
+                depth -= 1
+                if depth == 0 and start_idx != -1:
+                    json_text = text[start_idx : i + 1]
+                    try:
+                        arr = json.loads(json_text)
+                        if isinstance(arr, list):
+                            for item in arr:
+                                if isinstance(item, dict):
+                                    merged.append(item)
+                                elif isinstance(item, list):
+                                    merged.extend(x for x in item if isinstance(x, dict))
+                    except json.JSONDecodeError:
+                        pass
+                    start_idx = -1
 
-        return [item for item in data if isinstance(item, dict)]
+        return merged
 
 
 # Module-level singleton.

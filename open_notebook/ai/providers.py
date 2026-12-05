@@ -500,7 +500,7 @@ class BaseProvider:
         session_id: Optional[str] = None,
         thinking_enabled: bool = False,
         ref_file_ids: Optional[List[str]] = None,
-        timeout: float = 120.0,
+        timeout: float = 300.0,
         model: Optional[str] = None,
         pc_fallback: bool = False,
     ) -> ProviderSendResult:
