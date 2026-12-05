@@ -138,10 +138,10 @@ async def send_via_regulated_pipeline(
     )
 
     provider_chain: List[str] = []
-    if requested_provider_id and requested_provider_id != "ollama":
+    if requested_provider_id:
         provider_chain.append(requested_provider_id)
     for p in get_fallback_chain():
-        if p not in provider_chain and p != "ollama":
+        if p not in provider_chain:
             provider_chain.append(p)
 
     last_error: Optional[str] = None
@@ -184,9 +184,6 @@ async def send_via_regulated_pipeline(
                     timeout=timeout,
                     model=budget.model_id,
                     pc_fallback=pc_fallback,
-                    notebook_id=notebook_id,
-                    chunked_ingestion_required=True,
-                    ack_chunks=budget.ack_chunks,
                 )
                 if not ack_result.ok:
                     last_error = ack_result.error or "ACK chunking failed"
@@ -203,7 +200,6 @@ async def send_via_regulated_pipeline(
                     timeout=timeout,
                     model=budget.model_id,
                     pc_fallback=pc_fallback,
-                    notebook_id=notebook_id,
                 )
             else:
                 # Normal single-shot send with regulated payload
@@ -214,7 +210,6 @@ async def send_via_regulated_pipeline(
                     timeout=timeout,
                     model=budget.model_id,
                     pc_fallback=pc_fallback,
-                    notebook_id=notebook_id,
                 )
 
             if result.ok:

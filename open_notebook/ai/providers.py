@@ -502,6 +502,7 @@ class BaseProvider:
         ref_file_ids: Optional[List[str]] = None,
         timeout: float = 120.0,
         model: Optional[str] = None,
+        pc_fallback: bool = False,
     ) -> ProviderSendResult:
         """Send a message with transient-error retry and exponential backoff.
 
@@ -529,6 +530,7 @@ class BaseProvider:
                 ref_file_ids=ref_file_ids,
                 timeout=timeout,
                 model=model,
+                pc_fallback=pc_fallback,
             )
 
             if result.ok:

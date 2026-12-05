@@ -30,6 +30,7 @@ from open_notebook.domain.notebook import Source
 from open_notebook.domain.transformation import Transformation
 from open_notebook.exceptions import InvalidInputError, OpenNotebookError
 from open_notebook.preprocess.artifacts import generate_artifacts
+from surrealdb.data.types.record_id import RecordID
 
 # ── Jinja2 Sandbox ──────────────────────────────────────────────────────
 
@@ -580,8 +581,14 @@ class TransformationEngine:
         """
         try:
             # Create transformation_run record
+            tid = str(template.id) if template.id else None
+            template_id_rid = (
+                RecordID(table_name="transformation", identifier=tid.split(":", 1)[1])
+                if tid and ":" in tid
+                else None
+            )
             run_data = {
-                "template_id": template.id or "",
+                "template_id": template_id_rid,
                 "input_hash": input_hash,
                 "model_tier": model_tier,
                 "model": model_id or "",
