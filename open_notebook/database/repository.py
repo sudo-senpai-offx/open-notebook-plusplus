@@ -10,6 +10,30 @@ from surrealdb.data.types.table import Table  # type: ignore
 
 from open_notebook.utils.proxy import ensure_internal_no_proxy
 
+
+def _serialize_vars(vars: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Recursively convert datetime objects in query vars.
+
+    SurrealDB 4.0.2 rejects the surrealdb Python client's native datetime
+    wire format (CBOR tag 0, datetime-as-text) and expects CBOR tag 12
+    (epoch seconds/nanos). Converting to ISO-8601 strings works because the
+    client encodes plain strings as regular CBOR text (no special tag),
+    which SurrealDB 4.0.2 accepts as datetime strings.
+    """
+    if vars is None:
+        return None
+
+    def _convert(val: Any) -> Any:
+        if isinstance(val, datetime):
+            return val.isoformat()
+        if isinstance(val, dict):
+            return {k: _convert(v) for k, v in val.items()}
+        if isinstance(val, list):
+            return [_convert(v) for v in val]
+        return val
+
+    return {k: _convert(v) for k, v in vars.items()}
+
 # Keep the internal SurrealDB websocket out of any configured HTTP proxy
 # (issue #1160). Runs at import time - i.e. before any db_connection() can be
 # opened - so it protects every entrypoint (API + worker) that touches the DB.
@@ -46,7 +70,7 @@ def get_database_url() -> str:
     # Fallback to old format - WebSocket URL format
     address = os.getenv("SURREAL_ADDRESS", "localhost")
     port = os.getenv("SURREAL_PORT", "8000")
-    return f"ws://{address}/rpc:{port}"
+    return f"ws://{address}:{port}/rpc"
 
 
 def get_database_password() -> str:
@@ -114,7 +138,7 @@ async def db_connection():
 # shape costs nothing and blocks the one query that cannot be undone.
 
 # Matches the target of a DELETE that is not immediately constrained by a
-# WHERE. `$id`, `type::thing(...)` and a trailing parameter all bind a
+# WHERE. `$id`, `type::record(...)` and a trailing parameter all bind a
 # single record and are deliberately not matched.
 _UNSCOPED_DELETE = re.compile(
     r"\bDELETE\s+(?:FROM\s+)?(?P<table>[a-z_][a-z0-9_]*)\s*(?P<rest>;|$)",
@@ -122,8 +146,8 @@ _UNSCOPED_DELETE = re.compile(
 )
 
 # A delete that names a bound parameter as its target deletes at most one
-# record: `DELETE $id`, `DELETE type::thing('_sbl_migrations', $v)`.
-_BOUND_TARGET = re.compile(r"^\s*(?:type::thing\s*\(|\$)", re.IGNORECASE)
+# record: `DELETE $id`, `DELETE type::record('_sbl_migrations', $v)`.
+_BOUND_TARGET = re.compile(r"^\s*(?:type::record\s*\(|\$)", re.IGNORECASE)
 
 # Namespaces that exist to be thrown away. Test fixtures and the local
 # scratch database may wipe a table without ceremony.
@@ -189,7 +213,9 @@ async def repo_query(
 
     async with db_connection() as connection:
         try:
-            result = parse_record_ids(await connection.query(query_str, vars))
+            safe_vars = _serialize_vars(vars)
+            logger.debug(f"REPO_QUERY: {query_str} VARS: {safe_vars}")
+            result = parse_record_ids(await connection.query(query_str, safe_vars))
             if isinstance(result, str):
                 raise RuntimeError(result)
             return result
@@ -203,14 +229,56 @@ async def repo_query(
 
 
 async def repo_create(table: str, data: Dict[str, Any]) -> Dict[str, Any]:
-    """Create a new record in the specified table"""
+    """Create a new record in the specified table.
+    
+    Does NOT inject timestamps - the caller (typically ObjectModel.save())
+    is responsible for setting created/updated/last_updated before calling.
+    Datetime values are handled via time::now() in the SET clause to avoid
+    CBOR serialization issues with Python datetime objects.
+    """
     # Remove 'id' attribute if it exists in data
     data.pop("id", None)
-    data["created"] = datetime.now(timezone.utc)
-    data["updated"] = datetime.now(timezone.utc)
     try:
         async with db_connection() as connection:
-            result = parse_record_ids(await connection.insert(table, data))
+            # Build CREATE statement with SET clause.
+            # Datetime values use time::now() (server-side) to avoid
+            # CBOR serialization issues with Python datetime objects.
+            # All other values use parameter binding.
+            set_clauses = []
+            vars_dict = {}
+            var_idx = 0
+            for key, value in data.items():
+                if isinstance(value, datetime):
+                    set_clauses.append(f"{key} = time::now()")
+                elif value is None:
+                    set_clauses.append(f"{key} = NONE")
+                elif isinstance(value, bool):
+                    set_clauses.append(f"{key} = {'true' if value else 'false'}")
+                elif isinstance(value, (int, float)):
+                    set_clauses.append(f"{key} = {value}")
+                elif isinstance(value, str):
+                    var_name = f"v{var_idx}"
+                    set_clauses.append(f"{key} = ${var_name}")
+                    vars_dict[var_name] = value
+                    var_idx += 1
+                elif isinstance(value, (list, dict)):
+                    # Use bound parameters for arrays/objects. The SurrealDB
+                    # Python client serializes Python lists/dicts correctly
+                    # as bound variables, and this is required for SCHEMAFULL
+                    # tables with typed array/object fields (e.g. tags TYPE array,
+                    # morphisms TYPE object). JSON literals are rejected for
+                    # typed fields in SCHEMAFULL tables.
+                    var_name = f"v{var_idx}"
+                    set_clauses.append(f"{key} = ${var_name}")
+                    vars_dict[var_name] = value
+                    var_idx += 1
+                else:
+                    var_name = f"v{var_idx}"
+                    set_clauses.append(f"{key} = ${var_name}")
+                    vars_dict[var_name] = value
+                    var_idx += 1
+            query = f"CREATE {table} SET {', '.join(set_clauses)}"
+            result = parse_record_ids(await connection.query(query, vars_dict if vars_dict else None))
             # SurrealDB may return a string error message instead of the expected record
             if isinstance(result, str):
                 raise RuntimeError(result)
@@ -220,7 +288,7 @@ async def repo_create(table: str, data: Dict[str, Any]) -> Dict[str, Any]:
         raise
     except Exception as e:
         logger.exception(e)
-        raise RuntimeError("Failed to create record")
+        raise RuntimeError(f"Failed to create record: {type(e).__name__}: {e}")
 
 
 async def repo_relate(
@@ -276,14 +344,37 @@ async def repo_update(
         else:
             record_id = RecordID(table, id)
         data.pop("id", None)
-        if "created" in data and isinstance(data["created"], str):
-            data["created"] = datetime.fromisoformat(data["created"])
         data["updated"] = datetime.now(timezone.utc)
-        query = "UPDATE $target MERGE $data;"
-        # logger.debug(f"Update query: {query}")
-        result = await repo_query(query, {"target": record_id, "data": data})
-        # if isinstance(result, list):
-        #     return [_return_data(item) for item in result]
+        # Build explicit SET clauses with parameter binding.
+        # Skip 'created' (read-only). Use time::now() for any datetime field
+        # since SurrealDB 4.x SET clause cannot accept ISO strings for datetime
+        # type fields (only MERGE clause can).
+        set_clauses = []
+        vars_dict = {}
+        var_idx = 0
+        for key, value in data.items():
+            if key == "created":
+                continue  # created is read-only, never update it
+            if isinstance(value, datetime):
+                set_clauses.append(f"{key} = time::now()")
+            elif value is None:
+                set_clauses.append(f"{key} = NONE")
+            elif isinstance(value, bool):
+                set_clauses.append(f"{key} = {'true' if value else 'false'}")
+            elif isinstance(value, (int, float)):
+                set_clauses.append(f"{key} = {value}")
+            elif isinstance(value, str):
+                var_name = f"v{var_idx}"
+                set_clauses.append(f"{key} = ${var_name}")
+                vars_dict[var_name] = value
+                var_idx += 1
+            else:
+                var_name = f"v{var_idx}"
+                set_clauses.append(f"{key} = ${var_name}")
+                vars_dict[var_name] = value
+                var_idx += 1
+        query = f"UPDATE {str(record_id)} SET {', '.join(set_clauses)}"
+        result = await repo_query(query, vars_dict if vars_dict else None)
         return parse_record_ids(result)
     except Exception as e:
         raise RuntimeError(f"Failed to update record: {str(e)}")
