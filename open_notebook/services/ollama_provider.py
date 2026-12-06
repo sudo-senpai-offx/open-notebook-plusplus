@@ -118,7 +118,7 @@ class OllamaProvider(BaseProvider):
         return False
 
     async def set_keep_alive(
-        self, model_name: Optional[str] = None, duration: str = "0s"
+        self, model_name: Optional[str] = None, duration: str = "5m"
     ) -> bool:
         """Set how long a model stays loaded in memory.
 
@@ -331,8 +331,10 @@ class OllamaProvider(BaseProvider):
                         json=payload,
                     )
 
-                # Unload model after response to free RAM (on-demand)
-                await self.unload_model(model_name)
+                # Model stays loaded; keep_alive="5m" (set in ensure_model_loaded)
+                # lets Ollama unload it automatically after 5 minutes of idle.
+                # No explicit unload per turn — that caused a cold start on every
+                # message, which is unacceptable on 3GB RAM devices.
 
                 if resp.status_code == 429:
                     return ProviderSendResult(
