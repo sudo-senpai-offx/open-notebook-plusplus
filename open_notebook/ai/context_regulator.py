@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from open_notebook.ai.providers import PROVIDER_METADATA
+from open_notebook.ai.providers import PROVIDER_METADATA, PROVIDER_OLLAMA
 
 # ── Constants ──────────────────────────────────────────────────────────────
 
@@ -193,6 +193,68 @@ class ContextRegulator:
             ack_chunk_chars = _rs.ack_chunk_chars
         except Exception:  # noqa: BLE001
             ack_chunk_chars = ACK_CHUNK_CHARS
+
+        # ── Commit 19: graceful degradation for small local models ──
+        # llama3.2:3b and smaller cannot effectively use >~3,000 chars of
+        # context on 3GB RAM devices. Skip raw tier entirely and force
+        # dense_facts for all sources, which turns "degraded" into
+        # "gracefully degraded" instead of silent answer-quality collapse.
+        _is_small_local_model = (
+            provider_id == PROVIDER_OLLAMA
+            and any(
+                size in (spec.default_model or provider_id)
+                for size in (":1b", ":3b", ":7b")
+            )
+        )
+        if _is_small_local_model:
+            # Force dense_facts for ALL sources (even active ones) from the
+            # start — raw tier would just overflow the small model's KV cache.
+            tier_map: Dict[str, str] = {
+                sid: "dense_facts" for sid in self.source_artifacts.keys()
+            }
+            payload = self._build_payload(
+                system_prompt, history_text, user_query,
+                tier_map, list(self.source_artifacts.keys()),
+            )
+            payload_chars = len(payload)
+
+            if max_single_turn is None or payload_chars <= max_single_turn:
+                return self._build_budget(
+                    provider_id, spec, payload, payload_chars, tier_map,
+                    requires_single_shot,
+                    "small local model: dense_facts for all sources (graceful degradation)",
+                )
+
+            # If even dense_facts exceeds cap, escalate to hierarchical_summary
+            tier_map = {sid: "hierarchical_summary" for sid in self.source_artifacts.keys()}
+            payload = self._build_payload(
+                system_prompt, history_text, user_query,
+                tier_map, list(self.source_artifacts.keys()),
+            )
+            payload_chars = len(payload)
+
+            if max_single_turn is None or payload_chars <= max_single_turn:
+                return self._build_budget(
+                    provider_id, spec, payload, payload_chars, tier_map,
+                    requires_single_shot,
+                    "small local model: hierarchical_summary for all sources",
+                )
+
+            # Last resort: escalate to NVIDIA NIM (1M context)
+            return ContextBudget(
+                provider_id="nvidia",
+                model_id=PROVIDER_METADATA["nvidia"].default_model or "meta/llama-3.1-70b-instruct",
+                payload_text=payload,
+                payload_chars=payload_chars,
+                artifact_tiers={},
+                requires_single_shot=True,
+                escalated_to_nvidia=True,
+                reason=(
+                    f"Payload {payload_chars} chars exceeds all caps even at "
+                    f"hierarchical_summary for small local model {spec.default_model}; "
+                    f"escalated to NVIDIA NIM"
+                ),
+            )
 
         # ── Step 1: Try raw.md for all sources ─────────────────────────
         payload = self._build_payload(
