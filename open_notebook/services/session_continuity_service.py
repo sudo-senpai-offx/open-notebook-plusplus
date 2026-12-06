@@ -88,6 +88,10 @@ class ONSession:
     deepseek_parent_session_id: Optional[str] = None
     # Browser AI session tracking (Google AI Mode, Duck.ai)
     browser_ai_session_token: Optional[str] = None  # Google AI Mode session_token
+    # SurrealDB record ID (internal, used for updates)
+    _surrealdb_record_id: Optional[str] = field(
+        default=None, repr=False, compare=False
+    )
 
 
 class SessionContinuityService:
@@ -124,7 +128,7 @@ class SessionContinuityService:
                 }
                 for t in session.turns
             ]
-            await repo_create(
+            result = await repo_create(
                 "session_continuity",
                 {
                     "session_id": session.session_id,
@@ -138,6 +142,15 @@ class SessionContinuityService:
                     "last_used_at": session.last_used_at,
                 },
             )
+            # Capture SurrealDB record ID for future updates.
+            # repo_create returns a list of created records; each record's
+            # "id" field is the SurrealDB record ID (e.g. "session_continuity:<id>").
+            if isinstance(result, list) and result:
+                first = result[0]
+                if isinstance(first, dict):
+                    session._surrealdb_record_id = first.get("id")
+                else:
+                    session._surrealdb_record_id = str(first)
         except Exception as exc:  # noqa: BLE001 - never fail a turn over persistence
             logger.warning(
                 f"Could not persist session {session.session_id} to SurrealDB: {exc}"
@@ -159,9 +172,24 @@ class SessionContinuityService:
                 }
                 for t in session.turns
             ]
+            # Use stored SurrealDB record ID, falling back to lookup by session_id
+            record_id = session._surrealdb_record_id
+            if not record_id:
+                rows = await repo_query(
+                    "SELECT id FROM session_continuity WHERE session_id = $sid",
+                    {"sid": session.session_id},
+                )
+                if rows:
+                    record_id = str(rows[0]["id"])
+                else:
+                    logger.warning(
+                        f"No SurrealDB record found for session {session.session_id}; "
+                        f"cannot update"
+                    )
+                    return
             await repo_update(
                 "session_continuity",
-                session.session_id,
+                record_id,
                 {
                     "turns": turns_json,
                     "active_provider": session.active_provider,
@@ -210,6 +238,7 @@ class SessionContinuityService:
                 deepseek_session_id=row.get("deepseek_session_id"),
                 deepseek_parent_session_id=row.get("deepseek_parent_session_id"),
                 browser_ai_session_token=row.get("browser_ai_session_token"),
+                _surrealdb_record_id=row.get("id"),
             )
             self._sessions[session_id] = session
             logger.debug(

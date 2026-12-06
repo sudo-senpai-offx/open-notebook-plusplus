@@ -41,13 +41,20 @@ from open_notebook.database.repository import (
 # ═══════════════════════════════════════════════════════════════════════════════
 
 DEFAULT_FALLBACK_CHAIN: List[str] = [
+    # Tier 1: Accountless/apiless (zero-config) — tried first for zero-config users
+    "ai-horde",
+    "pollinations",
+    # Tier 2: Account-dependent but apiless (session cookies)
     "google-ai-mode",
     "deepseek-web",
     "duck-ai",
+    # Tier 3: API-dependent (requires API key)
     "nvidia",
     "groq",
     "openrouter",
-    "sambanova",
+    "gemini",
+    "cloudflare-workers",
+    # Tier 4: Local lightweight fallback
     "ollama",
 ]
 

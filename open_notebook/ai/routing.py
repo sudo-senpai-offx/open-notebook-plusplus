@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Tuple
 
+from open_notebook.services.runtime_settings import DEFAULT_FALLBACK_CHAIN
+
 ModelTier = Literal["cloud", "cloud_free", "local"]
 
 # ── Global fallback chain (safety net) ──────────────────────────────────────
@@ -34,8 +36,11 @@ ModelTier = Literal["cloud", "cloud_free", "local"]
 # NVIDIA NIM fourth: 1M context single-shot overflow, 40 RPM hard cap.
 # Provider fallback chain, ordered by the stated priority:
 #   1. Accountless/apiless (zero-config, works out of the box) — tried first
+#      ONLY when no API-key providers are configured.
 #   2. Account-dependent but apiless (session cookies, no API key)
 #   3. API-dependent (requires API key; skipped fast if unconfigured)
+#      These come before accountless providers when any key is configured,
+#      so users with API keys get faster, higher-quality responses.
 #   4. Local lightweight fallback (terminal)
 #
 # Unconfigured providers return False from is_available() and are skipped
@@ -68,18 +73,71 @@ def get_fallback_chain() -> List[str]:
     """Return the provider fallback chain.
 
     Reads ``fallback_chain`` from runtime settings (Commit 18) when present,
-    falling back to the hardcoded ``GLOBAL_FALLBACK_CHAIN``. Re-read on every
-    call so live overrides take effect without a process restart.
+    falling back to a dynamically-built chain. When any API-key provider is
+    configured (groq/nvidia/openrouter/sambanova key set), those providers
+    are moved before accountless providers so users with keys get faster,
+    higher-quality responses. Zero-config users still hit AI Horde/Pollinations
+    first (the out-of-the-box path).
     """
     try:
         from open_notebook.services.runtime_settings import get_runtime_settings_sync
 
         settings = get_runtime_settings_sync()
-        if settings.fallback_chain:
+        # Only honor a user-customized chain; if it's still the default,
+        # build the dynamic chain instead.
+        if settings.fallback_chain and list(settings.fallback_chain) != list(
+            DEFAULT_FALLBACK_CHAIN
+        ):
             return list(settings.fallback_chain)
     except Exception:  # noqa: BLE001
         pass
-    return list(GLOBAL_FALLBACK_CHAIN)
+
+    # Check which API-key providers are configured
+    configured_api = set()
+    try:
+        for field in (
+            "groq_api_key",
+            "nvidia_api_key",
+            "openrouter_api_key",
+            "sambanova_api_key",
+        ):
+            if getattr(settings, field, None):
+                provider = field.replace("_api_key", "")
+                configured_api.add(provider)
+    except Exception:  # noqa: BLE001
+        pass
+
+    accountless = ["ai-horde", "pollinations"]
+    account_dep_apiless = ["deepseek-web", "google-ai-mode", "duck-ai"]
+    api_dep_all = ["groq", "nvidia", "openrouter", "gemini", "cloudflare-workers"]
+    unconfigured = ["ovhcloud", "kilo", "blockrun", "meganova"]
+    local = ["ollama"]
+
+    if configured_api:
+        # Configured API providers first, then accountless safety net
+        configured_ordered = [
+            p for p in api_dep_all if p in configured_api
+        ]
+        unconfigured_api = [p for p in api_dep_all if p not in configured_api]
+        chain = (
+            configured_ordered
+            + accountless
+            + unconfigured_api
+            + account_dep_apiless
+            + unconfigured
+            + local
+        )
+    else:
+        # No API keys — accountless first (zero-config path)
+        chain = (
+            accountless
+            + account_dep_apiless
+            + api_dep_all
+            + unconfigured
+            + local
+        )
+
+    return chain
 
 # ── Per-task routing ────────────────────────────────────────────────────────
 # Key: (model_tier, task) -> list of (provider, model) in preference order.

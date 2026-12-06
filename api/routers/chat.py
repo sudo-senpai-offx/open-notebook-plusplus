@@ -1196,13 +1196,14 @@ async def execute_chat(request: ExecuteChatRequest):
 
         system_prompt = Prompter(prompt_template="chat/system").render(data=state_values)
 
-        # History text = all messages before the current user turn
-        history_messages = state_values.get("messages", [])[:-1]
+        # History text = all messages before the current user turn.
+        # Build from session_continuity_service (source of truth, persisted
+        # to SurrealDB) instead of LangGraph's checkpointer, which is not
+        # populated for the regulated pipeline path (0 checkpoints).
         history_parts: List[str] = []
-        for msg in history_messages:
-            role = getattr(msg, "type", msg.__class__.__name__.replace("Message", ""))
-            content = getattr(msg, "content", str(msg))
-            history_parts.append(f"{role}: {content}")
+        for turn in ons_session.turns[:-1]:  # Exclude current user turn
+            role = turn.role.capitalize()
+            history_parts.append(f"{role}: {turn.content}")
         history_text = "\n".join(history_parts)
 
         # Load multi-resolution artifacts for notebook sources
