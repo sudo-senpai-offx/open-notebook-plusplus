@@ -32,27 +32,34 @@ ModelTier = Literal["cloud", "cloud_free", "local"]
 # DeepSeek Web second: high-intensity thinking, but ≤40K chars/turn.
 # Duck.ai third: no auth, multi-model pool.
 # NVIDIA NIM fourth: 1M context single-shot overflow, 40 RPM hard cap.
-# Groq / OpenRouter / SambaNova: free API fallbacks.
-# Ollama terminal last: local offline.
-# AI Horde and Pollinations are zero-config (no API key, no session cookies)
-# but can be slow due to queueing. They sit after configured providers and
-# before Ollama so fast credentials win first, zero-config is the safety net,
-# and local is the final fallback.
+# Provider fallback chain, ordered by the stated priority:
+#   1. Accountless/apiless (zero-config, works out of the box) — tried first
+#   2. Account-dependent but apiless (session cookies, no API key)
+#   3. API-dependent (requires API key; skipped fast if unconfigured)
+#   4. Local lightweight fallback (terminal)
+#
+# Unconfigured providers return False from is_available() and are skipped
+# in <10ms, so they never add latency for zero-config users.
 GLOBAL_FALLBACK_CHAIN: Tuple[str, ...] = (
-    "ovhcloud",
-    "kilo",
-    "blockrun",
-    "meganova",
+    # Tier 1: Accountless/apiless (zero-config)
+    "ai-horde",
+    "pollinations",
+    # Tier 2: Account-dependent but apiless (session cookies)
     "deepseek-web",
     "google-ai-mode",
     "duck-ai",
+    # Tier 3: API-dependent (requires API key)
     "groq",
     "nvidia",
     "openrouter",
     "gemini",
     "cloudflare-workers",
-    "ai-horde",
-    "pollinations",
+    # Tier 1 registered but unconfigured (user must supply base URL)
+    "ovhcloud",
+    "kilo",
+    "blockrun",
+    "meganova",
+    # Tier 4: Local lightweight fallback
     "ollama",
 )
 
