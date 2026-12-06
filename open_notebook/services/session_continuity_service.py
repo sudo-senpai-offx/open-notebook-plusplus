@@ -19,11 +19,19 @@ Design goals:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import asyncio
+from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
+
+from open_notebook.database.repository import (
+    repo_create,
+    repo_delete,
+    repo_query,
+    repo_update,
+)
 
 # ── Context length limits per provider (chars) ──────────────────────────────
 # These are conservative estimates; the regulated pipeline enforces them.
@@ -99,10 +107,139 @@ class SessionContinuityService:
     def __init__(self):
         self._sessions: Dict[str, ONSession] = {}
 
+    # ── Persistence helpers ──────────────────────────────────────────────
+
+    async def _save_session_to_db(self, session: ONSession) -> None:
+        """Persist an ONSession to SurrealDB for crash resilience."""
+        try:
+            turns_json = [
+                {
+                    "turn_id": t.turn_id,
+                    "role": t.role,
+                    "content": t.content,
+                    "timestamp": t.timestamp,
+                    "provider": t.provider,
+                    "model": t.model,
+                    "editable": t.editable,
+                    "attachments": t.attachments,
+                }
+                for t in session.turns
+            ]
+            await repo_create(
+                "session_continuity",
+                {
+                    "session_id": session.session_id,
+                    "notebook_id": session.notebook_id,
+                    "turns": turns_json,
+                    "active_provider": session.active_provider,
+                    "deepseek_session_id": session.deepseek_session_id,
+                    "deepseek_parent_session_id": session.deepseek_parent_session_id,
+                    "browser_ai_session_token": session.browser_ai_session_token,
+                    "created_at": session.created_at,
+                    "last_used_at": session.last_used_at,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - never fail a turn over persistence
+            logger.warning(
+                f"Could not persist session {session.session_id} to SurrealDB: {exc}"
+            )
+
+    async def _update_session_in_db(self, session: ONSession) -> None:
+        """Update an existing ONSession record in SurrealDB."""
+        try:
+            turns_json = [
+                {
+                    "turn_id": t.turn_id,
+                    "role": t.role,
+                    "content": t.content,
+                    "timestamp": t.timestamp,
+                    "provider": t.provider,
+                    "model": t.model,
+                    "editable": t.editable,
+                    "attachments": t.attachments,
+                }
+                for t in session.turns
+            ]
+            await repo_update(
+                "session_continuity",
+                session.session_id,
+                {
+                    "turns": turns_json,
+                    "active_provider": session.active_provider,
+                    "deepseek_session_id": session.deepseek_session_id,
+                    "deepseek_parent_session_id": session.deepseek_parent_session_id,
+                    "browser_ai_session_token": session.browser_ai_session_token,
+                    "last_used_at": session.last_used_at,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - never fail a turn over persistence
+            logger.warning(
+                f"Could not update session {session.session_id} in SurrealDB: {exc}"
+            )
+
+    async def _load_session_from_db(self, session_id: str) -> Optional[ONSession]:
+        """Load an ONSession from SurrealDB (fallback when memory cache misses)."""
+        try:
+            rows = await repo_query(
+                "SELECT * FROM session_continuity WHERE session_id = $sid",
+                {"sid": session_id},
+            )
+            if not rows:
+                return None
+            row = rows[0]
+            turns = []
+            for t in (row.get("turns") or []):
+                turns.append(
+                    ConversationTurn(
+                        turn_id=t.get("turn_id", ""),
+                        role=t.get("role", ""),
+                        content=t.get("content", ""),
+                        timestamp=t.get("timestamp", ""),
+                        provider=t.get("provider"),
+                        model=t.get("model"),
+                        editable=t.get("editable", True),
+                        attachments=t.get("attachments", []),
+                    )
+                )
+            session = ONSession(
+                session_id=row.get("session_id", session_id),
+                notebook_id=row.get("notebook_id"),
+                turns=turns,
+                created_at=row.get("created_at", ""),
+                last_used_at=row.get("last_used_at", ""),
+                active_provider=row.get("active_provider"),
+                deepseek_session_id=row.get("deepseek_session_id"),
+                deepseek_parent_session_id=row.get("deepseek_parent_session_id"),
+                browser_ai_session_token=row.get("browser_ai_session_token"),
+            )
+            self._sessions[session_id] = session
+            logger.debug(
+                f"Loaded session {session_id} from SurrealDB ({len(turns)} turns)"
+            )
+            return session
+        except Exception as exc:  # noqa: BLE001 - degrade gracefully
+            logger.warning(
+                f"Could not load session {session_id} from SurrealDB: {exc}"
+            )
+            return None
+
+    async def _delete_session_from_db(self, session_id: str) -> None:
+        """Delete an ONSession record from SurrealDB by session_id field."""
+        rows = await repo_query(
+            "SELECT id FROM session_continuity WHERE session_id = $sid",
+            {"sid": session_id},
+        )
+        for row in rows:
+            await repo_delete(str(row["id"]))
+
     # ── Session CRUD ──────────────────────────────────────────────────────
 
     def get_session(self, session_id: str) -> Optional[ONSession]:
-        return self._sessions.get(session_id)
+        session = self._sessions.get(session_id)
+        if session is not None:
+            return session
+        # Fall back to SurrealDB for crash resilience
+        return asyncio.run(self._load_session_from_db(session_id))
 
     def create_session(
         self,
@@ -120,6 +257,8 @@ class SessionContinuityService:
         )
         self._sessions[session_id] = session
         logger.info(f"Created ON++ session {session_id} (provider={initial_provider})")
+        # Persist to SurrealDB for crash resilience
+        asyncio.run(self._save_session_to_db(session))
         return session
 
     def delete_session(self, session_id: str) -> bool:
@@ -132,6 +271,13 @@ class SessionContinuityService:
             f"deepseek_session_id={session.deepseek_session_id}, "
             f"browser_ai_session_token={session.browser_ai_session_token}"
         )
+        # Delete from SurrealDB for crash resilience
+        try:
+            asyncio.run(self._delete_session_from_db(session_id))
+        except Exception as exc:  # noqa: BLE001 - never fail a delete over persistence
+            logger.warning(
+                f"Could not delete session {session_id} from SurrealDB: {exc}"
+            )
         # Provider session revocation is handled by the caller (chat API)
         # This service just clears the ON++ side
         return True
@@ -168,6 +314,8 @@ class SessionContinuityService:
             f"Added turn {turn_id} to session {session_id} "
             f"(role={role}, provider={provider})"
         )
+        # Persist to SurrealDB for crash resilience
+        asyncio.run(self._update_session_in_db(session))
         return turn
 
     def edit_turn(
@@ -188,6 +336,8 @@ class SessionContinuityService:
                 turn.timestamp = datetime.now(timezone.utc).isoformat()
                 session.last_used_at = turn.timestamp
                 logger.info(f"Edited turn {turn_id} in session {session_id}")
+                # Persist to SurrealDB for crash resilience
+                asyncio.run(self._update_session_in_db(session))
                 return True
         return False
 
@@ -295,6 +445,8 @@ class SessionContinuityService:
         logger.info(
             f"Linked ON++ session {session_id} to DeepSeek session {deepseek_session_id}"
         )
+        # Persist to SurrealDB for crash resilience
+        asyncio.run(self._update_session_in_db(session))
 
     def set_browser_ai_session_token(
         self,
@@ -308,6 +460,8 @@ class SessionContinuityService:
         session.browser_ai_session_token = token
         session.active_provider = "google-ai-mode"
         session.last_used_at = datetime.now(timezone.utc).isoformat()
+        # Persist to SurrealDB for crash resilience
+        asyncio.run(self._update_session_in_db(session))
 
     # ── Provider switching support ──────────────────────────────────────
 
@@ -333,6 +487,8 @@ class SessionContinuityService:
         logger.info(
             f"Session {session_id}: switched provider {old_provider} → {new_provider}"
         )
+        # Persist to SurrealDB for crash resilience
+        asyncio.run(self._update_session_in_db(session))
 
         # Build the context prompt for the new provider with full history
         return self.build_context_prompt(
