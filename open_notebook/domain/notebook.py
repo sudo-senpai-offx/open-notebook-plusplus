@@ -903,12 +903,16 @@ class Source(ObjectModel):
             raise DatabaseOperationError(e)
 
     def _prepare_save_data(self) -> dict:
-        """Override to ensure command field is always RecordID format for database"""
+        """Override to ensure command and notebook_id are RecordID format."""
         data = super()._prepare_save_data()
 
         # Ensure command field is RecordID format if not None
         if data.get("command") is not None:
             data["command"] = ensure_record_id(data["command"])
+
+        # Ensure notebook_id field is RecordID format if not None
+        if data.get("notebook_id") is not None:
+            data["notebook_id"] = ensure_record_id(data["notebook_id"])
 
         return data
 

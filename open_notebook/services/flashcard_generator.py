@@ -29,6 +29,7 @@ from open_notebook.ai.regulated_pipeline import send_via_regulated_pipeline
 from open_notebook.domain.flashcard import CardModel, Flashcard, content_guid
 from open_notebook.domain.notebook import Source
 from open_notebook.preprocess.artifacts import generate_artifacts
+from open_notebook.services.ollama_provider import ollama_provider
 
 # ═════════════════════════════════════════════════════════════════════════════
 # Pydantic schema for strict structured output
@@ -216,6 +217,7 @@ Cards:"""
         # ── Parse and validate with Pydantic ──
         raw_cards = self._parse_json_array(response_text)
         validated_cards: List[GeneratedCard] = []
+        cloud_failed = False
         for item in raw_cards:
             try:
                 card = GeneratedCard(**item)
@@ -225,15 +227,33 @@ Cards:"""
                 continue
 
         if not validated_cards:
-            return FlashcardGenerationResult(
-                ok=False,
-                error="could not parse valid flashcards from response",
-                provider_used=result.used_provider,
-                artifact_tier_used=resolved_tier,
-                latency_ms=latency_ms,
-                input_chars=input_chars,
-                output_chars=len(response_text),
+            # ── Ollama fallback ──
+            # Cloud providers (AI Horde / Pollinations) often return
+            # conversational text instead of pure JSON. Ollama (llama3.2:3b)
+            # is more instruction-following for small structured tasks.
+            logger.warning(
+                f"Cloud provider '{result.used_provider}' returned non-parseable "
+                f"response; falling back to Ollama for flashcard generation"
             )
+            ollama_validated = await self._try_ollama_fallback(
+                prompt=prompt,
+                language=language,
+                card_type=card_type,
+                count=count,
+            )
+            if ollama_validated:
+                validated_cards = ollama_validated
+                cloud_failed = True
+            else:
+                return FlashcardGenerationResult(
+                    ok=False,
+                    error="could not parse valid flashcards from response",
+                    provider_used=result.used_provider,
+                    artifact_tier_used=resolved_tier,
+                    latency_ms=latency_ms,
+                    input_chars=input_chars,
+                    output_chars=len(response_text),
+                )
 
         # ── Save cards as drafts with notebook-scoped dedup ──
         saved = []
@@ -271,7 +291,9 @@ Cards:"""
                     source_id=source_id,
                     notebook_id=notebook_id,
                     status="draft",
-                    generation_source="ai_regulated",
+                    generation_source=(
+                        "ai_ollama_fallback" if cloud_failed else "ai_regulated"
+                    ),
                     generation_prompt_hash=prompt_hash,
                     template_id=card_data.template_id,
                 )
@@ -307,15 +329,13 @@ Cards:"""
             ok=True,
             cards=saved,
             count=len(saved),
-            provider_used=result.used_provider,
+            provider_used=("ollama" if cloud_failed else result.used_provider),
             artifact_tier_used=resolved_tier,
             latency_ms=latency_ms,
             input_chars=input_chars,
             output_chars=len(response_text),
             skipped_duplicates=skipped_duplicates,
         )
-
-    # ── Helpers ──────────────────────────────────────────────────────────
 
     async def _load_source_artifacts(
         self, source_ids: List[str]
@@ -377,6 +397,11 @@ Cards:"""
         ) or []
         hashes: set[str] = set()
         for row in rows:
+            # SurrealDB repo_query may return rows as lists [dict] or dicts
+            if isinstance(row, list):
+                row = row[0] if row else {}
+            if not isinstance(row, dict):
+                continue
             h = _content_hash(row.get("front"), row.get("cloze_text"))
             if h:
                 hashes.add(h)
@@ -385,13 +410,15 @@ Cards:"""
     def _parse_json_array(self, response_text: str) -> List[dict]:
         """Parse a JSON array of card objects from the model response.
 
-        Handles: pure JSON, JSON in markdown fences, JSON with surrounding text,
-        and multiple consecutive JSON arrays (one per line) emitted by some
-        models instead of a single combined array.
+        Handles: pure JSON, JSON in markdown fences, JSON with surrounding
+        conversational text (e.g. "Here are 5 cards:\n[...]\nHope this helps!"),
+        multiple consecutive JSON arrays, and individual JSON objects scattered
+        in the text. Free providers like AI Horde / Pollinations often wrap
+        JSON in explanatory prose, so we extract aggressively.
         """
         text = response_text.strip()
 
-        # Strip markdown fences.
+        # ── Strategy 1: Strip markdown fences ──
         if text.startswith("```"):
             lines = text.split("\n")
             start = 1
@@ -402,21 +429,15 @@ Cards:"""
                 end += 1
             text = "\n".join(lines[start:end]).strip()
 
-        # First, try parsing the entire text as a single JSON array.
+        # ── Strategy 2: Try entire text as single JSON array ──
         try:
             data = json.loads(text)
             if isinstance(data, list):
-                merged: List[dict] = []
-                for item in data:
-                    if isinstance(item, dict):
-                        merged.append(item)
-                    elif isinstance(item, list):
-                        merged.extend(x for x in item if isinstance(x, dict))
-                return merged
+                return self._normalize_card_items(data)
         except json.JSONDecodeError:
             pass
 
-        # Fallback: find all top-level [...]-wrapped arrays and merge them.
+        # ── Strategy 3: Find first top-level [...] array and parse it ──
         merged: List[dict] = []
         depth = 0
         start_idx = -1
@@ -433,16 +454,119 @@ Cards:"""
                     try:
                         arr = json.loads(json_text)
                         if isinstance(arr, list):
-                            for item in arr:
-                                if isinstance(item, dict):
-                                    merged.append(item)
-                                elif isinstance(item, list):
-                                    merged.extend(x for x in item if isinstance(x, dict))
+                            merged.extend(self._normalize_card_items(arr))
+                            if merged:
+                                return merged
                     except json.JSONDecodeError:
                         pass
                     start_idx = -1
 
+        # ── Strategy 4: Extract individual {...} objects scattered in text ──
+        # Some models emit one object per line or interleave objects with prose.
+        merged = self._extract_json_objects(text)
+        if merged:
+            return merged
+
+        return []
+
+    @staticmethod
+    def _normalize_card_items(items: List[Any]) -> List[dict]:
+        """Flatten nested lists and keep only dict items."""
+        merged: List[dict] = []
+        for item in items:
+            if isinstance(item, dict):
+                merged.append(item)
+            elif isinstance(item, list):
+                merged.extend(x for x in item if isinstance(x, dict))
         return merged
+
+    @staticmethod
+    def _extract_json_objects(text: str) -> List[dict]:
+        """Find individual {...} objects in text, even when surrounded by prose.
+
+        Uses brace-depth scanning to find balanced JSON objects, then tries to
+        parse each one. Skips objects that look like non-card JSON (e.g. empty
+        {} or objects without template_id/front/back/cloze_text).
+        """
+        merged: List[dict] = []
+        depth = 0
+        start_idx = -1
+        for i, ch in enumerate(text):
+            if ch == "{" and depth == 0:
+                start_idx = i
+                depth = 1
+            elif ch == "{" and depth > 0:
+                depth += 1
+            elif ch == "}" and depth > 0:
+                depth -= 1
+                if depth == 0 and start_idx != -1:
+                    json_text = text[start_idx : i + 1]
+                    try:
+                        obj = json.loads(json_text)
+                        if isinstance(obj, dict):
+                            # Only keep objects that look like flashcards
+                            if any(
+                                k in obj
+                                for k in ("template_id", "front", "back", "cloze_text")
+                            ):
+                                merged.append(obj)
+                    except json.JSONDecodeError:
+                        pass
+                    start_idx = -1
+        return merged
+
+    async def _try_ollama_fallback(
+        self,
+        prompt: str,
+        language: str,
+        card_type: CardModel,
+        count: int,
+    ) -> Optional[List[GeneratedCard]]:
+        """Try Ollama (llama3.2:3b) as a fallback for flashcard generation.
+
+        Returns a list of validated GeneratedCard objects, or None if Ollama
+        also fails to produce parseable cards.
+        """
+        import time as _time
+
+        start = _time.time()
+        try:
+            result = await ollama_provider.send_message(
+                message=prompt,
+                session_id=None,
+                thinking_enabled=False,
+                timeout=120.0,
+                model="llama3.2:3b",
+            )
+
+            if not result.ok or not result.response:
+                logger.warning(f"Ollama fallback returned no response: {result.error}")
+                return None
+
+            response_text = result.response
+            raw_cards = self._parse_json_array(response_text)
+            validated_cards: List[GeneratedCard] = []
+            for item in raw_cards:
+                try:
+                    card = GeneratedCard(**item)
+                    validated_cards.append(card)
+                except ValidationError as exc:
+                    logger.warning(f"skipping invalid Ollama card: {exc}")
+                    continue
+
+            if not validated_cards:
+                logger.warning("Ollama fallback response could not be parsed as flashcards")
+                return None
+
+            logger.info(
+                f"Ollama fallback generated {len(validated_cards)} cards in "
+                f"{int((_time.time() - start) * 1000)}ms"
+            )
+            return validated_cards
+
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Ollama fallback failed: {exc}")
+            return None
 
 
 # Module-level singleton.
