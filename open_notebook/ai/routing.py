@@ -34,12 +34,14 @@ ModelTier = Literal["cloud", "cloud_free", "local"]
 # NVIDIA NIM fourth: 1M context single-shot overflow, 40 RPM hard cap.
 # Groq / OpenRouter / SambaNova: free API fallbacks.
 # Ollama terminal last: local offline.
+# AI Horde and Pollinations are zero-config (no API key, no session cookies)
+# but can be slow due to queueing. They sit after configured providers and
+# before Ollama so fast credentials win first, zero-config is the safety net,
+# and local is the final fallback.
 GLOBAL_FALLBACK_CHAIN: Tuple[str, ...] = (
     "ovhcloud",
     "kilo",
     "blockrun",
-    "ai-horde",
-    "pollinations",
     "meganova",
     "deepseek-web",
     "google-ai-mode",
@@ -49,6 +51,8 @@ GLOBAL_FALLBACK_CHAIN: Tuple[str, ...] = (
     "openrouter",
     "gemini",
     "cloudflare-workers",
+    "ai-horde",
+    "pollinations",
     "ollama",
 )
 

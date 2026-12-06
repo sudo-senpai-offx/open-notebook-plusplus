@@ -196,9 +196,15 @@ class ContextRegulator:
 
         # ── Commit 19: graceful degradation for small local models ──
         # llama3.2:3b and smaller cannot effectively use >~3,000 chars of
-        # context on 3GB RAM devices. Use a size threshold (~3,000 chars)
-        # instead of unconditionally skipping raw tier: small payloads keep
-        # raw.md fidelity; larger payloads get dense_facts compression.
+        # context on 3GB RAM devices. Day 7 testing showed Turns 5+ ballooning
+        # to 121s timeouts when payload exceeded ~3,000 chars with llama3.2:3b.
+        # Use a size threshold (~3,000 chars) instead of unconditionally skipping
+        # raw tier: small payloads keep raw.md fidelity; larger payloads get
+        # dense_facts compression. The 3,000 number is derived from the Day 7
+        # 10-turn smoke test where >~3,000 chars triggered timeouts on the
+        # 3GB SD439 device — it's a safety margin, not a hard limit. A user
+        # asking "summarize this 500-word note" (~3,200 chars) gets dense_facts;
+        # a 200-word note (~2,500 chars) keeps raw.md.
         SMALL_MODEL_CHAR_CAP = 3000
         _is_small_local_model = (
             provider_id == PROVIDER_OLLAMA
