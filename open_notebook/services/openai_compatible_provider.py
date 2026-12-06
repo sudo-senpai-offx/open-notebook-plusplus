@@ -46,8 +46,13 @@ class OpenAICompatibleProvider(BaseProvider):
         self._api_key: Optional[str] = None
 
     async def _resolve_api_key(self) -> Optional[str]:
-        """Resolve API key from ProcessingFlags dedicated field, then Credential table."""
-        if self._api_key:
+        """Resolve API key from ProcessingFlags dedicated field, then Credential table.
+        
+        Accountless providers (AI Horde, Pollinations) work without a user key:
+        - AI Horde: uses anonymous key "0000000000" as fallback
+        - Pollinations: no auth needed (returns empty string)
+        """
+        if self._api_key is not None:
             return self._api_key
 
         # Map provider_id to ProcessingFlags field name
@@ -81,19 +86,33 @@ class OpenAICompatibleProvider(BaseProvider):
                 f"Could not load credential for {self.provider_id}: {e}"
             )
 
+        # Accountless provider fallbacks
+        if self.provider_id == "ai-horde":
+            # AI Horde accepts anonymous key "0000000000"
+            self._api_key = "0000000000"
+            return self._api_key
+        if self.provider_id == "pollinations":
+            # Pollinations needs no auth
+            self._api_key = ""
+            return self._api_key
+
         return None
 
     async def is_available(self) -> bool:
-        """Available if an API key is configured."""
+        """Available if an API key is configured, or if accountless provider."""
         key = await self._resolve_api_key()
+        if self.provider_id in ("ai-horde", "pollinations"):
+            # Accountless providers are always available (key may be empty/anon)
+            return True
         return bool(key)
 
     def _build_headers(self, api_key: str) -> Dict[str, str]:
         """Build request headers, merging extra_headers from config."""
-        headers = {
-            "Authorization": f"Bearer {api_key}",
+        headers: Dict[str, str] = {
             "Content-Type": "application/json",
         }
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
         headers.update(self.config.extra_headers)
         return headers
 
@@ -112,6 +131,8 @@ class OpenAICompatibleProvider(BaseProvider):
             "nvidia": "https://integrate.api.nvidia.com/v1",
             "openrouter": "https://openrouter.ai/api/v1",
             "sambanova": "https://api.sambanova.ai/v1",
+            "ai-horde": "https://oai.aihorde.net/v1",
+            "pollinations": "https://text.pollinations.ai/",
         }
         return defaults.get(self.provider_id, "").rstrip("/")
 
@@ -154,7 +175,7 @@ class OpenAICompatibleProvider(BaseProvider):
 
         async def _send() -> ProviderSendResult:
             api_key = await self._resolve_api_key()
-            if not api_key:
+            if api_key is None and self.provider_id not in ("ai-horde", "pollinations"):
                 return ProviderSendResult(
                     ok=False,
                     error=f"No API key configured for {self.provider_id}",

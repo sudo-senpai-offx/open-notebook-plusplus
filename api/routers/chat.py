@@ -373,7 +373,7 @@ async def _send_via_regulated_pipeline(
 
             if result.ok:
                 # Record assistant turn in session continuity (source of truth)
-                session_continuity_service.add_turn(
+                await session_continuity_service.add_turn(
                     session_id=session_id,
                     role="assistant",
                     content=result.response or "",
@@ -385,7 +385,7 @@ async def _send_via_regulated_pipeline(
                     result, "provider_session_id", None
                 )
                 if provider_session_id:
-                    session_continuity_service.set_deepseek_session(
+                    await session_continuity_service.set_deepseek_session(
                         session_id=session_id,
                         deepseek_session_id=provider_session_id,
                     )
@@ -849,7 +849,7 @@ async def delete_session(session_id: str):
         # Cascade deletion to session continuity service (provider sessions,
         # DeepSeek session series, browser AI session tokens).
         try:
-            session_continuity_service.delete_session(session_id)
+            await session_continuity_service.delete_session(session_id)
         except Exception as exc:  # noqa: BLE001 - never fail a delete over this
             logger.warning(
                 f"Could not delete session continuity state for {session_id}: {exc}"
@@ -1141,9 +1141,11 @@ async def execute_chat(request: ExecuteChatRequest):
 
         # ── Session continuity: ON++ conversation history as source of truth ──
         # Create or get the ON++ session for cross-provider context continuity.
-        ons_session = session_continuity_service.get_session(request.session_id)
+        ons_session = await session_continuity_service.get_session(
+            request.session_id
+        )
         if ons_session is None:
-            ons_session = session_continuity_service.create_session(
+            ons_session = await session_continuity_service.create_session(
                 session_id=request.session_id,
                 notebook_id=notebook.id if notebook else None,
                 initial_provider=requested_provider_id or PROVIDER_DEEPSEEK_WEB,
@@ -1153,7 +1155,7 @@ async def execute_chat(request: ExecuteChatRequest):
         # Use the RAW user message (request.message), not the transformed
         # prompt, so context baking in the pipeline records the user's
         # actual words.
-        session_continuity_service.add_turn(
+        await session_continuity_service.add_turn(
             session_id=request.session_id,
             role="user",
             content=request.message,
@@ -1246,7 +1248,7 @@ async def execute_chat(request: ExecuteChatRequest):
                 used_model_name = _pcfg.default_model if _pcfg else model_name
 
             # Record assistant turn in session continuity (source of truth).
-            session_continuity_service.add_turn(
+            await session_continuity_service.add_turn(
                 session_id=request.session_id,
                 role="assistant",
                 content=regulated_result.response or "",
@@ -1258,7 +1260,7 @@ async def execute_chat(request: ExecuteChatRequest):
                 regulated_result, "provider_session_id", None
             )
             if provider_session_id:
-                session_continuity_service.set_deepseek_session(
+                await session_continuity_service.set_deepseek_session(
                     session_id=request.session_id,
                     deepseek_session_id=provider_session_id,
                 )
@@ -1351,7 +1353,7 @@ async def execute_chat(request: ExecuteChatRequest):
                             switch_to_cloud_suggested = True
 
                         # Record assistant turn in session continuity (source of truth).
-                        session_continuity_service.add_turn(
+                        await session_continuity_service.add_turn(
                             session_id=request.session_id,
                             role="assistant",
                             content=provider_send_result.response or "",
@@ -1686,7 +1688,7 @@ async def edit_chat_message(
 
         # Record the edited user turn in session continuity (source of truth).
         try:
-            session_continuity_service.edit_turn(
+            await session_continuity_service.edit_turn(
                 session_id=session_id,
                 turn_id=message_id,
                 new_content=message_content,
@@ -1818,7 +1820,7 @@ async def edit_chat_message(
         )
 
         # Record assistant turn in session continuity (source of truth).
-        session_continuity_service.add_turn(
+        await session_continuity_service.add_turn(
             session_id=session_id,
             role="assistant",
             content=response_text or "",

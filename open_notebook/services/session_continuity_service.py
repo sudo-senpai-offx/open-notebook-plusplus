@@ -19,7 +19,6 @@ Design goals:
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -234,14 +233,14 @@ class SessionContinuityService:
 
     # ── Session CRUD ──────────────────────────────────────────────────────
 
-    def get_session(self, session_id: str) -> Optional[ONSession]:
+    async def get_session(self, session_id: str) -> Optional[ONSession]:
         session = self._sessions.get(session_id)
         if session is not None:
             return session
         # Fall back to SurrealDB for crash resilience
-        return asyncio.run(self._load_session_from_db(session_id))
+        return await self._load_session_from_db(session_id)
 
-    def create_session(
+    async def create_session(
         self,
         session_id: str,
         notebook_id: Optional[str] = None,
@@ -258,10 +257,10 @@ class SessionContinuityService:
         self._sessions[session_id] = session
         logger.info(f"Created ON++ session {session_id} (provider={initial_provider})")
         # Persist to SurrealDB for crash resilience
-        asyncio.run(self._save_session_to_db(session))
+        await self._save_session_to_db(session)
         return session
 
-    def delete_session(self, session_id: str) -> bool:
+    async def delete_session(self, session_id: str) -> bool:
         """Delete an ON++ session and cascade to provider sessions."""
         session = self._sessions.pop(session_id, None)
         if session is None:
@@ -273,7 +272,7 @@ class SessionContinuityService:
         )
         # Delete from SurrealDB for crash resilience
         try:
-            asyncio.run(self._delete_session_from_db(session_id))
+            await self._delete_session_from_db(session_id)
         except Exception as exc:  # noqa: BLE001 - never fail a delete over persistence
             logger.warning(
                 f"Could not delete session {session_id} from SurrealDB: {exc}"
@@ -284,7 +283,7 @@ class SessionContinuityService:
 
     # ── Turn management ─────────────────────────────────────────────────
 
-    def add_turn(
+    async def add_turn(
         self,
         session_id: str,
         role: str,
@@ -315,10 +314,10 @@ class SessionContinuityService:
             f"(role={role}, provider={provider})"
         )
         # Persist to SurrealDB for crash resilience
-        asyncio.run(self._update_session_in_db(session))
+        await self._update_session_in_db(session)
         return turn
 
-    def edit_turn(
+    async def edit_turn(
         self,
         session_id: str,
         turn_id: str,
@@ -337,7 +336,7 @@ class SessionContinuityService:
                 session.last_used_at = turn.timestamp
                 logger.info(f"Edited turn {turn_id} in session {session_id}")
                 # Persist to SurrealDB for crash resilience
-                asyncio.run(self._update_session_in_db(session))
+                await self._update_session_in_db(session)
                 return True
         return False
 
@@ -428,7 +427,7 @@ class SessionContinuityService:
 
     # ── DeepSeek-web session series management ──────────────────────────
 
-    def set_deepseek_session(
+    async def set_deepseek_session(
         self,
         session_id: str,
         deepseek_session_id: str,
@@ -446,9 +445,9 @@ class SessionContinuityService:
             f"Linked ON++ session {session_id} to DeepSeek session {deepseek_session_id}"
         )
         # Persist to SurrealDB for crash resilience
-        asyncio.run(self._update_session_in_db(session))
+        await self._update_session_in_db(session)
 
-    def set_browser_ai_session_token(
+    async def set_browser_ai_session_token(
         self,
         session_id: str,
         token: str,
@@ -461,11 +460,11 @@ class SessionContinuityService:
         session.active_provider = "google-ai-mode"
         session.last_used_at = datetime.now(timezone.utc).isoformat()
         # Persist to SurrealDB for crash resilience
-        asyncio.run(self._update_session_in_db(session))
+        await self._update_session_in_db(session)
 
     # ── Provider switching support ──────────────────────────────────────
 
-    def switch_provider(
+    async def switch_provider(
         self,
         session_id: str,
         new_provider: str,
@@ -488,7 +487,7 @@ class SessionContinuityService:
             f"Session {session_id}: switched provider {old_provider} → {new_provider}"
         )
         # Persist to SurrealDB for crash resilience
-        asyncio.run(self._update_session_in_db(session))
+        await self._update_session_in_db(session)
 
         # Build the context prompt for the new provider with full history
         return self.build_context_prompt(

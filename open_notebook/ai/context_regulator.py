@@ -196,9 +196,10 @@ class ContextRegulator:
 
         # ── Commit 19: graceful degradation for small local models ──
         # llama3.2:3b and smaller cannot effectively use >~3,000 chars of
-        # context on 3GB RAM devices. Skip raw tier entirely and force
-        # dense_facts for all sources, which turns "degraded" into
-        # "gracefully degraded" instead of silent answer-quality collapse.
+        # context on 3GB RAM devices. Use a size threshold (~3,000 chars)
+        # instead of unconditionally skipping raw tier: small payloads keep
+        # raw.md fidelity; larger payloads get dense_facts compression.
+        SMALL_MODEL_CHAR_CAP = 3000
         _is_small_local_model = (
             provider_id == PROVIDER_OLLAMA
             and any(
@@ -207,11 +208,25 @@ class ContextRegulator:
             )
         )
         if _is_small_local_model:
-            # Force dense_facts for ALL sources (even active ones) from the
-            # start — raw tier would just overflow the small model's KV cache.
+            # Try raw tier first — small payloads preserve fidelity.
             tier_map: Dict[str, str] = {
-                sid: "dense_facts" for sid in self.source_artifacts.keys()
+                sid: "raw" for sid in self.source_artifacts.keys()
             }
+            payload = self._build_payload(
+                system_prompt, history_text, user_query,
+                tier_map, list(self.source_artifacts.keys()),
+            )
+            payload_chars = len(payload)
+
+            if payload_chars <= SMALL_MODEL_CHAR_CAP:
+                return self._build_budget(
+                    provider_id, spec, payload, payload_chars, tier_map,
+                    requires_single_shot,
+                    "small local model: raw tier (payload under ~3,000 char cap)",
+                )
+
+            # Payload too large for raw — compress with dense_facts.
+            tier_map = {sid: "dense_facts" for sid in self.source_artifacts.keys()}
             payload = self._build_payload(
                 system_prompt, history_text, user_query,
                 tier_map, list(self.source_artifacts.keys()),

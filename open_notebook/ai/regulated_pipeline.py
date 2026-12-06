@@ -172,7 +172,7 @@ async def send_via_regulated_pipeline(
         # Record the user turn in session continuity (source of truth)
         # Use the RAW message, not the baked context prompt, to avoid
         # recursive duplication of baked context into session history.
-        session_continuity_service.add_turn(
+        await session_continuity_service.add_turn(
             session_id=session_id,
             role="user",
             content=raw_user_message,
@@ -262,7 +262,7 @@ async def send_via_regulated_pipeline(
             if result.ok:
                 # Record assistant turn in session continuity (source of truth)
                 if is_chat_context and session_id:
-                    session_continuity_service.add_turn(
+                    await session_continuity_service.add_turn(
                         session_id=session_id,
                         role="assistant",
                         content=result.response or "",
