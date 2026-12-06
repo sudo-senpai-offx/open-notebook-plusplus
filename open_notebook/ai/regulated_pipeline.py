@@ -153,6 +153,10 @@ async def send_via_regulated_pipeline(
     provider_registry = registry
 
     # ── Session continuity: bake full conversation history into prompt ──
+    # Save the RAW user message before context baking, so we record the
+    # user's actual words (not the baked context prompt) in the session history.
+    raw_user_message = message
+
     if is_chat_context and session_id:
         session_ctx = session_continuity_service.build_context_prompt(
             session_id=session_id,
@@ -166,10 +170,12 @@ async def send_via_regulated_pipeline(
         history_text = ""
 
         # Record the user turn in session continuity (source of truth)
+        # Use the RAW message, not the baked context prompt, to avoid
+        # recursive duplication of baked context into session history.
         session_continuity_service.add_turn(
             session_id=session_id,
             role="user",
-            content=message,
+            content=raw_user_message,
             provider=model_override.split(":")[0] if model_override and ":" in model_override else None,
         )
 

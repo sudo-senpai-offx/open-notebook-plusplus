@@ -273,6 +273,19 @@ async def _send_via_regulated_pipeline(
     """
     registry = get_provider_registry()
 
+    # ── Session continuity: bake full conversation history into prompt ──
+    if session_id:
+        session_ctx = session_continuity_service.build_context_prompt(
+            session_id=session_id,
+            target_provider=model_override.split(":")[0] if model_override and ":" in model_override else "google-ai-mode",
+            user_query=message,
+            system_prompt=system_prompt,
+        )
+        # Override message with the full context prompt
+        message = session_ctx
+        # Clear history_text since it's now baked into message
+        history_text = ""
+
     # Build provider chain: requested provider first, then fallback chain
     requested_provider_id, requested_model = _resolve_provider_and_model(model_override)
 
@@ -359,6 +372,23 @@ async def _send_via_regulated_pipeline(
                 )
 
             if result.ok:
+                # Record assistant turn in session continuity (source of truth)
+                session_continuity_service.add_turn(
+                    session_id=session_id,
+                    role="assistant",
+                    content=result.response or "",
+                    provider=result.used_provider or target_provider_id,
+                    model=budget.model_id,
+                )
+                # Link DeepSeek-web session ID for session series tracking.
+                provider_session_id = getattr(
+                    result, "provider_session_id", None
+                )
+                if provider_session_id:
+                    session_continuity_service.set_deepseek_session(
+                        session_id=session_id,
+                        deepseek_session_id=provider_session_id,
+                    )
                 return result
 
             last_error = result.error or "Provider returned error"
@@ -1119,7 +1149,10 @@ async def execute_chat(request: ExecuteChatRequest):
                 initial_provider=requested_provider_id or PROVIDER_DEEPSEEK_WEB,
             )
 
-        # Record the user turn in the ON++ session (source of truth).
+        # Record the user turn in session continuity (source of truth).
+        # Use the RAW user message (request.message), not the transformed
+        # prompt, so context baking in the pipeline records the user's
+        # actual words.
         session_continuity_service.add_turn(
             session_id=request.session_id,
             role="user",
@@ -1128,10 +1161,7 @@ async def execute_chat(request: ExecuteChatRequest):
             model=model_name,
         )
 
-        # Detect provider switch mid-conversation: if the requested provider
-        # differs from the session's active provider, bake full conversation
-        # history into the prompt for the new provider. This ensures zero data
-        # loss when switching between deepseek-web, duck-ai, and google-ai-mode.
+        # Detect provider switch mid-conversation
         provider_switching = False
         if (
             requested_provider_id
