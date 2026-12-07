@@ -38,15 +38,25 @@ from open_notebook.ai.provider_registry import get_provider_registry
 from open_notebook.services.ollama_provider import ollama_provider
 
 # Cloud provider priority order (highest first)
-# AI Horde and Pollinations are accountless (zero-auth) — try them first
-# for fast, no-config cloud generation before falling back to session-cookie
-# providers (DeepSeek-web, Duck.ai, Google AI Mode) and finally Ollama local.
+# Tier 1: Accountless/apiless (zero-auth) — work out of the box with internet
+# Tier 2: Account-dependent but apiless (session cookies) — work when signed in
+# Tier 3: API-dependent (requires API key) — user's 6 shortlisted providers
+# Tier 4: Local fallback (Ollama) — extreme edge case only, for 3GB devices
 CLOUD_PROVIDER_ORDER: list[str] = [
+    # Tier 1: Accountless/apiless (zero-config)
     PROVIDER_AI_HORDE,
     PROVIDER_POLLINATIONS,
+    # Tier 2: Account-dependent but apiless (session cookies)
     PROVIDER_DEEPSEEK_WEB,
     PROVIDER_DUCK_AI,
     PROVIDER_GOOGLE_AI_MODE,
+    # Tier 3: API-dependent (requires API key) — 6 shortlisted providers
+    PROVIDER_OPENROUTER,
+    PROVIDER_GROQ,
+    PROVIDER_CLOUDFLARE_WORKERS,
+    PROVIDER_SAMBANOVA,
+    PROVIDER_NVIDIA,
+    PROVIDER_GEMINI,
 ]
 
 

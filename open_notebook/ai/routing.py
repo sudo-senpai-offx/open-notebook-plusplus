@@ -46,25 +46,21 @@ ModelTier = Literal["cloud", "cloud_free", "local"]
 # Unconfigured providers return False from is_available() and are skipped
 # in <10ms, so they never add latency for zero-config users.
 GLOBAL_FALLBACK_CHAIN: Tuple[str, ...] = (
-    # Tier 1: Accountless/apiless (zero-config)
+    # Tier 1: Accountless/apiless (zero-config) — work out of the box with internet
     "ai-horde",
     "pollinations",
-    # Tier 2: Account-dependent but apiless (session cookies)
+    # Tier 2: Account-dependent but apiless (session cookies) — work when signed in
     "deepseek-web",
-    "google-ai-mode",
     "duck-ai",
-    # Tier 3: API-dependent (requires API key)
-    "groq",
-    "nvidia",
+    "google-ai-mode",
+    # Tier 3: API-dependent (requires API key) — 6 shortlisted providers
     "openrouter",
-    "gemini",
+    "groq",
     "cloudflare-workers",
-    # Tier 1 registered but unconfigured (user must supply base URL)
-    "ovhcloud",
-    "kilo",
-    "blockrun",
-    "meganova",
-    # Tier 4: Local lightweight fallback
+    "sambanova",
+    "nvidia",
+    "gemini",
+    # Tier 4: Local lightweight fallback — extreme edge case only, for 3GB devices
     "ollama",
 )
 

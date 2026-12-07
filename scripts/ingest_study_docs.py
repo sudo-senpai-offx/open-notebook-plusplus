@@ -197,7 +197,7 @@ async def ingest_study_docs(dry_run: bool = False):
                 await source.save()
                 # Link source to notebook via reference edge so
                 # Notebook.get_sources() and GET /sources?notebook_id= find it.
-                await source.add_to_notebook(notebook_id)
+                await source.add_to_notebook(notebook_id, validate=False)
                 total_sources += 1
                 print(f"      ✅ Source: {file_path.stem} ({source.id}) [{len(extracted_text)} chars]")
                 total_text_extracted += 1
