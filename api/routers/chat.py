@@ -559,6 +559,10 @@ class ExecuteChatResponse(BaseModel):
         default=None,
         description="Fallback notification with message and suggested user actions",
     )
+    sources_cited: List[str] = Field(
+        default_factory=list,
+        description="Source IDs that were cited/used in this response",
+    )
 
 
 class BuildContextRequest(BaseModel):
@@ -1488,6 +1492,11 @@ async def execute_chat(request: ExecuteChatRequest):
             reasoning=thinking_text,
             local_fallback_used=local_fallback_used,
             cloud_exhausted=cloud_exhausted,
+            sources_cited=[
+                s.get("id", "")
+                for s in request.context.get("sources", [])
+                if s.get("id")
+            ],
             fallback_notification=fallback_notification,
         )
     except NotFoundError:
