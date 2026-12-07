@@ -817,7 +817,7 @@ async def create_note_from_source(request: NoteFromSourceRequest):
             title=request.title or source.title or "Untitled note",
             content=request.content or source.full_text or "",
             note_type="human",
-            source_id=request.source_id,
+            source_id=request.source_id.split(":", 1)[-1] if ":" in request.source_id else request.source_id,
             source_citation=request.citation or (
                 f"{source.title or 'Untitled source'} — source:{request.source_id}"
             ),

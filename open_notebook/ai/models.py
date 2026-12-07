@@ -338,6 +338,9 @@ class ProcessingFlags(RecordModel):
         else:
             data = {}
 
+        if data is None:
+            data = {}
+
         # Create new instance with fresh data (bypass singleton cache)
         instance = object.__new__(cls)
         object.__setattr__(instance, "__dict__", {})

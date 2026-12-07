@@ -362,7 +362,13 @@ class RecordModel(BaseModel):
             "SELECT * FROM $record_id", {"record_id": ensure_record_id(self.record_id)}
         )
         if result:
-            for key, value in result[0].items():
+            # Unwrap SurrealDB's [rows] wrapper: [[{record}]] -> [{record}]
+            row = result[0]
+            if isinstance(row, list):
+                if not row:
+                    return self
+                row = row[0]
+            for key, value in row.items():
                 if hasattr(self, key):
                     object.__setattr__(
                         self, key, value
