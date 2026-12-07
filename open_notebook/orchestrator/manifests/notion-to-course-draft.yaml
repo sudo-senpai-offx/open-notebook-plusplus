@@ -1,0 +1,119 @@
+name: notion-to-course-draft
+description: |
+  When a new Notion document is created, create a course draft in ON++
+  and advance through the pipeline stages (C0-C5), pausing for approval
+  before publishing.
+strict_expressions: true
+secret_keys:
+  - notion_token
+
+actions:
+  - {id: fetch_notion_pages, python_import: open_notebook.orchestrator.actions.notion_fetch_pages}
+  - {id: create_course, python_import: open_notebook.orchestrator.actions.onpp_create_course}
+  - {id: create_draft, python_import: open_notebook.orchestrator.actions.onpp_create_draft}
+  - {id: advance_objectives, python_import: open_notebook.orchestrator.actions.onpp_advance_draft}
+  - {id: advance_outline, python_import: open_notebook.orchestrator.actions.onpp_advance_draft}
+  - {id: advance_lessons, python_import: open_notebook.orchestrator.actions.onpp_advance_draft}
+  - {id: advance_assessments, python_import: open_notebook.orchestrator.actions.onpp_advance_draft}
+  - {id: advance_publish, python_import: open_notebook.orchestrator.actions.onpp_advance_draft}
+  - {id: approve_publish, python_import: open_notebook.orchestrator.actions.onpp_approve_publish}
+
+stages:
+  - name: fetch_notion
+    python_action:
+      action_id: fetch_notion_pages
+      static_kwargs:
+        database_id: ${NOTION_DATABASE_ID}
+        notion_token: ${NOTION_TOKEN}
+    retry_policy:
+      max_attempts: 3
+
+  - name: create_course_from_notion
+    run_after: [fetch_notion]
+    python_action:
+      action_id: create_course
+      static_kwargs:
+        notebook_id: ${ONPP_NOTEBOOK_ID}
+        title: ${COURSE_TITLE}
+        field: general
+    retry_policy:
+      max_attempts: 3
+
+  - name: create_draft_from_course
+    run_after: [create_course_from_notion]
+    python_action:
+      action_id: create_draft
+      static_kwargs:
+        course_id: ${payload.outputs.create_course_from_notion.course_id}
+        topic: ${COURSE_TITLE}
+        model_tier: cloud_free
+    retry_policy:
+      max_attempts: 3
+
+  - name: advance_to_objectives
+    run_after: [create_draft_from_course]
+    python_action:
+      action_id: advance_objectives
+      static_kwargs:
+        draft_id: ${payload.outputs.create_draft_from_course.draft_id}
+    retry_policy:
+      max_attempts: 3
+
+  - name: advance_to_outline
+    run_after: [advance_to_objectives]
+    python_action:
+      action_id: advance_outline
+      static_kwargs:
+        draft_id: ${payload.outputs.create_draft_from_course.draft_id}
+    retry_policy:
+      max_attempts: 3
+
+  - name: advance_to_lessons
+    run_after: [advance_to_outline]
+    python_action:
+      action_id: advance_lessons
+      static_kwargs:
+        draft_id: ${payload.outputs.create_draft_from_course.draft_id}
+    retry_policy:
+      max_attempts: 3
+
+  - name: advance_to_assessments
+    run_after: [advance_to_lessons]
+    python_action:
+      action_id: advance_assessments
+      static_kwargs:
+        draft_id: ${payload.outputs.create_draft_from_course.draft_id}
+    retry_policy:
+      max_attempts: 3
+
+  - name: advance_to_publish
+    run_after: [advance_to_assessments]
+    python_action:
+      action_id: advance_publish
+      static_kwargs:
+        draft_id: ${payload.outputs.create_draft_from_course.draft_id}
+    retry_policy:
+      max_attempts: 3
+
+  - name: approve_publish_gate
+    run_after: [advance_to_publish]
+    operator_action:
+      instructions: "'Course draft is ready for publication.\\nDraft ID: ${payload.outputs.create_draft_from_course.draft_id}\\nCourse: ${COURSE_TITLE}\\nReview the generated content, then approve or reject.'"
+      json_schema:
+        type: object
+        required: [approved]
+        properties:
+          approved:
+            type: boolean
+            description: "Approve publishing this course?"
+
+  - name: final_publish
+    run_after: [approve_publish_gate]
+    run_if: "payload.outputs.approve_publish_gate.approved == true"
+    python_action:
+      action_id: approve_publish
+      static_kwargs:
+        draft_id: ${payload.outputs.create_draft_from_course.draft_id}
+        approved: true
+    retry_policy:
+      max_attempts: 3

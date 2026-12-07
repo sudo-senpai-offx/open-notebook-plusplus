@@ -1,5 +1,5 @@
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, ClassVar, Dict, List, Optional, Type, TypeVar, Union, cast
 
 from loguru import logger
@@ -122,7 +122,14 @@ class ObjectModel(BaseModel):
 
             result = await repo_query("SELECT * FROM $id", {"id": ensure_record_id(id)})
             if result:
-                return target_class(**result[0])
+                # SurrealDB driver may return [[{row}]] for single-ID queries
+                # or [{row}] for multi-row queries. Unwrap defensively.
+                row = result[0]
+                if isinstance(row, list):
+                    if not row:
+                        raise NotFoundError(f"{table_name} with id {id} not found")
+                    row = row[0]
+                return target_class(**row)
             else:
                 raise NotFoundError(f"{table_name} with id {id} not found")
         except (NotFoundError, InvalidInputError):
@@ -162,27 +169,38 @@ class ObjectModel(BaseModel):
         try:
             self.model_validate(self.model_dump(), strict=True)
             data = self._prepare_save_data()
-            data["updated"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            now = datetime.now(timezone.utc)
+            data["updated"] = now
 
             repo_result: Union[List[Dict[str, Any]], Dict[str, Any]]
             if self.id is None:
-                data["created"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                data["created"] = now
                 repo_result = await repo_create(self.__class__.table_name, data)
             else:
                 data["created"] = (
-                    self.created.strftime("%Y-%m-%d %H:%M:%S")
+                    self.created
                     if isinstance(self.created, datetime)
-                    else self.created
+                    else datetime.fromisoformat(self.created)
+                    if isinstance(self.created, str)
+                    else now
                 )
                 logger.debug(f"Updating record with id {self.id}")
                 repo_result = await repo_update(
                     self.__class__.table_name, self.id, data
                 )
             # Update the current instance with the result
-            # repo_result is a list of dictionaries
+            # repo_result may be [[{record}]] (SurrealDB [rows] wrapper via
+            # repo_create) or [{record}] or {record}; normalize to a list of dicts
             result_list: List[Dict[str, Any]] = (
                 repo_result if isinstance(repo_result, list) else [repo_result]
             )
+            # Unwrap SurrealDB's [rows] wrapper: [[{record}]] -> [{record}]
+            if (
+                isinstance(result_list, list)
+                and len(result_list) == 1
+                and isinstance(result_list[0], list)
+            ):
+                result_list = result_list[0]
             for key, value in result_list[0].items():
                 if hasattr(self, key):
                     if isinstance(getattr(self, key), BaseModel):
@@ -202,11 +220,7 @@ class ObjectModel(BaseModel):
 
     def _prepare_save_data(self) -> Dict[str, Any]:
         data = self.model_dump()
-        return {
-            key: value
-            for key, value in data.items()
-            if value is not None or key in self.__class__.nullable_fields
-        }
+        return data  # Keep all fields including None values; SurrealDB handles NULL for option<T> fields
 
     async def delete(self) -> bool:
         if self.id is None:

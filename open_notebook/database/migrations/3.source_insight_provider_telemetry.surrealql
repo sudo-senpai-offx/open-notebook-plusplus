@@ -1,0 +1,2 @@
+DEFINE FIELD IF NOT EXISTS provider_used ON source_insight TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS latency_ms ON source_insight TYPE option<int>;

@@ -16,10 +16,13 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fsrs import Card, Rating, Scheduler, State
+from loguru import logger
 from surrealdb import RecordID
 
 from open_notebook.database.repository import repo_query
 from open_notebook.domain.flashcard import Flashcard
+from open_notebook.domain.notebook import Notebook
+from open_notebook.exceptions import NotFoundError
 
 DESIRED_RETENTION = 0.90
 FSRS_NEW_CARDS_PER_DAY = 20
@@ -37,18 +40,105 @@ _STATE_TO_FSRS = {
 _FSRS_TO_STATE = {v: k for k, v in _STATE_TO_FSRS.items()}
 
 
-def _scheduler() -> Scheduler:
-    # Commit 18: live fsrs_desired_retention override from runtime settings
-    # (falls back to DESIRED_RETENTION default).
-    try:
-        from open_notebook.services.runtime_settings import (
-            get_runtime_settings_sync,
-        )
+def _scheduler(desired_retention: Optional[float] = None) -> Scheduler:
+    # Priority: explicit param > notebook override > runtime settings > constant.
+    if desired_retention is None:
+        try:
+            from open_notebook.services.runtime_settings import (
+                get_runtime_settings_sync,
+            )
 
-        retention = get_runtime_settings_sync().fsrs_desired_retention
-    except Exception:  # noqa: BLE001
-        retention = DESIRED_RETENTION
-    return Scheduler(desired_retention=retention)
+            desired_retention = get_runtime_settings_sync().fsrs_desired_retention
+        except Exception:  # noqa: BLE001
+            desired_retention = DESIRED_RETENTION
+    return Scheduler(desired_retention=desired_retention)
+
+
+async def _get_notebook_fsrs_params(
+    notebook_id: Optional[str],
+) -> tuple[float, int]:
+    """Resolve (desired_retention, new_cards_per_day) for a notebook.
+
+    Resolution order:
+      1. Notebook-level override (fsrs_desired_retention / fsrs_new_cards_per_day)
+      2. Runtime settings (fsrs_desired_retention / fsrs_new_cards_per_day)
+      3. Module constants (DESIRED_RETENTION / FSRS_NEW_CARDS_PER_DAY)
+
+    Returns (retention, new_cards_per_day) with defaults if notebook_id is None
+    or the notebook has no overrides.
+    """
+    if not notebook_id:
+        try:
+            from open_notebook.services.runtime_settings import (
+                get_runtime_settings_sync,
+            )
+
+            settings = get_runtime_settings_sync()
+            return (
+                settings.fsrs_desired_retention or DESIRED_RETENTION,
+                settings.fsrs_new_cards_per_day or FSRS_NEW_CARDS_PER_DAY,
+            )
+        except Exception:  # noqa: BLE001
+            return DESIRED_RETENTION, FSRS_NEW_CARDS_PER_DAY
+
+    try:
+        notebook = await Notebook.get(notebook_id)
+        if notebook is None:
+            raise NotFoundError(f"Notebook {notebook_id} not found")
+        logger.debug(
+            f"Notebook {notebook_id}: fsrs_retention={notebook.fsrs_desired_retention}, "
+            f"fsrs_ncpd={notebook.fsrs_new_cards_per_day}"
+        )
+    except Exception:
+        logger.warning(
+            f"Could not load notebook {notebook_id} for FSRS params, falling back to global"
+        )
+        # Fall back to global if we can't load the notebook.
+        try:
+            from open_notebook.services.runtime_settings import (
+                get_runtime_settings_sync,
+            )
+
+            settings = get_runtime_settings_sync()
+            return (
+                settings.fsrs_desired_retention or DESIRED_RETENTION,
+                settings.fsrs_new_cards_per_day or FSRS_NEW_CARDS_PER_DAY,
+            )
+        except Exception:  # noqa: BLE001
+            return DESIRED_RETENTION, FSRS_NEW_CARDS_PER_DAY
+
+    retention = (
+        notebook.fsrs_desired_retention
+        if notebook.fsrs_desired_retention is not None
+        else None
+    )
+    new_cards = (
+        notebook.fsrs_new_cards_per_day
+        if notebook.fsrs_new_cards_per_day is not None
+        else None
+    )
+
+    if retention is not None and new_cards is not None:
+        return retention, new_cards
+
+    if retention is None or new_cards is None:
+        try:
+            from open_notebook.services.runtime_settings import (
+                get_runtime_settings_sync,
+            )
+
+            settings = get_runtime_settings_sync()
+            if retention is None:
+                retention = settings.fsrs_desired_retention or DESIRED_RETENTION
+            if new_cards is None:
+                new_cards = settings.fsrs_new_cards_per_day or FSRS_NEW_CARDS_PER_DAY
+        except Exception:  # noqa: BLE001
+            if retention is None:
+                retention = DESIRED_RETENTION
+            if new_cards is None:
+                new_cards = FSRS_NEW_CARDS_PER_DAY
+
+    return retention, new_cards
 
 
 def _card_to_fsrs(card: Flashcard) -> Card:
@@ -137,15 +227,9 @@ async def list_due_cards(
     Commit 18: when ``new_cards_per_day`` is not provided, reads
     ``fsrs_new_cards_per_day`` from runtime settings (default 20).
     """
+    # Resolve new_cards_per_day: notebook override > runtime settings > constant
     if new_cards_per_day is None:
-        try:
-            from open_notebook.services.runtime_settings import (
-                get_runtime_settings_sync,
-            )
-
-            new_cards_per_day = get_runtime_settings_sync().fsrs_new_cards_per_day
-        except Exception:  # noqa: BLE001
-            new_cards_per_day = FSRS_NEW_CARDS_PER_DAY
+        _, new_cards_per_day = await _get_notebook_fsrs_params(notebook_id)
     query = """
         SELECT id, model, front, back, cloze_text, tags, guid,
                notebook_id, source_id, state, due, buried_until, suspended_reason
@@ -262,19 +346,42 @@ async def record_grade(
         "last_review": card.last_review.isoformat() if card.last_review else None,
     }
 
+    # ── Resolve per-notebook FSRS retention for this grade ──
+    # card.notebook_id may be a str, RecordID, or absent (tests use
+    # SimpleNamespace without the field). Use getattr defensively.
+    nb_raw = getattr(card, "notebook_id", None)
+    if nb_raw is None:
+        notebook_id = None
+    elif hasattr(nb_raw, "table_name"):
+        notebook_id = f"{nb_raw.table_name}:{nb_raw.record_id}"
+    else:
+        notebook_id = str(nb_raw)
+    retention, _ = await _get_notebook_fsrs_params(notebook_id)
+    logger.debug(
+        f"Grade card {card_id}: notebook_id={notebook_id}, retention={retention}"
+    )
+
     # ── Grade via py-fsrs ──
     fsrs_card = _card_to_fsrs(card)
-    new_card, log = _scheduler().review_card(
+    new_card, log = _scheduler(desired_retention=retention).review_card(
         fsrs_card, Rating(_RATING_MAP[rating])
     )
     after = _fsrs_to_columns(new_card, card)
 
-    # ── Compensating write: persist review_history FIRST ──
-    # If the flashcard update below fails, we delete this history entry so
-    # the failed grade is a no-op, not a corrupted card with no undo snapshot.
+    # ── Build datetime expressions for SurrealQL ──
+    # The SurrealDB Python driver serializes Python datetimes as ISO strings
+    # (CBOR tag 0), but SurrealDB expects native datetime (CBOR tag 12).
+    # Using <datetime>'ISO_STRING' type cast in SurrealQL avoids the driver's
+    # serialization entirely.
+    def _dt_expr(dt: Optional[datetime]) -> str:
+        if dt is None:
+            return "none"
+        iso = dt.isoformat() if hasattr(dt, "isoformat") else str(dt)
+        return f"<datetime>'{iso}'"
+
     now = datetime.now(timezone.utc)
     history_id = await repo_query(
-        """
+        f"""
         CREATE review_history SET
             card_id = $card_id,
             reviewed_at = time::now(),
@@ -287,14 +394,14 @@ async def record_grade(
             difficulty_after = $difficulty_after,
             state_before = $state_before,
             state_after = $state_after,
-            due_before = $due_before,
-            due_after = $due_after,
+            due_before = {_dt_expr(before["due_dt"])},
+            due_after = {_dt_expr(after["due"])},
             reps_before = $reps_before,
             reps_after = $reps_after,
             lapses_before = $lapses_before,
             lapses_after = $lapses_after,
-            last_review_before = $last_review_before,
-            last_review_after = $last_review_after,
+            last_review_before = {_dt_expr(before["last_review_dt"])},
+            last_review_after = {_dt_expr(now)},
             elapsed_days_before = $elapsed_days_before,
             elapsed_days_after = $elapsed_days_after,
             scheduled_days_before = $scheduled_days_before,
@@ -314,14 +421,10 @@ async def record_grade(
             "difficulty_after": after["difficulty"],
             "state_before": before["state"],
             "state_after": after["state"],
-            "due_before": before["due_dt"] if before["due_dt"] else None,
-            "due_after": after["due"],
             "reps_before": before["reps"],
             "reps_after": after["reps"],
             "lapses_before": before["lapses"],
             "lapses_after": after["lapses"],
-            "last_review_before": before["last_review_dt"],
-            "last_review_after": now,
             "elapsed_days_before": before["elapsed_days"],
             "elapsed_days_after": after["elapsed_days"],
             "scheduled_days_before": before["scheduled_days"],

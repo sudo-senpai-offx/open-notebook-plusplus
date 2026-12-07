@@ -355,8 +355,11 @@ class DeepSeekSessionService:
             # so the same conversation is continued rather than a new one
             # being created.
             actual_web_session_id = result.get("chat_session_id")
-            if session_row is None:
-                # Row was just created; fetch it by id (ds_id is the ON++ row id).
+            ds_id = str(resolved.deepseek_session_id) if resolved.deepseek_session_id else ""
+
+            # Fetch the ON++ tracking row for this session
+            session_row = None
+            if ds_id:
                 session_row = await DeepSeekSession.get(ds_id) if ds_id else None
 
             if session_row:
@@ -376,7 +379,7 @@ class DeepSeekSessionService:
             return DeepSeekSendResult(
                 response=response_text,
                 thinking=result.get("thinking"),
-                deepseek_session_id=ds_id or "",
+                deepseek_session_id=ds_id,
                 is_continuation=resolved.is_continuation,
                 token_budget_remaining=max(0, remaining),
                 warned=warned,

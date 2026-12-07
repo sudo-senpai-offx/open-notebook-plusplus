@@ -64,7 +64,9 @@ class QuotaTracker:
         except Exception as exc:  # noqa: BLE001
             logger.debug(f"quota increment failed for {provider}: {exc}")
 
-    async def set_limit(self, provider: str, limit: int, reset_at: Optional[str] = None) -> None:
+    async def set_limit(
+        self, provider: str, limit: int, reset_at: Optional[str] = None
+    ) -> None:
         """Set the request limit for a provider."""
         try:
             counters = await self._get()

@@ -144,8 +144,6 @@ def classify_error(exception: BaseException) -> tuple[type[OpenNotebookError], s
         ExternalServiceError,
         f"AI service error: {_truncate(str(exception) or fallback_message)}",
     )
-    logger.warning(f"Unclassified LLM error ({type(exception).__name__}): {exception}")
-    return ExternalServiceError, f"AI service error: {_truncate(str(exception))}"
 
 
 def _truncate(text: str, max_length: int = 200) -> str:

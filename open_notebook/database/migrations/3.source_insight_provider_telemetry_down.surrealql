@@ -1,0 +1,4 @@
+-- Migration 3 rollback: Remove source_insight provider telemetry fields
+
+REMOVE FIELD IF EXISTS provider_used ON TABLE source_insight;
+REMOVE FIELD IF EXISTS latency_ms ON TABLE source_insight;

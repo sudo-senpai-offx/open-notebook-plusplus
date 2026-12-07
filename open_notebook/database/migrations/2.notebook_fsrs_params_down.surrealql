@@ -1,0 +1,4 @@
+-- Migration 2 rollback: Remove notebook FSRS parameter fields
+
+REMOVE FIELD IF EXISTS fsrs_desired_retention ON TABLE notebook;
+REMOVE FIELD IF EXISTS fsrs_new_cards_per_day ON TABLE notebook;

@@ -1,0 +1,2 @@
+DEFINE FIELD IF NOT EXISTS fsrs_desired_retention ON notebook TYPE option<float>;
+DEFINE FIELD IF NOT EXISTS fsrs_new_cards_per_day ON notebook TYPE option<int>;

@@ -26,6 +26,15 @@ class ChatMessage(BaseModel):
     id: str = Field(..., description="Message ID")
     type: str = Field(..., description="Message type (human|ai)")
     content: str = Field(..., description="Message content")
+    thinking: Optional[str] = Field(
+        None, description="Reasoning/thinking tokens (deepseek-web only)"
+    )
+    provider_id: Optional[str] = Field(
+        None, description="Provider that handled this message (deepseek-web, duck-ai, google-ai-mode, ollama)"
+    )
+    model_name: Optional[str] = Field(
+        None, description="Model name used for this message"
+    )
     timestamp: Optional[str] = Field(None, description="Message timestamp")
 
 
@@ -83,11 +92,24 @@ def extract_chat_messages(raw_messages: Iterable[Any]) -> List[ChatMessage]:
     """Convert LangGraph/LangChain state messages into `ChatMessage` models."""
     messages: List[ChatMessage] = []
     for msg in raw_messages:
+        thinking = None
+        provider_id = None
+        model_name = None
+        extra = getattr(msg, "additional_kwargs", None) or {}
+        extra2 = getattr(msg, "additional_kwargs2", None) or {}
+        if isinstance(extra, dict):
+            thinking = extra.get("thinking")
+        if isinstance(extra2, dict):
+            provider_id = extra2.get("provider")
+            model_name = extra2.get("model")
         messages.append(
             ChatMessage(
                 id=getattr(msg, "id", f"msg_{len(messages)}"),
                 type=msg.type if hasattr(msg, "type") else "unknown",
                 content=msg.content if hasattr(msg, "content") else str(msg),
+                thinking=thinking,
+                provider_id=provider_id,
+                model_name=model_name,
                 timestamp=None,  # LangChain messages don't have timestamps by default
             )
         )

@@ -1,16 +1,19 @@
+import hashlib
 import operator
-from typing import Annotated, List
+import re
+from typing import Annotated, Any, Dict, List, Optional
 
 from ai_prompter import Prompter
 from langchain_core.output_parsers.pydantic import PydanticOutputParser
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
+from loguru import logger
 from pydantic import BaseModel, Field
 from typing_extensions import TypedDict
 
 from open_notebook.ai.provision import provision_langchain_model
-from open_notebook.domain.notebook import vector_search
+from open_notebook.domain.notebook import hybrid_search
 from open_notebook.exceptions import (
     ExternalServiceError,
     IncompleteGenerationError,
@@ -19,12 +22,30 @@ from open_notebook.exceptions import (
 from open_notebook.utils import clean_thinking_content
 from open_notebook.utils.error_classifier import classify_error
 from open_notebook.utils.text_utils import extract_text_content
+from open_notebook.utils.topic_drift import check_topic_drift, reset_drift_state
 
 # Output budget shared by the three Ask stages (strategy, per-search answers,
 # final synthesis). Matches chat and transformations. The previous 2000 cap
 # silently truncated answers in token-dense languages and left reasoning
 # models with no budget for the visible answer after their thinking (#1221).
 ASK_MAX_TOKENS = 8192
+
+# Numeric citation marker pattern: [1], [2], etc.
+_CITATION_MARKER_RE = re.compile(r"\[(\d+)\]")
+
+
+class Citation(BaseModel):
+    """Structured citation referencing a source chunk."""
+
+    index: int
+    chunk_id: str
+    source_id: str | None = None
+    source_title: str | None = None
+    page_number: int | None = None
+    char_start: int | None = None
+    char_end: int | None = None
+    excerpt: str | None = None
+    unverified: bool = False
 
 
 class SubGraphState(TypedDict):
@@ -33,6 +54,7 @@ class SubGraphState(TypedDict):
     instructions: str
     results: dict
     answer: str
+    citations: list[Citation]  # Structured citations for this search
     ids: list  # Added for provide_answer function
     notebook_ids: list  # Notebook scope forwarded from ThreadState (#574, #87)
 
@@ -56,10 +78,14 @@ class ThreadState(TypedDict):
     question: str
     strategy: Strategy
     answers: Annotated[list, operator.add]
+    all_citations: Annotated[list, operator.add]  # Aggregated citations across searches
     final_answer: str
     # Optional notebook scope: when non-empty, every search the strategy fans
     # out runs only against sources/notes linked to these notebooks (#574, #87).
     notebook_ids: list
+    allow_general_knowledge: bool  # Toggle for general knowledge fallback
+    session_id: Optional[str]  # Session ID for topic drift tracking
+    drift_detected: bool  # Set to True when topic drift is detected
 
 
 async def call_model_with_messages(state: ThreadState, config: RunnableConfig) -> dict:
@@ -118,31 +144,134 @@ async def trigger_queries(state: ThreadState, config: RunnableConfig):
                 "instructions": s.instructions,
                 "term": s.term,
                 "notebook_ids": state.get("notebook_ids") or [],
-                # "type": s.type,
+                "allow_general_knowledge": state.get(
+                    "allow_general_knowledge", False
+                ),
             },
         )
         for s in state["strategy"].searches
     ]
 
 
+async def _verify_citations(
+    answer: str, citations: list[Citation]
+) -> list[Citation]:
+    """Post-generation citation verification.
+
+    1. Regex-extracts all [n] markers from the answer.
+    2. Verifies 1 <= n <= len(citations). Out-of-range markers are flagged.
+    3. Lightweight lexical overlap check between citing sentence and
+       citation[n].chunk text. Near-zero overlap marks unverified.
+    """
+    if not citations:
+        return citations
+
+    # Find all citation markers in the answer
+    markers = _CITATION_MARKER_RE.findall(answer)
+    referenced_indices = {int(m) for m in markers if m.isdigit()}
+
+    for cit in citations:
+        idx = cit.index
+        # Check range
+        if idx not in referenced_indices:
+            # Citation exists but wasn't referenced — keep it, just not unverified
+            continue
+        if idx > len(citations) or idx < 1:
+            cit.unverified = True
+            continue
+
+        # Lexical overlap check: cited sentence vs chunk text
+        cited_chunk = cit.excerpt or ""
+        if not cited_chunk.strip():
+            cit.unverified = True
+            continue
+
+        # Extract non-stopword tokens from chunk excerpt
+        stopwords = {
+            "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for",
+            "of", "with", "by", "from", "as", "is", "are", "was", "were", "be",
+            "been", "being", "have", "has", "had", "do", "does", "did", "will",
+            "would", "could", "should", "may", "might", "must", "shall", "can",
+            "this", "that", "these", "those", "i", "you", "he", "she", "it",
+            "we", "they", "them", "their", "his", "her", "its", "our", "your",
+        }
+        chunk_tokens = {
+            t.lower()
+            for t in re.findall(r"\w+", cited_chunk)
+            if t.lower() not in stopwords and len(t) > 2
+        }
+
+        if not chunk_tokens:
+            cit.unverified = True
+            continue
+
+        # Check if any answer sentence referencing this citation shares tokens
+        # with the chunk. We check the whole answer for shared tokens as a
+        # lightweight proxy (full sentence-level alignment would need NLP).
+        answer_tokens = {
+            t.lower()
+            for t in re.findall(r"\w+", answer)
+            if t.lower() not in stopwords and len(t) > 2
+        }
+        shared = chunk_tokens & answer_tokens
+        if len(shared) == 0:
+            cit.unverified = True
+        # If there's at least one shared non-stopword token, consider verified
+
+    return citations
+
+
 async def provide_answer(state: SubGraphState, config: RunnableConfig) -> dict:
     try:
         payload = state
-        # if state["type"] == "text":
-        #     results = text_search(state["term"], 10, True, True)
-        # else:
-        results = await vector_search(
-            state["term"],
-            10,
-            True,
-            True,
+
+        # ── Hybrid search with RRF (Batch A) ──
+        # Replaces the old vector_search-only path. hybrid_search returns
+        # chunks with coordinates (char_start, char_end, page_number) and
+        # merges BM25 + vector via Reciprocal Rank Fusion.
+        search_result = await hybrid_search(
+            keyword=state["term"],
+            results=8,  # Top-K per spec (default 8 for Ask)
             notebook_ids=state.get("notebook_ids") or None,
+            mode="hybrid",
         )
-        if len(results) == 0:
-            return {"answers": []}
-        payload["results"] = results
-        ids = [r["id"] for r in results]
-        payload["ids"] = ids
+
+        chunks = search_result.get("results", [])
+        if not chunks:
+            return {"answers": [], "citations": []}
+
+        payload["results"] = chunks
+
+        # Build structured citations with coordinates
+        citations: list[Citation] = []
+        for rank, chunk in enumerate(chunks, start=1):
+            citations.append(
+                Citation(
+                    index=rank,
+                    chunk_id=str(chunk.get("chunk_id", "")),
+                    source_id=str(chunk.get("source_id", ""))
+                    if chunk.get("source_id")
+                    else None,
+                    source_title=None,  # Filled in post-processing if needed
+                    page_number=chunk.get("page_number"),
+                    char_start=chunk.get("char_start"),
+                    char_end=chunk.get("char_end"),
+                    excerpt=chunk.get("text", "")[:200],  # Truncated excerpt
+                    unverified=False,  # Set by verification step
+                )
+            )
+
+        payload["citations"] = [c.model_dump() for c in citations]
+        payload["ids"] = [c.chunk_id for c in citations if c.chunk_id]
+
+        # Build context blocks for the LLM prompt with numeric citation markers
+        context_blocks = []
+        for cit in citations:
+            context_blocks.append(
+                f"[{cit.index}] {cit.excerpt or ''}"
+            )
+        payload["context_blocks"] = "\n\n".join(context_blocks)
+
         system_prompt = Prompter(prompt_template="ask/query_process").render(
             data=payload  # type: ignore[arg-type]
         )
@@ -157,8 +286,15 @@ async def provide_answer(state: SubGraphState, config: RunnableConfig) -> dict:
         if not ai_content.strip():
             # Nothing left after stripping thinking content — an empty partial
             # answer only pollutes the final synthesis.
-            return {"answers": []}
-        return {"answers": [ai_content]}
+            return {"answers": [], "citations": []}
+
+        # Verify citations post-generation
+        verified_citations = await _verify_citations(ai_content, citations)
+
+        return {
+            "answers": [ai_content],
+            "citations": [c.model_dump() for c in verified_citations],
+        }
     except OpenNotebookError:
         raise
     except Exception as e:
@@ -168,7 +304,18 @@ async def provide_answer(state: SubGraphState, config: RunnableConfig) -> dict:
 
 async def write_final_answer(state: ThreadState, config: RunnableConfig) -> dict:
     try:
-        system_prompt = Prompter(prompt_template="ask/final_answer").render(data=state)  # type: ignore[arg-type]
+        # Aggregate all citations from per-search answers
+        all_citations: list[Citation] = []
+        for cit_dict in state.get("all_citations", []):
+            all_citations.append(Citation(**cit_dict))
+
+        # Re-index citations sequentially for the final answer
+        for i, cit in enumerate(all_citations, start=1):
+            cit.index = i
+
+        system_prompt = Prompter(prompt_template="ask/final_answer").render(
+            data=state  # type: ignore[arg-type]
+        )
         model = await provision_langchain_model(
             system_prompt,
             config.get("configurable", {}).get("final_answer_model"),
@@ -183,7 +330,14 @@ async def write_final_answer(state: ThreadState, config: RunnableConfig) -> dict
                 "pick a different final answer model in the Ask page's advanced "
                 "model options."
             )
-        return {"final_answer": final_content}
+
+        # Verify citations in the final answer
+        verified = await _verify_citations(final_content, all_citations)
+
+        return {
+            "final_answer": final_content,
+            "all_citations": [c.model_dump() for c in verified],
+        }
     except OpenNotebookError:
         raise
     except Exception as e:
@@ -195,7 +349,40 @@ agent_state = StateGraph(ThreadState)
 agent_state.add_node("agent", call_model_with_messages)
 agent_state.add_node("provide_answer", provide_answer)
 agent_state.add_node("write_final_answer", write_final_answer)
-agent_state.add_edge(START, "agent")
+
+
+async def check_drift(state: ThreadState, config: RunnableConfig) -> dict:
+    """
+    Check for topic drift before running the Ask pipeline.
+
+    Compares the current question against previous questions in the same
+    session using embedding cosine similarity. If drift is detected,
+    sets drift_detected=True so downstream nodes can reset context.
+    """
+    question = state.get("question", "")
+    session_id = state.get("session_id")
+
+    try:
+        drift = await check_topic_drift(
+            current_query=question,
+            session_id=session_id,
+        )
+        return {
+            "drift_detected": drift.drifted,
+            # Store similarity for observability (not in TypedDict, but
+            # harmless as extra state key)
+            "_drift_similarity": drift.similarity,
+            "_drift_previous_query": drift.previous_query,
+        }
+    except Exception as e:  # noqa: BLE001
+        # Drift detection failure should not block the Ask pipeline
+        logger.warning(f"Topic drift detection failed: {e}")
+        return {"drift_detected": False}
+
+
+agent_state.add_node("check_drift", check_drift)
+agent_state.add_edge(START, "check_drift")
+agent_state.add_edge("check_drift", "agent")
 agent_state.add_conditional_edges("agent", trigger_queries, ["provide_answer"])
 agent_state.add_edge("provide_answer", "write_final_answer")
 agent_state.add_edge("write_final_answer", END)

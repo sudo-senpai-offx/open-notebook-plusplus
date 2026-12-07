@@ -1,0 +1,42 @@
+# ON++ Orchestrator Configuration
+#
+# Copy to orchestrator.local.yaml and fill in your values.
+# Environment variables override these values.
+
+notion:
+  # Notion integration token (Internal Integration)
+  token: "${NOTION_TOKEN:-}"
+  # Database ID to watch for new pages
+  database_id: "${NOTION_DATABASE_ID:-}"
+
+onpp:
+  # API base URL
+  api_base: "${ONPP_API_BASE:-http://127.0.0.1:5055/api}"
+  # Auth token (Bearer)
+  auth_token: "${ONPP_AUTH_TOKEN:-eeUf2oJkuQBT1ma9ngtNUfny1k6n}"
+  # Default notebook ID for course/source creation
+  notebook_id: "${ONPP_NOTEBOOK_ID:-}"
+  # Default course title
+  course_title: "${COURSE_TITLE:-}"
+
+lms:
+  # LMS API URL for SCORM push
+  api_url: "${LMS_API_URL:-}"
+  # LMS auth token
+  token: "${LMS_TOKEN:-}"
+
+services:
+  surreal:
+    port: "${SURREAL_PORT:-8000}"
+    user: "${SURREAL_USER:-root}"
+    password: "${SURREAL_PASSWORD:-root}"
+  ollama:
+    port: "${OLLAMA_PORT:-11434}"
+  api:
+    port: "${API_PORT:-5055}"
+
+orchestrator:
+  state_dir: "${STATE_DIR:-./open_notebook/orchestrator/state}"
+  workflows_dir: "${WORKFLOWS_DIR:-./open_notebook/orchestrator/manifests}"
+  log_file: "${LOG_FILE:-./no-setsid.log}"
+  poll_interval: "${POLL_INTERVAL:-60}"

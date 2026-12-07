@@ -37,25 +37,52 @@ DEEPSEEK_BASE_URL = "https://chat.deepseek.com"
 COMPLETION_PATH = "/api/v0/chat/completion"
 
 # Headers that the DeepSeek web frontend sends with every request.
+# Updated to match the live DeepSeek web client (v2.8.0, Chrome 156).
 _BASE_HEADERS = {
     "accept": "*/*",
-    "accept-language": "en-US,en;q=0.9",
+    "accept-encoding": "gzip, deflate, br, zstd",
+    "accept-language": "en-US,en;q=0.9,ja;q=0.8,ms;q=0.7,zh-CN;q=0.6,zh-TW;q=0.5,zh;q=0.4",
+    "cache-control": "no-cache",
     "content-type": "application/json",
     "origin": DEEPSEEK_BASE_URL,
+    "pragma": "no-cache",
+    "priority": "u=1, i",
     "referer": DEEPSEEK_BASE_URL + "/",
+    "sec-ch-ua": '"Not:A-Brand";v="8", "Chromium";v="156", "Google Chrome";v="156"',
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": '"Linux"',
     "sec-fetch-dest": "empty",
     "sec-fetch-mode": "cors",
     "sec-fetch-site": "same-origin",
     "x-app-version": "20241129.1",
     "x-client-bundle-id": "com.deepseek.chat",
-    "x-client-locale": "en",
+    "x-client-locale": "en_US",
     "x-client-platform": "web",
-    "x-client-version": "2.7.0",
+    "x-client-timezone-offset": "28800",
+    "x-client-version": "2.8.0",
     "user-agent": (
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
+        "(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
     ),
 }
+
+
+def _device_headers() -> Dict[str, str]:
+    """Return device-specific headers that DeepSeek requires.
+
+    The DeepSeek web frontend now sends ``x-device-id`` and may use it
+    (along with session cookies) to derive the ``x-hif-dliq`` and
+    ``x-hif-leim`` anti-bot tokens. A stable device ID is generated
+    once and cached on the instance.
+    """
+    import uuid
+
+    if not hasattr(_device_headers, "_device_id"):
+        _device_headers._device_id = str(uuid.uuid4())  # type: ignore[attr-defined]
+    return {
+        "x-device-id": _device_headers._device_id,  # type: ignore[attr-defined]
+        "x-device-model": "",
+    }
 
 
 def pow_solver_available() -> bool:
@@ -129,14 +156,17 @@ class DeepSeekDirectService:
         self.authorization_token = authorization_token
         self._session: Optional[requests.Session] = None
         self._chat_session_id: Optional[str] = None
+        # Cache that settings preflight has been called for this session
+        self._settings_preflight_done: bool = False
 
     def _get_session(self) -> requests.Session:
         if self._session is None:
             sess = requests.Session()
             sess.headers.update(_BASE_HEADERS)
+            sess.headers.update(_device_headers())
             if self.ds_session_id:
                 # A pasted DevTools cookie string ("a=1; b=2") carries more
-                # than ds_session_id: aws-waf-token and smidV2 matter too.
+                # than ds_session_id.
                 if "=" in self.ds_session_id:
                     for pair in self.ds_session_id.split(";"):
                         name, _, value = pair.strip().partition("=")
@@ -145,16 +175,30 @@ class DeepSeekDirectService:
                 else:
                     sess.cookies.set("ds_session_id", self.ds_session_id)
             if self.authorization_token:
-                sess.headers["authorization"] = self.authorization_token
+                # Strip leading/trailing whitespace — tokens copied from
+                # browser DevTools often include accidental spaces
+                sess.headers["authorization"] = "Bearer " + self.authorization_token.strip()
             self._session = sess
         return self._session
 
-    def _ensure_chat_session(self) -> bool:
-        """Create a chat session on DeepSeek's web backend."""
+    def _ensure_chat_session(self, chat_session_id: Optional[str] = None) -> bool:
+        """Create or reuse a chat session on DeepSeek's web backend.
+
+        If ``chat_session_id`` is provided, it is reused directly instead of
+        creating a new conversation. Otherwise a new session is created and
+        stored on this instance.
+        """
+        if chat_session_id:
+            # Strip SurrealDB record ID prefix (e.g. "chat_session:xxx") —
+            # DeepSeek-web expects a plain UUID.
+            self._chat_session_id = chat_session_id.split(":", 1)[-1] if ":" in chat_session_id else chat_session_id
+            return True
         if self._chat_session_id:
             return True
         try:
             sess = self._get_session()
+            # DeepSeek requires settings endpoint to be called first
+            self._ensure_settings()
             url = f"{DEEPSEEK_BASE_URL}/api/v0/chat_session/create"
             resp = sess.post(url, json={"character_id": None}, timeout=30)
             if resp.status_code == 200:
@@ -173,9 +217,37 @@ class DeepSeekDirectService:
             logger.warning(f"DeepSeek chat session creation error: {exc}")
             return False
 
+    def _ensure_settings(self, timeout: float = 30.0) -> None:
+        """Call the settings endpoint first — DeepSeek requires this before
+        PoW challenge or chat session creation will succeed.
+
+        The settings call sets internal state (cookies/tokens) that the
+        downstream endpoints depend on. Without it, ``create_pow_challenge``
+        returns ``{"code": 40002, "msg": "Missing Token"}``.
+
+        Called once per session instance to avoid redundant HTTP requests.
+        """
+        if self._settings_preflight_done:
+            return
+        try:
+            sess = self._get_session()
+            # Generate a device ID for the ``did`` query parameter
+            import uuid
+            did = str(uuid.uuid4())
+            sess.get(
+                f"{DEEPSEEK_BASE_URL}/api/v0/client/settings",
+                params={"did": did, "scope": "main"},
+                timeout=timeout,
+            )
+            self._settings_preflight_done = True
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"DeepSeek settings preflight error: {exc}")
+
     def _pow_header(self, timeout: float = 30.0) -> Optional[str]:
         """Fetch a challenge and return the solved ``x-ds-pow-response``."""
         sess = self._get_session()
+        # DeepSeek requires the settings endpoint to be called first
+        self._ensure_settings(timeout)
         resp = sess.post(
             f"{DEEPSEEK_BASE_URL}/api/v0/chat/create_pow_challenge",
             json={"target_path": COMPLETION_PATH},
@@ -204,17 +276,37 @@ class DeepSeekDirectService:
         the attachment.
         """
         try:
+            # DeepSeek-web requires a chat session context for file uploads.
+            if not self._ensure_chat_session():
+                logger.warning(
+                    f"Cannot create DeepSeek chat session for file upload: {file_path}"
+                )
+                return None
+
             sess = self._get_session()
             url = f"{DEEPSEEK_BASE_URL}/api/v0/file/upload"
 
             name = filename or os.path.basename(file_path)
+            # Use a sensible content type based on extension so DeepSeek
+            # can handle images and other binary files correctly.
+            ext = os.path.splitext(name)[1].lower()
+            content_type = {
+                ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+                ".png": "image/png",
+                ".gif": "image/gif",
+                ".webp": "image/webp",
+                ".pdf": "application/pdf",
+                ".txt": "text/plain",
+                ".md": "text/markdown",
+            }.get(ext, "application/octet-stream")
             with open(file_path, "rb") as f:
-                files = {"file": (name, f, "application/octet-stream")}
+                files = {"file": (name, f, content_type)}
                 resp = sess.post(url, files=files, timeout=timeout)
 
             if resp.status_code != 200:
                 logger.warning(
-                    f"DeepSeek file upload failed: HTTP {resp.status_code}"
+                    f"DeepSeek file upload failed: HTTP {resp.status_code} for {name}"
                 )
                 return None
 
@@ -222,12 +314,18 @@ class DeepSeekDirectService:
             if data.get("code") == 0:
                 biz = data.get("data", {}).get("biz_data", {})
                 file_info = biz.get("file") or {}
-                return file_info.get("id")
+                file_id = file_info.get("id")
+                if file_id:
+                    logger.info(f"DeepSeek file uploaded: {name} -> {file_id}")
+                return file_id
 
-            logger.warning(f"DeepSeek file upload returned code {data.get('code')}")
+            logger.warning(
+                f"DeepSeek file upload returned code {data.get('code')} "
+                f"for {name}: {data.get('msg') or data.get('biz_msg') or ''}"
+            )
             return None
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"DeepSeek file upload exception: {exc}")
+            logger.warning(f"DeepSeek file upload exception for {name}: {exc}")
             return None
 
     def send_message(
@@ -236,11 +334,13 @@ class DeepSeekDirectService:
         thinking_enabled: bool = False,
         timeout: float = 120.0,
         ref_file_ids: Optional[List[str]] = None,
+        chat_session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Send a message to DeepSeek-web and return the response.
 
         Returns a dict with keys:
           - response: str | None — the AI response text
+          - chat_session_id: str | None — the DeepSeek web chat session id used
           - error: str | None — error message if any
           - manual_login_required: bool — session credentials may be invalid
           - rate_limited: bool — DeepSeek rate-limited the request
@@ -250,6 +350,7 @@ class DeepSeekDirectService:
         if not self.ds_session_id or not self.authorization_token:
             return {
                 "response": None,
+                "chat_session_id": self._chat_session_id,
                 "error": (
                     "DeepSeek-web session credentials not configured. "
                     "Log in to chat.deepseek.com in a browser, then enter "
@@ -262,9 +363,10 @@ class DeepSeekDirectService:
             }
 
         # 1. Ensure chat session exists
-        if not self._ensure_chat_session():
+        if not self._ensure_chat_session(chat_session_id=chat_session_id):
             return {
                 "response": None,
+                "chat_session_id": self._chat_session_id,
                 "error": "Cannot create DeepSeek chat session — session may be expired.",
                 "manual_login_required": True,
                 "rate_limited": False,
@@ -277,6 +379,7 @@ class DeepSeekDirectService:
         if not pow_header:
             return {
                 "response": None,
+                "chat_session_id": self._chat_session_id,
                 "error": (
                     "DeepSeek-web issued a Proof-of-Work challenge that could "
                     "not be solved. Install the solver: pip install deepseek-pow "
@@ -322,6 +425,7 @@ class DeepSeekDirectService:
             if resp.status_code == 401:
                 return {
                     "response": None,
+                    "chat_session_id": self._chat_session_id,
                     "error": "DeepSeek-web session expired or invalid credentials.",
                     "manual_login_required": True,
                     "rate_limited": False,
@@ -332,6 +436,7 @@ class DeepSeekDirectService:
             if resp.status_code == 429:
                 return {
                     "response": None,
+                    "chat_session_id": self._chat_session_id,
                     "error": "DeepSeek-web rate limited.",
                     "manual_login_required": False,
                     "rate_limited": True,
@@ -342,6 +447,7 @@ class DeepSeekDirectService:
             if resp.status_code != 200:
                 return {
                     "response": None,
+                    "chat_session_id": self._chat_session_id,
                     "error": (
                         f"DeepSeek-web error: HTTP {resp.status_code} — "
                         f"{resp.text[:500]}"
@@ -359,6 +465,7 @@ class DeepSeekDirectService:
                 # with HTTP 200, e.g. {"code":40300,"msg":"MISSING_HEADER"}.
                 return {
                     "response": None,
+                    "chat_session_id": self._chat_session_id,
                     "error": self._describe_json_error(body),
                     "manual_login_required": "invalid chat session" in body
                     or "expired" in body.lower(),
@@ -367,11 +474,13 @@ class DeepSeekDirectService:
                     "pow_solved": True,
                 }
 
-            response_text = self._read_sse(resp)
+            response_text, thinking_text = self._read_sse(resp)
 
-            if not response_text:
+            if not response_text and not thinking_text:
                 return {
                     "response": None,
+                    "chat_session_id": self._chat_session_id,
+                    "thinking": None,
                     "error": "Empty response from DeepSeek-web.",
                     "manual_login_required": False,
                     "rate_limited": False,
@@ -380,7 +489,9 @@ class DeepSeekDirectService:
                 }
 
             return {
-                "response": response_text,
+                "response": response_text or None,
+                "chat_session_id": self._chat_session_id,
+                "thinking": thinking_text or None,
                 "error": None,
                 "manual_login_required": False,
                 "rate_limited": False,
@@ -391,6 +502,7 @@ class DeepSeekDirectService:
         except requests.Timeout:
             return {
                 "response": None,
+                "chat_session_id": self._chat_session_id,
                 "error": f"DeepSeek-web request timed out after {timeout}s.",
                 "manual_login_required": False,
                 "rate_limited": False,
@@ -401,6 +513,7 @@ class DeepSeekDirectService:
             logger.error(f"DeepSeek-direct error: {exc}")
             return {
                 "response": None,
+                "chat_session_id": self._chat_session_id,
                 "error": f"DeepSeek-direct service error: {exc}",
                 "manual_login_required": False,
                 "rate_limited": False,
@@ -422,7 +535,7 @@ class DeepSeekDirectService:
         return f"DeepSeek-web rejected the request (code {code}): {detail}"
 
     @staticmethod
-    def _read_sse(resp: requests.Response) -> str:
+    def _read_sse(resp: requests.Response) -> tuple[str, str]:
         """Reassemble the assistant's text from DeepSeek's SSE stream.
 
         The stream sends a full snapshot once (``{"v": {"response": ...}}``)
@@ -435,8 +548,13 @@ class DeepSeekDirectService:
         answer at the first continuation - "one two three four five" came
         back as "one two".
 
-        Only ``RESPONSE`` fragments are kept; ``THINK`` fragments are the
-        model's reasoning and are not part of the answer.
+        Both ``RESPONSE`` and ``THINK`` fragments are tracked. ``THINK``
+        fragments are the model's reasoning (extended thinking tokens) and
+        are returned separately so the frontend can display them.
+
+        Returns:
+            (response_text, thinking_text) — both stripped of thinking tags,
+            thinking_text may be empty when no reasoning fragments appear.
 
         With thinking enabled the snapshot can carry only a ``THINK``
         fragment and the answer arrives later as a whole fragment via
@@ -447,6 +565,7 @@ class DeepSeekDirectService:
         fragments: Dict[str, List[str]] = {}
         order: List[str] = []
         response_fragment_ids: set[str] = set()
+        think_fragment_ids: set[str] = set()
         # Concrete path of the last fragment a patch wrote to. It is the
         # only safe target for the p-less continuation events; ``None``
         # until something has been written.
@@ -468,8 +587,11 @@ class DeepSeekDirectService:
                 fragments[fid] = [content]
             else:
                 fragments[fid].append(content)
-            if fragment.get("type") == "RESPONSE":
+            frag_type = fragment.get("type")
+            if frag_type == "RESPONSE":
                 response_fragment_ids.add(fid)
+            elif frag_type == "THINK":
+                think_fragment_ids.add(fid)
             return content_path(fid)
 
         def apply_patch(path: str, op: str, value: Any) -> Optional[str]:
@@ -554,19 +676,28 @@ class DeepSeekDirectService:
             if payload.get("p") == "response/status" and payload.get("v") == "FINISHED":
                 break
 
-        # When the snapshot never named fragment types, fall back to every
-        # fragment: an untyped stream is better than an empty answer.
-        selected = response_fragment_ids or set(order)
-        return "".join(
-            "".join(fragments[fid]) for fid in order if fid in selected
+        # Build response text from RESPONSE fragments (fall back to all if none typed).
+        selected_response = response_fragment_ids or set(order)
+        response_text = "".join(
+            "".join(fragments[fid]) for fid in order if fid in selected_response
         ).strip()
+
+        # Build thinking text from THINK fragments.
+        thinking_text = "".join(
+            "".join(fragments[fid]) for fid in order if fid in think_fragment_ids
+        ).strip()
+
+        return response_text, thinking_text
 
 
 # Singleton instance (credentials set via configure())
 deepseek_direct_service = DeepSeekDirectService()
 
 
-def configure(ds_session_id: str, authorization_token: str) -> None:
+def configure(
+    ds_session_id: str,
+    authorization_token: str,
+) -> None:
     """Configure the singleton with session credentials."""
     deepseek_direct_service.ds_session_id = ds_session_id
     deepseek_direct_service.authorization_token = authorization_token

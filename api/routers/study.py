@@ -14,9 +14,9 @@ from fastapi import APIRouter, HTTPException, Query
 from loguru import logger
 from pydantic import BaseModel, Field
 
-from open_notebook.database.repository import repo_query
+from open_notebook.database.repository import ensure_record_id, repo_query
 from open_notebook.domain.focus import FocusSession, FocusStatus
-from open_notebook.domain.notebook import Source
+from open_notebook.domain.notebook import Note, Notebook, Source
 from open_notebook.domain.study_block import StudyBlock, BlockStatus, BlockType
 from open_notebook.exceptions import InvalidInputError, NotFoundError
 from open_notebook.metrics.summary import compute_summary, build_summary
@@ -686,6 +686,9 @@ class FlashcardGenerateResponse(BaseModel):
     skipped: int
     cards: List[Dict[str, Any]] = Field(default_factory=list)
     error: Optional[str] = None
+    provider_used: Optional[str] = None
+    artifact_tier_used: Optional[str] = None
+    latency_ms: Optional[int] = None
 
 
 @router.post("/generate-flashcards", response_model=FlashcardGenerateResponse)
@@ -702,6 +705,22 @@ async def generate_flashcards_from_source(request: FlashcardGenerateRequest):
         source = await Source.get(request.source_id)
         if not source:
             raise HTTPException(status_code=404, detail=f"Source {request.source_id} not found")
+
+        # Lock check: blocked if notebook is locked
+        src_nb_id = source.notebook_id
+        if src_nb_id is not None:
+            if hasattr(src_nb_id, "table_name"):
+                src_nb_id = f"{src_nb_id.table_name}:{src_nb_id.record_id}"
+            else:
+                src_nb_id = str(src_nb_id)
+            from open_notebook.domain.notebook import Notebook
+
+            nb = await Notebook.get(src_nb_id)
+            if nb and nb.status == "locked":
+                raise HTTPException(
+                    status_code=403,
+                    detail="Notebook is locked — card generation blocked. Unlock in notebook settings.",
+                )
 
         text = source.full_text or ""
         if not text or not text.strip():
@@ -747,6 +766,9 @@ async def generate_flashcards_from_source(request: FlashcardGenerateRequest):
             generated=len(card_dicts),
             skipped=0,
             cards=card_dicts,
+            provider_used=result.provider_used,
+            artifact_tier_used=result.artifact_tier_used,
+            latency_ms=result.latency_ms,
         )
     except HTTPException:
         raise
@@ -755,3 +777,203 @@ async def generate_flashcards_from_source(request: FlashcardGenerateRequest):
         logger.exception(f"flashcard generation failed: {e}")
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Failed to generate flashcards: {str(e)}")
+
+
+# ── Source → Note with citation ─────────────────────────────────────────
+
+
+class NoteFromSourceRequest(BaseModel):
+    source_id: str = Field(..., description="Source ID to create note from")
+    notebook_id: str = Field(..., description="Notebook ID to save the note into")
+    title: Optional[str] = Field(None, description="Note title (defaults to source title)")
+    content: Optional[str] = Field(None, description="Note content (defaults to source summary)")
+    cue_questions: Optional[str] = Field(None, description="Cornell Notes cue questions")
+    summary: Optional[str] = Field(None, description="Cornell Notes summary")
+    citation: Optional[str] = Field(None, description="Custom citation text")
+
+
+class NoteFromSourceResponse(BaseModel):
+    ok: bool
+    note_id: Optional[str] = None
+    title: Optional[str] = None
+    error: Optional[str] = None
+
+
+@router.post("/notes/from-source", response_model=NoteFromSourceResponse)
+async def create_note_from_source(request: NoteFromSourceRequest):
+    """Create a Cornell Note from a source with citation back to the source.
+
+    Used for quick-note creation during flashcard review. The note is linked
+    to both the source (source_id) and the notebook, preserving provenance.
+    """
+    try:
+        source = await Source.get(request.source_id)
+        if not source:
+            raise HTTPException(
+                status_code=404, detail=f"Source {request.source_id} not found"
+            )
+
+        note = Note(
+            title=request.title or source.title or "Untitled note",
+            content=request.content or source.full_text or "",
+            note_type="human",
+            source_id=request.source_id,
+            source_citation=request.citation or (
+                f"{source.title or 'Untitled source'} — source:{request.source_id}"
+            ),
+            cue_questions=request.cue_questions,
+            summary=request.summary,
+        )
+        await note.save()
+        await note.add_to_notebook(request.notebook_id)
+
+        return NoteFromSourceResponse(
+            ok=True,
+            note_id=str(note.id),
+            title=note.title,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"create note from source failed: {e}")
+        raise HTTPException(
+            status_code=500, detail=f"Failed to create note from source: {str(e)}"
+        )
+
+
+# ── Batch flashcard generation ──────────────────────────────────────────
+
+
+class BatchFlashcardGenerateRequest(BaseModel):
+    notebook_id: str = Field(..., description="Notebook ID to generate cards for")
+    source_ids: Optional[List[str]] = Field(
+        None, description="Specific source IDs (all notebook sources if omitted)"
+    )
+    count: int = Field(default=20, ge=1, le=50, description="Cards per source")
+    card_type: str = Field(default="basic", pattern="^(basic|cloze)$")
+    artifact_tier: str = Field(default="dense_facts")
+
+
+class BatchFlashcardGenerateResponse(BaseModel):
+    ok: bool
+    total_sources: int
+    total_generated: int
+    total_skipped: int
+    results: List[Dict[str, Any]] = Field(default_factory=list)
+    errors: List[Dict[str, str]] = Field(default_factory=list)
+
+
+@router.post("/generate-flashcards-batch", response_model=BatchFlashcardGenerateResponse)
+async def generate_flashcards_batch(request: BatchFlashcardGenerateRequest):
+    """Generate flashcards for multiple sources in a notebook.
+
+    Iterates over all sources in the notebook (or specified source_ids)
+    and generates flashcards for each. Returns per-source results.
+    """
+    try:
+        # Lock check: blocked if notebook is locked
+        from open_notebook.domain.notebook import Notebook
+
+        nb = await Notebook.get(request.notebook_id)
+        if nb and nb.status == "locked":
+            raise HTTPException(
+                status_code=403,
+                detail="Notebook is locked — card generation blocked. Unlock in notebook settings.",
+            )
+
+        # Resolve source list
+        if request.source_ids:
+            source_ids = request.source_ids
+        else:
+            # Query sources directly by notebook_id field (reliable, not graph edges)
+            src_rows = await repo_query(
+                "SELECT id FROM source WHERE notebook_id = $nid",
+                {"nid": ensure_record_id(request.notebook_id)},
+            )
+            source_ids = [str(row.get("id", "")) for row in src_rows if row.get("id")]
+
+        if not source_ids:
+            return BatchFlashcardGenerateResponse(
+                ok=True,
+                total_sources=0,
+                total_generated=0,
+                total_skipped=0,
+                results=[],
+                errors=[],
+            )
+
+        results = []
+        errors = []
+        total_generated = 0
+        total_skipped = 0
+
+        for source_id in source_ids:
+            try:
+                source = await Source.get(source_id)
+                if not source:
+                    errors.append({
+                        "source_id": source_id,
+                        "error": "Source not found",
+                    })
+                    continue
+
+                text = source.full_text or ""
+                if not text or not text.strip():
+                    results.append({
+                        "source_id": source_id,
+                        "source_title": source.title or "Untitled",
+                        "generated": 0,
+                        "skipped": 0,
+                        "error": "No extractable text",
+                    })
+                    continue
+
+                result = await flashcard_generator.generate(
+                    text,
+                    notebook_id=request.notebook_id,
+                    source_id=source_id,
+                    language=source.language or "en",
+                    card_type=request.card_type,  # type: ignore[arg-type]
+                    count=request.count,
+                    artifact_tier=request.artifact_tier,  # type: ignore[arg-type]
+                )
+
+                if result.ok:
+                    total_generated += result.count
+                    total_skipped += result.skipped_duplicates
+                    results.append({
+                        "source_id": source_id,
+                        "source_title": source.title or "Untitled",
+                        "generated": result.count,
+                        "skipped": result.skipped_duplicates,
+                        "provider_used": result.provider_used,
+                        "artifact_tier_used": result.artifact_tier_used,
+                        "latency_ms": result.latency_ms,
+                    })
+                else:
+                    errors.append({
+                        "source_id": source_id,
+                        "error": result.error or "Generation failed",
+                    })
+
+            except Exception as e:
+                errors.append({
+                    "source_id": source_id,
+                    "error": str(e),
+                })
+
+        return BatchFlashcardGenerateResponse(
+            ok=len(errors) == 0,
+            total_sources=len(source_ids),
+            total_generated=total_generated,
+            total_skipped=total_skipped,
+            results=results,
+            errors=errors,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"batch flashcard generation failed: {e}")
+        raise HTTPException(
+            status_code=500, detail=f"Batch generation failed: {str(e)}"
+        )

@@ -19,7 +19,9 @@ router = APIRouter()
 
 class QuotaProviderUpdate(BaseModel):
     limit: int = Field(..., ge=0, description="Request limit; 0 = unlimited")
-    reset_at: Optional[str] = Field(None, description="ISO timestamp when the limit resets")
+    reset_at: Optional[str] = Field(
+        None, description="ISO timestamp when the limit resets"
+    )
 
 
 class QuotaStatusResponse(BaseModel):

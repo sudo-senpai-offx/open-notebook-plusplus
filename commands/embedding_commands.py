@@ -1,3 +1,4 @@
+import hashlib
 import time
 from typing import (
     Any,
@@ -22,7 +23,7 @@ from open_notebook.exceptions import (
     NotFoundError,
 )
 from open_notebook.scheduler.submit import submit_held
-from open_notebook.utils.chunking import ContentType, chunk_text, detect_content_type
+from open_notebook.utils.chunking import ContentType, chunk_text, chunk_text_with_coords, detect_content_type
 from open_notebook.utils.embedding import generate_embedding, generate_embeddings
 from open_notebook.utils.job_control import (
     Heartbeat,
@@ -351,24 +352,85 @@ async def embed_source_command(input_data: EmbedSourceInput) -> EmbedSourceOutpu
         if not source.full_text or not source.full_text.strip():
             raise ValueError(f"Source '{input_data.source_id}' has no text to embed")
 
-        # 2. DELETE existing embeddings (idempotency)
-        logger.debug(f"Deleting existing embeddings for source {input_data.source_id}")
-        await repo_query(
-            "DELETE source_embedding WHERE source = $source_id",
-            {"source_id": ensure_record_id(input_data.source_id)},
+        # ── Content-hash gating (Batch A: embedding freshness) ──
+        # Compute the current content hash and compare with the stored one.
+        # If they match, the content hasn't changed since the last embed —
+        # skip re-embedding to avoid redundant Ollama calls and duplicate
+        # source_chunk rows. If they differ, update the hash and proceed.
+        current_content_hash = hashlib.sha256(
+            source.full_text.encode("utf-8")
+        ).hexdigest()
+        stored_hash = getattr(source, "content_hash", None)
+        if stored_hash == current_content_hash:
+            logger.info(
+                f"Source {input_data.source_id} content unchanged "
+                f"(hash={current_content_hash[:12]}...) — skipping re-embedding"
+            )
+            return {"chunks_created": 0, "skipped": True}, ": content unchanged"
+        # Update the stored hash so future calls can skip if unchanged
+        source.content_hash = current_content_hash
+        await source.save()
+        logger.info(
+            f"Source {input_data.source_id} content changed "
+            f"(old={stored_hash[:12] if stored_hash else 'none'}... "
+            f"new={current_content_hash[:12]}...) — re-embedding"
         )
 
-        # 3. Detect content type from file path if available
+        # 2. Determine embedding model name for source_chunk records
+        embedding_model_name: Optional[str] = None
+        try:
+            from open_notebook.ai.models import model_manager
+
+            emb_model = await model_manager.get_embedding_model()
+            if emb_model is not None:
+                embedding_model_name = str(emb_model.id)
+        except Exception:  # noqa: BLE001
+            logger.debug("Could not resolve embedding model name")
+
+        # 3. Detect page boundaries from form-feed (\f) markers
+        # page_number = 1 + number of \f characters before char_start
+        page_boundaries: List[int] = [0]
+        for i, ch in enumerate(source.full_text):
+            if ch == "\f":
+                page_boundaries.append(i + 1)
+
+        def _page_for_char(char_pos: int) -> Optional[int]:
+            """Return 1-based page number for a character position."""
+            page = 1
+            for boundary in page_boundaries:
+                if char_pos >= boundary:
+                    page += 1
+                else:
+                    break
+            return page
+
+        # 4. DELETE existing embeddings and chunks (idempotency)
+        source_id_rid = ensure_record_id(input_data.source_id)
+        logger.debug(f"Deleting existing embeddings/chunks for source {input_data.source_id}")
+        await repo_query(
+            "DELETE source_embedding WHERE source = $source_id",
+            {"source_id": source_id_rid},
+        )
+        await repo_query(
+            "DELETE source_chunk WHERE source_id = $source_id",
+            {"source_id": source_id_rid},
+        )
+
+        # 5. Detect content type from file path if available
         file_path = source.asset.file_path if source.asset else None
         content_type = detect_content_type(source.full_text, file_path)
         logger.debug(f"Detected content type: {content_type.value}")
 
-        # 4. Chunk text using appropriate splitter
-        chunks = chunk_text(source.full_text, content_type=content_type)
-        total_chunks = len(chunks)
+        # 6. Chunk text with coordinates using appropriate splitter
+        chunk_infos = chunk_text_with_coords(
+            source.full_text, content_type=content_type, file_path=file_path
+        )
+        total_chunks = len(chunk_infos)
+
+        chunk_texts = [ci["text"] for ci in chunk_infos]
 
         # Log chunk statistics for debugging
-        chunk_sizes = [len(c) for c in chunks]
+        chunk_sizes = [len(c) for c in chunk_texts]
         logger.info(
             f"Created {total_chunks} chunks for source {input_data.source_id} "
             f"(sizes: min={min(chunk_sizes) if chunk_sizes else 0}, "
@@ -379,47 +441,80 @@ async def embed_source_command(input_data: EmbedSourceInput) -> EmbedSourceOutpu
         if total_chunks == 0:
             raise ValueError("No chunks created after splitting text")
 
-        # 5. Generate embeddings for all chunks in batches
+        # 7. Generate embeddings for all chunks in batches
         cmd_id = get_command_id(input_data)
         logger.debug(f"Generating embeddings for {total_chunks} chunks")
-        embeddings = await generate_embeddings(chunks, command_id=cmd_id)
+        embeddings = await generate_embeddings(chunk_texts, command_id=cmd_id)
 
         # Verify we got embeddings for all chunks
-        if len(embeddings) != len(chunks):
+        if len(embeddings) != len(chunk_infos):
             raise ValueError(
                 f"Embedding count mismatch: got {len(embeddings)} embeddings "
-                f"for {len(chunks)} chunks"
+                f"for {total_chunks} chunks"
             )
 
-        # 6. Bulk INSERT source_embedding records
-        records = [
-            {
-                "source": ensure_record_id(input_data.source_id),
-                "order": idx,
-                "content": chunk,
-                "embedding": embedding,
-            }
-            for idx, (chunk, embedding) in enumerate(zip(chunks, embeddings))
-        ]
+        # 8. Build records for both source_embedding (back-compat) and
+        # source_chunk (canonical, with coordinates + index_generation)
+        source_embedding_records: List[Dict[str, Any]] = []
+        source_chunk_records: List[Dict[str, Any]] = []
 
-        logger.debug(f"Inserting {len(records)} source_embedding records")
+        for idx, (chunk_info, embedding) in enumerate(zip(chunk_infos, embeddings)):
+            chunk = chunk_info["text"]
+            text_hash = hashlib.sha256(chunk.encode("utf-8")).hexdigest()[:16]
+
+            # source_embedding record (existing schema, back-compat)
+            source_embedding_records.append(
+                {
+                    "source": source_id_rid,
+                    "order": idx,
+                    "content": chunk,
+                    "embedding": embedding,
+                }
+            )
+
+            # source_chunk record (canonical, Batch A schema)
+            source_chunk_records.append(
+                {
+                    "source_id": source_id_rid,
+                    "text": chunk,
+                    "embedding": embedding,
+                    "embedding_model": embedding_model_name,
+                    "text_hash": text_hash,
+                    "chunk_index": idx,
+                    "char_start": chunk_info["char_start"],
+                    "char_end": chunk_info["char_end"],
+                    "page_number": _page_for_char(chunk_info["char_start"]),
+                    "heading_path": None,
+                    "index_generation": 1,
+                }
+            )
+
+        logger.debug(
+            f"Inserting {len(source_embedding_records)} source_embedding + "
+            f"{len(source_chunk_records)} source_chunk records"
+        )
+
         try:
-            await repo_insert("source_embedding", records)
+            await repo_insert("source_embedding", source_embedding_records)
+            await repo_insert("source_chunk", source_chunk_records)
         except Exception:
             # repo_insert writes in batches, so a failure on a later batch
-            # leaves the earlier ones behind. A partial set would mark the
-            # source as embedded while search sees only part of it: remove
-            # them before re-raising (the original error drives retry/stop).
+            # leaves the earlier ones behind. Clean up both tables.
             try:
                 await repo_query(
                     "DELETE source_embedding WHERE source = $source_id",
-                    {"source_id": ensure_record_id(input_data.source_id)},
+                    {"source_id": source_id_rid},
+                )
+                await repo_query(
+                    "DELETE source_chunk WHERE source_id = $source_id",
+                    {"source_id": source_id_rid},
                 )
             except Exception as cleanup_error:
                 logger.error(
-                    f"Failed to clean up partial embeddings for source "
+                    f"Failed to clean up partial embeddings/chunks for source "
                     f"{input_data.source_id}: {cleanup_error}"
                 )
+            raise
             raise
 
         return {"chunks_created": total_chunks}, f": {total_chunks} chunks"

@@ -1,0 +1,837 @@
+{
+  "passport_version": 1,
+  "payload": {
+    "operator": "dev-sudo-senpai",
+    "outputs": {}
+  },
+  "stamps": [
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:34:47.135543Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:35:03.068365Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:35:03.071105Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:35:03.071820Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:38:43.893302Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:38:43.893340Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:38:43.893354Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:38:43.894582Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:38:59.487758Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:38:59.490674Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:38:59.491585Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:09:09.426324Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:09:09.426359Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:09:09.426373Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:09:09.427575Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:09:24.167570Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:09:24.170396Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:09:24.171425Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:19:27.564589Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:19:27.564625Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:19:27.564639Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:19:27.566118Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:19:41.842642Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:19:41.845871Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:19:41.847254Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:24:08.531483Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:24:08.531528Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:24:08.531543Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:24:08.533185Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:24:23.937068Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:24:23.940041Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:24:23.941237Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:29:05.812730Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:29:05.812801Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:29:05.812817Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:29:05.814777Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:29:20.547991Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:29:20.552427Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:29:20.554127Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:34:19.241743Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:34:19.241779Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:34:19.241793Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:34:19.243475Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:34:33.810172Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:34:33.813524Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:34:33.814689Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:39:21.557541Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:39:21.557580Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:39:21.557594Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:39:21.559135Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:39:36.472880Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:39:36.479075Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:39:36.481648Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:44:06.903932Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:44:06.903969Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:44:06.903983Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:44:06.905929Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:44:22.382897Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:44:22.386069Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:44:22.387394Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:54:27.913710Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:54:27.913755Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:54:27.913769Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:54:27.916038Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:54:15.092170Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T16:57:30.146166Z",
+      "message": "Failed after 3 attempts. Last error: timed out\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 103, in handle_request\n    return self._connection.handle_request(request)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/http11.py\", line 136, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/http11.py\", line 106, in handle_request\n    ) = self._receive_response_headers(**kwargs)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/http11.py\", line 177, in _receive_response_headers\n    event = self._receive_event(timeout=timeout)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/http11.py\", line 217, in _receive_event\n    data = self._network_stream.read(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 126, in read\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ReadTimeout: timed out\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 37, in _post\n    resp = client.post(f\"{ONPP_API_BASE}{path}\", headers=_headers(), json=payload)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1144, in post\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ReadTimeout: timed out\n"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:17:27.139633Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:17:27.141972Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:17:42.106507Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:17:42.110951Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:17:42.112379Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:20:33.130807Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:20:33.130844Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:20:33.130858Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:20:33.132722Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:20:48.117474Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:20:48.121192Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:20:48.123438Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:34:30.354340Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:34:30.354388Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:34:30.354402Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:34:30.356759Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:34:45.020547Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:34:45.025163Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:34:45.027015Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:37:50.354653Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:37:50.354688Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:37:50.354702Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:37:50.357115Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:38:06.235824Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:38:06.240878Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:38:06.242708Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:41:21.137853Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:41:21.137896Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:41:21.137910Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:41:21.139951Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:44:10.909714Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:44:26.237007Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:44:26.243063Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:44:26.245526Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:46:55.996063Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:46:55.996100Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:46:55.996114Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:46:55.998249Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:47:10.905331Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:47:10.911314Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:47:10.913778Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-28T16:52:41.048117Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-11-28T16:52:41.048154Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-11-28T16:52:41.048161Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-11-28T16:52:41.049704Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-11-28T16:52:56.812859Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 37, in _post\n    resp = client.post(f\"{ONPP_API_BASE}{path}\", headers=_headers(), json=payload)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1144, in post\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-11-28T16:52:56.818865Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-11-28T16:52:56.819840Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:07:14.110813Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:07:14.110846Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:07:14.110859Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:07:14.112986Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:07:28.785841Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 37, in _post\n    resp = client.post(f\"{ONPP_API_BASE}{path}\", headers=_headers(), json=payload)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1144, in post\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:07:28.794023Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:07:28.795944Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:10:40.501014Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:10:40.501056Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:10:40.501070Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:10:40.503315Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:10:55.133004Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 37, in _post\n    resp = client.post(f\"{ONPP_API_BASE}{path}\", headers=_headers(), json=payload)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1144, in post\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:10:55.142715Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:10:55.145706Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-12-07T17:57:05.867535Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "PENDING",
+      "timestamp": "2026-12-07T17:57:05.867576Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "PENDING",
+      "timestamp": "2026-12-07T17:57:05.867588Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "PENDING",
+      "timestamp": "2026-12-07T17:57:05.870654Z"
+    },
+    {
+      "stage_name": "export_scorm_package",
+      "status": "FAILED",
+      "timestamp": "2026-12-07T17:57:22.138163Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 132, in onpp_export_scorm\n    result = _post(\n             ^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 38, in _post\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/courses/$%7BCOURSE_ID%7D/export'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "approve_lms_push",
+      "status": "FAILED",
+      "timestamp": "2026-12-07T17:57:22.146608Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "push_scorm_to_lms",
+      "status": "FAILED",
+      "timestamp": "2026-12-07T17:57:22.151736Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    }
+  ],
+  "lightflow_name": "course-published-to-lms",
+  "lightflow_path": "/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/manifests/course-published-to-lms.yaml"
+}

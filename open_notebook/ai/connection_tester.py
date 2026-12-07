@@ -14,13 +14,27 @@ import struct
 from typing import Dict, Optional, Tuple
 
 import httpx
-from esperanto import (
-    EmbeddingModel,
-    LanguageModel,
-    SpeechToTextModel,
-    TextToSpeechModel,
-)
-from esperanto.common_types import ChatCompletion
+
+# esperanto imports many optional provider deps at module load time.
+# Some may not be installed in minimal environments.
+try:
+    from esperanto import (
+        EmbeddingModel,
+        LanguageModel,
+        SpeechToTextModel,
+        TextToSpeechModel,
+    )
+except Exception:  # noqa: BLE001
+    EmbeddingModel = None
+    LanguageModel = None
+    SpeechToTextModel = None
+    TextToSpeechModel = None
+
+    class _StubChatCompletion:
+        """Stub so isinstance() checks don't raise TypeError."""
+
+    ChatCompletion = _StubChatCompletion
+
 from loguru import logger
 
 from open_notebook.ai.providers import PROVIDERS

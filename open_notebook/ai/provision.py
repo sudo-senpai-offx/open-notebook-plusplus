@@ -1,7 +1,15 @@
 import os
 from typing import Any
 
-from esperanto import LanguageModel
+# esperanto imports optional provider deps at module load time.
+# Some may not be installed; make the import best-effort.
+try:
+    from esperanto import LanguageModel
+except Exception:  # noqa: BLE001
+
+    class LanguageModel:
+        """Stub LanguageModel so isinstance() checks don't raise TypeError."""
+
 from langchain_core.language_models.chat_models import BaseChatModel
 from loguru import logger
 

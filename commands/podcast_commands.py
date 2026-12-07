@@ -1,5 +1,6 @@
 import time
 import uuid
+from dataclasses import field
 from pathlib import Path
 from typing import Optional
 
@@ -516,3 +517,74 @@ async def generate_podcast_command(
             error_msg += f"\n\nNOTE: {hint}"
 
         raise RuntimeError(error_msg) from e
+
+
+# ---------------------------------------------------------------------------
+# Podcast pipeline commands — thin wrappers over services/podcast_pipeline
+# ---------------------------------------------------------------------------
+
+
+class PodcastPipelineInput(CommandInput):
+    episode_id: str
+    episode_name: str
+    content: str
+    briefing: str = ""
+    output_dir: str = ""
+
+
+class PodcastPipelineOutput(CommandOutput):
+    success: bool
+    episode_id: str
+    stage_results: dict[str, dict] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+
+
+@command("run_podcast_pipeline", app="open_notebook", retry={"max_attempts": 1})
+async def run_podcast_pipeline_command(
+    input_data: PodcastPipelineInput,
+) -> PodcastPipelineOutput:
+    """Run the podcast pipeline stages for an existing episode.
+
+    Thin command wrapper over :mod:`services.podcast_pipeline`. Parses
+    command input and delegates to the pipeline graph. The actual stage
+    logic lives in ``services/podcast_pipeline/stages/`` — this command
+    only handles arg parsing, context building, and result serialization.
+    """
+    from dataclasses import asdict
+
+    from open_notebook.services.podcast_pipeline import run_pipeline
+
+    try:
+        ctx, results = await run_pipeline(
+            episode_id=input_data.episode_id,
+            episode_name=input_data.episode_name,
+            content=input_data.content,
+            briefing=input_data.briefing,
+            output_dir=input_data.output_dir,
+        )
+
+        stage_results = {}
+        all_errors = []
+        all_ok = True
+
+        for name, result in results.items():
+            stage_results[name] = asdict(result)
+            if result.status == "failed":
+                all_ok = False
+                all_errors.extend(result.errors)
+
+        return PodcastPipelineOutput(
+            success=all_ok,
+            episode_id=input_data.episode_id,
+            stage_results=stage_results,
+            errors=all_errors,
+        )
+
+    except Exception as exc:  # noqa: BLE001
+        logger.error(f"Podcast pipeline command failed: {exc}")
+        logger.exception(exc)
+        return PodcastPipelineOutput(
+            success=False,
+            episode_id=input_data.episode_id,
+            errors=[str(exc)],
+        )

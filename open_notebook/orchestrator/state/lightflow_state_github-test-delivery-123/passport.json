@@ -1,0 +1,721 @@
+{
+  "passport_version": 1,
+  "payload": {
+    "operator": "dev-sudo-senpai",
+    "outputs": {}
+  },
+  "stamps": [
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:34:14.668528Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:34:30.495366Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:34:30.498095Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:38:10.764197Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:38:10.764231Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:38:10.765322Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:38:27.203521Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:38:27.206047Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:06:31.445518Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:06:31.445565Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:06:31.446698Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:08:38.886787Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:08:53.912921Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:08:53.918483Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:18:57.573917Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:18:57.573957Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:18:57.575447Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:19:11.968554Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:19:11.972174Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:23:36.710191Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:23:36.710224Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:23:36.711474Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:23:52.252320Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:23:52.256499Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:28:34.470012Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:28:34.470048Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:28:34.471417Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:28:50.569969Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:28:50.573393Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:33:47.515624Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:33:47.515680Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:33:47.517642Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:34:03.787449Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:34:03.791683Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:38:49.148446Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:38:49.148482Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:38:49.149915Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:39:04.334844Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:39:04.337917Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:43:37.227648Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:43:37.227695Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:43:37.229808Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:43:51.590049Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:43:51.593078Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:53:55.834879Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:53:55.834925Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:53:55.837050Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T15:54:12.033405Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T15:54:12.036527Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:58:58.282795Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:58:58.282856Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:58:58.285026Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T15:59:14.533319Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T15:59:14.538518Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:05:08.802845Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:05:08.802887Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:05:08.805441Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T16:05:24.203856Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T16:05:24.207992Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:18:36.140326Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:18:36.140370Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:18:36.142365Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:21:50.113004Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:53:14.971102Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T16:56:30.113245Z",
+      "message": "Failed after 3 attempts. Last error: timed out\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 103, in handle_request\n    return self._connection.handle_request(request)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/http11.py\", line 136, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/http11.py\", line 106, in handle_request\n    ) = self._receive_response_headers(**kwargs)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/http11.py\", line 177, in _receive_response_headers\n    event = self._receive_event(timeout=timeout)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/http11.py\", line 217, in _receive_event\n    data = self._network_stream.read(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 126, in read\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ReadTimeout: timed out\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ReadTimeout: timed out\n"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:16:54.212491Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:16:54.214896Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:17:10.902539Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:17:10.907554Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:20:00.526632Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:20:00.526693Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:20:00.530078Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:20:16.558294Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:20:16.562053Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:33:57.418242Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:33:57.418280Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:33:57.420329Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:34:13.389454Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:34:13.393394Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:37:21.177253Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:37:21.177287Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:37:21.179363Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:37:35.434013Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:37:35.439299Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:40:47.670747Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:40:47.670805Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:40:47.673592Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:41:04.006986Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:41:04.011208Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:43:39.568155Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:43:39.568205Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:43:39.570529Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:43:54.743128Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:43:54.747240Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:46:23.222319Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:46:23.222369Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:46:23.225141Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:46:38.989253Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:46:38.993350Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-28T16:52:10.356237Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-11-28T16:52:10.356269Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-11-28T16:52:10.358060Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-11-28T16:52:24.778737Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-11-28T16:52:24.783797Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:06:42.313016Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:06:42.313051Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:06:42.315576Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:06:57.900761Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:06:57.909597Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:10:10.139189Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:10:10.139227Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:10:10.141484Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:10:24.827619Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:10:24.835106Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-12-07T17:56:34.887152Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "PENDING",
+      "timestamp": "2026-12-07T17:56:34.887248Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "PENDING",
+      "timestamp": "2026-12-07T17:56:34.891964Z"
+    },
+    {
+      "stage_name": "fetch_social_posts",
+      "status": "FAILED",
+      "timestamp": "2026-12-07T17:56:50.014016Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 230, in social_list_posts\n    result = _get(\"/social/posts\")\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/social/posts'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "add_posts_as_sources",
+      "status": "FAILED",
+      "timestamp": "2026-12-07T17:56:50.024145Z",
+      "message": "Failed: Upstream dependency failed.",
+      "reason": "UPSTREAM_FAILED"
+    }
+  ],
+  "lightflow_name": "social-sync-to-course",
+  "lightflow_path": "/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/manifests/social-sync-to-course.yaml"
+}

@@ -407,11 +407,44 @@ async def update_default_models(defaults_data: DefaultModelsResponse):
 
 @router.get("/processing-flags", response_model=dict)
 async def get_processing_flags():
-    """Return the current processing flag configuration."""
+    """Return the current processing flag configuration.
+    
+    API keys are NOT returned in the response to prevent leakage.
+    Keys can only be set via PUT, never read back via GET.
+    """
     flags = await ProcessingFlags.get_instance()
     return {
         "allow_local_processing": flags.allow_local_processing,
         "deepseek_pc_url": flags.deepseek_pc_url,
+        "google_ai_mode_url": flags.google_ai_mode_url,
+        "lightpanda_cdp_url": flags.lightpanda_cdp_url,
+        # API keys are intentionally omitted from GET response
+        # to prevent credential leakage
+        "groq_api_key_configured": bool(flags.groq_api_key),
+        "nvidia_api_key_configured": bool(flags.nvidia_api_key),
+        "openrouter_api_key_configured": bool(flags.openrouter_api_key),
+        "sambanova_api_key_configured": bool(flags.sambanova_api_key),
+        "gemini_api_key_configured": bool(flags.gemini_api_key),
+        "duck_ai_url": flags.duck_ai_url,
+        "duck_ai_default_model": flags.duck_ai_default_model,
+        "ollama_url": flags.ollama_url,
+        "ollama_default_model": flags.ollama_default_model,
+        "session_cloud_local_switching": flags.session_cloud_local_switching,
+        "session_auto_compaction_threshold": flags.session_auto_compaction_threshold,
+        "session_auto_compaction_hard_limit": flags.session_auto_compaction_hard_limit,
+        "session_high_priority_timeout_days": flags.session_high_priority_timeout_days,
+        "session_lazy_load_enabled": flags.session_lazy_load_enabled,
+        "sync_dir": flags.sync_dir,
+        # sync_token is sensitive - return only configured status
+        "sync_token_configured": bool(flags.sync_token),
+        "sync_paired_devices": flags.sync_paired_devices,
+        "sync_auto_sync": flags.sync_auto_sync,
+        "sync_userspace_only": flags.sync_userspace_only,
+        "sync_notebooks": flags.sync_notebooks,
+        "sync_sessions": flags.sync_sessions,
+        "sync_analytics_enabled": flags.sync_analytics_enabled,
+        "sync_conflict_resolution": flags.sync_conflict_resolution,
+        "sync_last_sync_at": flags.sync_last_sync_at,
     }
 
 
@@ -419,24 +452,97 @@ async def get_processing_flags():
 async def update_processing_flags(flags_data: dict):
     """Update processing flag configuration.
 
-    Expected payload: {"allow_local_processing": bool, "deepseek_pc_url": str}
+    Supports all ProcessingFlags fields: allow_local_processing,
+    deepseek_pc_url, google_ai_mode_url, lightpanda_cdp_url, gemini_api_key,
+    duck_ai_url, duck_ai_default_model, ollama_url, ollama_default_model,
+    session_* settings, and sync_* settings.
     """
     try:
         flags = await ProcessingFlags.get_instance()
 
-        value = flags_data.get("allow_local_processing")
-        if value is not None:
-            flags.allow_local_processing = bool(value)
+        scalar_fields = [
+            "allow_local_processing",
+            "deepseek_pc_url",
+            "google_ai_mode_url",
+            "lightpanda_cdp_url",
+            "gemini_api_key",
+            "groq_api_key",
+            "nvidia_api_key",
+            "openrouter_api_key",
+            "sambanova_api_key",
+            "duck_ai_url",
+            "duck_ai_default_model",
+            "ollama_url",
+            "ollama_default_model",
+            "session_cloud_local_switching",
+            "session_auto_compaction_threshold",
+            "session_auto_compaction_hard_limit",
+            "session_high_priority_timeout_days",
+            "session_lazy_load_enabled",
+            "sync_dir",
+            "sync_token",
+            "sync_auto_sync",
+            "sync_userspace_only",
+            "sync_notebooks",
+            "sync_sessions",
+            "sync_analytics_enabled",
+            "sync_conflict_resolution",
+        ]
+        list_fields = ["sync_paired_devices"]
 
-        pc_url = flags_data.get("deepseek_pc_url")
-        if pc_url is not None:
-            flags.deepseek_pc_url = pc_url or None
+        for field in scalar_fields:
+            if field in flags_data:
+                value = flags_data[field]
+                if value is None:
+                    setattr(flags, field, None)
+                elif field in ("session_auto_compaction_threshold", "session_auto_compaction_hard_limit"):
+                    setattr(flags, field, float(value))
+                elif field == "session_high_priority_timeout_days":
+                    setattr(flags, field, int(value))
+                elif field in ("allow_local_processing", "session_cloud_local_switching", "session_lazy_load_enabled", "sync_auto_sync", "sync_userspace_only", "sync_notebooks", "sync_sessions", "sync_analytics_enabled"):
+                    setattr(flags, field, bool(value))
+                else:
+                    setattr(flags, field, str(value))
+
+        for field in list_fields:
+            if field in flags_data:
+                value = flags_data[field]
+                setattr(flags, field, list(value) if value else [])
 
         await flags.update()
 
         return {
             "allow_local_processing": flags.allow_local_processing,
             "deepseek_pc_url": flags.deepseek_pc_url,
+            "google_ai_mode_url": flags.google_ai_mode_url,
+            "lightpanda_cdp_url": flags.lightpanda_cdp_url,
+            # API keys are intentionally returned as configured-status booleans
+            # to prevent credential leakage in PUT responses.
+            "gemini_api_key_configured": bool(flags.gemini_api_key),
+            "groq_api_key_configured": bool(flags.groq_api_key),
+            "nvidia_api_key_configured": bool(flags.nvidia_api_key),
+            "openrouter_api_key_configured": bool(flags.openrouter_api_key),
+            "sambanova_api_key_configured": bool(flags.sambanova_api_key),
+            "duck_ai_url": flags.duck_ai_url,
+            "duck_ai_default_model": flags.duck_ai_default_model,
+            "ollama_url": flags.ollama_url,
+            "ollama_default_model": flags.ollama_default_model,
+            "session_cloud_local_switching": flags.session_cloud_local_switching,
+            "session_auto_compaction_threshold": flags.session_auto_compaction_threshold,
+            "session_auto_compaction_hard_limit": flags.session_auto_compaction_hard_limit,
+            "session_high_priority_timeout_days": flags.session_high_priority_timeout_days,
+            "session_lazy_load_enabled": flags.session_lazy_load_enabled,
+            "sync_dir": flags.sync_dir,
+            # sync_token is sensitive - return only configured status
+            "sync_token_configured": bool(flags.sync_token),
+            "sync_paired_devices": flags.sync_paired_devices,
+            "sync_auto_sync": flags.sync_auto_sync,
+            "sync_userspace_only": flags.sync_userspace_only,
+            "sync_notebooks": flags.sync_notebooks,
+            "sync_sessions": flags.sync_sessions,
+            "sync_analytics_enabled": flags.sync_analytics_enabled,
+            "sync_conflict_resolution": flags.sync_conflict_resolution,
+            "sync_last_sync_at": flags.sync_last_sync_at,
         }
     except Exception as e:  # noqa: BLE001
         logger.error(f"Error updating processing flags: {str(e)}")
@@ -515,6 +621,20 @@ async def get_rate_limits():
         logger.error(f"Error fetching rate limits: {str(e)}")
         raise HTTPException(
             status_code=500, detail=f"Error fetching rate limits: {str(e)}"
+        )
+
+
+@router.get("/ollama/models", response_model=dict)
+async def list_ollama_models():
+    """List available Ollama models from the local server."""
+    try:
+        from open_notebook.services.ollama_provider import ollama_provider
+        models = await ollama_provider.list_models()
+        return {"models": models}
+    except Exception as e:
+        logger.error(f"Error listing Ollama models: {str(e)}")
+        raise HTTPException(
+            status_code=500, detail=f"Error listing Ollama models: {str(e)}"
         )
 
 

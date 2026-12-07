@@ -18,6 +18,12 @@ class NotebookCreate(BaseModel):
         None,
         description="True = ON++ dynamic course, False = custom freeform course",
     )
+    fsrs_desired_retention: Optional[float] = Field(
+        None, description="Per-notebook FSRS desired retention (None = inherit global)"
+    )
+    fsrs_new_cards_per_day: Optional[int] = Field(
+        None, description="Per-notebook new cards per day cap (None = inherit global)"
+    )
 
 
 class NotebookUpdate(BaseModel):
@@ -37,6 +43,16 @@ class NotebookUpdate(BaseModel):
         None,
         description="True = ON++ dynamic course, False = custom freeform course",
     )
+    status: Optional[Literal["draft", "active", "locked"]] = Field(
+        None,
+        description="Notebook lifecycle: draft=setup, active=normal, locked=course locked",
+    )
+    fsrs_desired_retention: Optional[float] = Field(
+        None, description="Per-notebook FSRS desired retention (None = inherit global)"
+    )
+    fsrs_new_cards_per_day: Optional[int] = Field(
+        None, description="Per-notebook new cards per day cap (None = inherit global)"
+    )
 
 
 class NotebookResponse(BaseModel):
@@ -53,6 +69,9 @@ class NotebookResponse(BaseModel):
     field: Optional[str] = None
     expected_completion_duration: Optional[int] = None
     curated: Optional[bool] = None
+    status: Optional[str] = None
+    fsrs_desired_retention: Optional[float] = None
+    fsrs_new_cards_per_day: Optional[int] = None
 
 
 class RecentlyViewedResponse(BaseModel):
@@ -808,6 +827,9 @@ class SourceInsightResponse(BaseModel):
     # and the API must return null for them (never the string "None").
     created: Optional[str] = None
     updated: Optional[str] = None
+    # Provider telemetry (migration 3).
+    provider_used: Optional[str] = None
+    latency_ms: Optional[int] = None
 
 
 class InsightCreationResponse(BaseModel):
@@ -1101,6 +1123,10 @@ class ProviderInfoResponse(BaseModel):
     )
     env_configured: bool = Field(
         ..., description="Whether the provider is configured via environment variables"
+    )
+    required_env: List[str] = Field(
+        default_factory=list,
+        description="Required environment variables (empty for zero-config providers)",
     )
 
 

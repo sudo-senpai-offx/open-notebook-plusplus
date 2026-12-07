@@ -2,13 +2,25 @@ import os
 from datetime import datetime, timezone
 from typing import Any, ClassVar, Dict, List, Optional, Sequence, Union, cast
 
-from esperanto import (
-    AIFactory,
-    EmbeddingModel,
-    LanguageModel,
-    SpeechToTextModel,
-    TextToSpeechModel,
-)
+from pydantic import Field
+
+# esperanto imports many optional provider deps at module load time.
+# Some may not be installed in minimal environments; make the import
+# best-effort so the backend can still start for HTTP-level testing.
+try:
+    from esperanto import (
+        AIFactory,
+        EmbeddingModel,
+        LanguageModel,
+        SpeechToTextModel,
+        TextToSpeechModel,
+    )
+except Exception:  # noqa: BLE001
+    AIFactory = None
+    EmbeddingModel = None
+    LanguageModel = None
+    SpeechToTextModel = None
+    TextToSpeechModel = None
 from loguru import logger
 from surrealdb import RecordID
 
@@ -206,6 +218,12 @@ class ProcessingFlags(RecordModel):
 
     record_id: ClassVar[str] = "open_notebook:processing_flags"
     allow_local_processing: bool = False
+    # Fine-grained local fallback control per feature.
+    # Maps feature name -> whether local fallback is allowed for that feature.
+    # Features: chat, source_chat, transformation, podcast, social, flashcard,
+    # search, training, tts, stt, embedding.
+    # When a feature is not listed, falls back to allow_local_processing.
+    local_fallback_by_feature: Dict[str, bool] = Field(default_factory=dict)
     # DeepSeek-web direct API credentials (session-cookie based, no browser needed).
     # Obtained by logging into chat.deepseek.com in a browser and copying:
     #   1. ds_session_id cookie value
@@ -231,9 +249,73 @@ class ProcessingFlags(RecordModel):
     # URL of the local lightweight OpenAI-compatible wrapper (e.g. pavnxet/duckai-api or amirkabiri/duckai).
     # Defaults to a public wrapper if available; can be overridden in Settings.
     duck_ai_url: Optional[str] = None
+    # Groq API key (OpenAI-compatible: https://api.groq.com/openai/v1).
+    groq_api_key: Optional[str] = None
+    # NVIDIA NIM API key (OpenAI-compatible: https://integrate.api.nvidia.com/v1).
+    nvidia_api_key: Optional[str] = None
+    # OpenRouter API key (OpenAI-compatible: https://openrouter.ai/api/v1).
+    openrouter_api_key: Optional[str] = None
+    # SambaNova Cloud API key (OpenAI-compatible: https://api.sambanova.ai/v1).
+    sambanova_api_key: Optional[str] = None
     # Default Duck.ai model (one of: gpt-6-luna, claude-haiku-5.5, gpt-5.4-mini,
     # mistral-small-4, gpt-oss-120b, gemma-4-31b).
     duck_ai_default_model: Optional[str] = "gpt-6-luna"
+    # Ollama local LLM configuration.
+    # URL of the local Ollama server (default http://localhost:11434).
+    ollama_url: Optional[str] = None
+    # Default Ollama model (e.g. llama3.2:3b, qwen3:8b, gemma3:12b).
+    ollama_default_model: Optional[str] = "llama3.2:3b"
+    # Session-level cloud/local switching. Global setting by default with
+    # per-session emergency override. When allow_local_processing is true,
+    # sessions auto-switch to local models when internet is down; otherwise
+    # the user is prompted before switching.
+    session_cloud_local_switching: bool = True
+    # Context compaction auto-trigger threshold (0.0-1.0). Auto-warning at
+    # this level; auto-compaction at hard limit.
+    session_auto_compaction_threshold: float = 0.7
+    # Hard limit for auto-compaction (0.0-1.0). When context usage reaches
+    # this level, compaction is triggered automatically.
+    session_auto_compaction_hard_limit: float = 0.95
+    # Days of inactivity before a high-priority session becomes eligible for
+    # auto-compaction. High-priority sessions are barred from auto-compaction
+    # during this window.
+    session_high_priority_timeout_days: int = 30
+    # Session lazy loading: auto-load from most recent chat location with
+    # scroll to bottom on session open.
+    session_lazy_load_enabled: bool = True
+    # Context preprocessor per-group toggles (B6).
+    # Unsupported/misc file types are force-enabled and cannot be disabled.
+    preprocess_documents: bool = True
+    preprocess_audio: bool = True
+    preprocess_image: bool = True
+    preprocess_video: bool = True
+    preprocess_force_enabled: bool = True
+    # Sync configuration (userspace sync between PC and mobile).
+    # Sync is opt-in, user-initiated, and uses client-side last-write-wins
+    # with wall-clock timestamps for conflict resolution.
+    sync_dir: Optional[str] = None
+    # Path to the sync directory (git repo checked out on each device)
+    sync_token: Optional[str] = None
+    # Shared token for blob transfer authentication between devices
+    sync_paired_devices: List[str] = []
+    # List of paired device IDs (e.g. ["phone-abc123", "pc-def456"])
+    sync_auto_sync: bool = False
+    # Whether to auto-sync when a paired device is detected (default: false,
+    # user must explicitly initiate sync)
+    sync_userspace_only: bool = True
+    # Only sync userspace data by default. Notebooks/sessions require
+    # explicit user approval to be included in sync.
+    sync_notebooks: bool = False
+    # Whether to include notebooks in sync (requires user approval)
+    sync_sessions: bool = False
+    # Whether to include chat sessions in sync (requires user approval)
+    sync_analytics_enabled: bool = False
+    # Whether analytics/telemetry collection is enabled (user-configurable)
+    sync_last_sync_at: Optional[datetime] = None
+    # Timestamp of the last successful sync
+    sync_conflict_resolution: str = "last_write_wins"
+    # Conflict resolution strategy: "last_write_wins" (default) uses
+    # wall-clock timestamps; "manual" prompts the user for each conflict
     # Generic provider configuration storage: {provider_id: {key: value}}.
     # Used for provider-specific settings not covered by dedicated fields above.
     provider_configs: Dict[str, Dict[str, Any]] = {}

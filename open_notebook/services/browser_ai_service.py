@@ -249,23 +249,73 @@ class BrowserAIService:
                 browser = await p.chromium.launch(headless=True)
                 try:
                     page = await browser.new_page()
+                    # Set realistic user agent to reduce detection
+                    await page.set_extra_http_headers({
+                        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
+                    })
                     await page.goto(
-                        "https://google.com/search?udm=14",
+                        "https://www.google.com/search?udm=14",
                         wait_until="domcontentloaded",
+                        timeout=30000,
                     )
-                    # TODO: Implement actual Google AI Mode interaction via
-                    # Playwright. This requires navigating to AI Mode,
-                    # entering the prompt, waiting for the response, and
-                    # extracting the session_token. Out of scope for P2
-                    # initial implementation — API wrapper is the primary path.
+
+                    # Wait for the search input to be available
+                    await page.wait_for_selector("textarea[name='q'], input[name='q']", timeout=10000)
+
+                    # Enter the prompt
+                    await page.fill("textarea[name='q'], input[name='q']", prompt)
+                    await page.keyboard.press("Enter")
+
+                    # Wait for AI Mode response to appear
+                    await page.wait_for_timeout(3000)
+
+                    # Try to extract response text from common AI Mode selectors
+                    response_text = ""
+                    selectors = [
+                        "[data-ai-mode-response]",
+                        ".AI-mode-response",
+                        ".ai-mode-response",
+                        "[jsname] > div:has-text(",
+                        ".McccP",  # Google AI Mode response container
+                        ".vJjxme",  # Alternative response container
+                    ]
+                    for selector in selectors:
+                        try:
+                            elements = await page.query_selector_all(selector)
+                            for el in elements[:5]:
+                                text = await el.inner_text()
+                                if text and len(text.strip()) > 10:
+                                    response_text += text.strip() + "\n\n"
+                        except Exception:
+                            continue
+
+                    if not response_text.strip():
+                        # Fallback: get all visible text from main content area
+                        try:
+                            main = await page.query_selector("main")
+                            if main:
+                                response_text = await main.inner_text()
+                        except Exception:
+                            pass
+
+                    if not response_text.strip():
+                        return BrowserAIResult(
+                            ok=False,
+                            provider="google-ai-mode",
+                            error=(
+                                "Google AI Mode Playwright fallback: could not "
+                                "extract response text. Page structure may have "
+                                "changed. Configure GOOGLE_AI_MODE_URL for a "
+                                "more reliable integration."
+                            ),
+                            session_token=session_token,
+                        )
+
                     await browser.close()
                     return BrowserAIResult(
-                        ok=False,
+                        ok=True,
+                        response=response_text.strip(),
                         provider="google-ai-mode",
-                        error=(
-                            "Google AI Mode Playwright fallback not yet "
-                            "implemented — configure GOOGLE_AI_MODE_URL"
-                        ),
                         session_token=session_token,
                     )
                 finally:

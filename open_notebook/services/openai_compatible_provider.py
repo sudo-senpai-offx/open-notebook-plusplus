@@ -132,7 +132,7 @@ class OpenAICompatibleProvider(BaseProvider):
             "openrouter": "https://openrouter.ai/api/v1",
             "sambanova": "https://api.sambanova.ai/v1",
             "ai-horde": "https://oai.aihorde.net/v1",
-            "pollinations": "https://text.pollinations.ai/",
+            "pollinations": "https://text.pollinations.ai/v1",
         }
         return defaults.get(self.provider_id, "").rstrip("/")
 
@@ -145,6 +145,7 @@ class OpenAICompatibleProvider(BaseProvider):
         ref_file_ids: Optional[List[str]] = None,
         timeout: float = 120.0,
         model: Optional[str] = None,
+        pc_fallback: bool = False,
     ) -> ProviderSendResult:
         """Send a chat completion request to the OpenAI-compatible endpoint."""
         # Proactive rate limit check
@@ -190,6 +191,9 @@ class OpenAICompatibleProvider(BaseProvider):
                 "messages": [{"role": "user", "content": message}],
                 "stream": False,
             }
+            # AI Horde requires min_tokens >= 16
+            if self.provider_id == "ai-horde":
+                payload["min_tokens"] = 16
 
             try:
                 async with httpx.AsyncClient(timeout=timeout) as client:

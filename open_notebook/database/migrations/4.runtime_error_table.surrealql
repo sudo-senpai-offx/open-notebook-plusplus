@@ -1,0 +1,18 @@
+-- Migration 4: Create runtime_error table for error capture backend
+
+DEFINE TABLE IF NOT EXISTS runtime_error SCHEMAFULL;
+DEFINE FIELD IF NOT EXISTS fingerprint ON runtime_error TYPE string;
+DEFINE FIELD IF NOT EXISTS severity ON runtime_error TYPE string;
+DEFINE FIELD IF NOT EXISTS endpoint ON runtime_error TYPE string;
+DEFINE FIELD IF NOT EXISTS method ON runtime_error TYPE string;
+DEFINE FIELD IF NOT EXISTS exception_type ON runtime_error TYPE string;
+DEFINE FIELD IF NOT EXISTS exception_message ON runtime_error TYPE string;
+DEFINE FIELD IF NOT EXISTS traceback ON runtime_error TYPE string;
+DEFINE FIELD IF NOT EXISTS request_params ON runtime_error TYPE string;
+DEFINE FIELD IF NOT EXISTS request_id ON runtime_error TYPE string;
+DEFINE FIELD IF NOT EXISTS provider_active ON runtime_error TYPE string;
+DEFINE FIELD IF NOT EXISTS model_used ON runtime_error TYPE string;
+DEFINE FIELD IF NOT EXISTS count ON runtime_error TYPE int;
+DEFINE FIELD IF NOT EXISTS created_at ON runtime_error TYPE datetime;
+DEFINE FIELD IF NOT EXISTS last_seen_at ON runtime_error TYPE datetime;
+DEFINE INDEX IF NOT EXISTS idx_runtime_error_fingerprint ON runtime_error FIELDS fingerprint UNIQUE;

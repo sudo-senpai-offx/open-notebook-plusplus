@@ -575,7 +575,7 @@ async def deepseek_web_session_status() -> DeepSeekWebSessionStatus:
         raise HTTPException(status_code=500, detail=f"Session status failed: {str(e)}")
 
 
-@router.get("/api/chat/deepseek-web/available", response_model=Dict[str, Any])
+@router.get("/chat/deepseek-web/available", response_model=Dict[str, Any])
 async def deepseek_web_available() -> Dict[str, Any]:
     """Return whether DeepSeek-web direct API is configured and internet is available."""
     import socket

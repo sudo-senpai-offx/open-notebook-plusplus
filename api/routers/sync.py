@@ -408,7 +408,9 @@ async def resolve_conflict(body: SyncConflictResolveRequest):
     into the database and the conflict record is cleared.
     """
     if body.resolution not in ("local", "remote", "merge"):
-        raise HTTPException(status_code=400, detail="resolution must be local, remote, or merge")
+        raise HTTPException(
+            status_code=400, detail="resolution must be local, remote, or merge"
+        )
 
     conflict = await SyncConflict.get_instance()
     if conflict.resolved:
@@ -529,8 +531,11 @@ async def auto_sync(body: SyncAutoRequest):
         "ok": True,
         "exported": manifest.get("counts", {}),
         "import_preview": {
-            k: v for k, v in result.items()
-            if k.startswith(("notes_", "cards_", "sources_", "chats_", "insights_", "notebooks_"))
+            k: v
+            for k, v in result.items()
+            if k.startswith(
+                ("notes_", "cards_", "sources_", "chats_", "insights_", "notebooks_")
+            )
         },
         "errors": result.get("errors", []),
         "dry_run": True,

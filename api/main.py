@@ -54,6 +54,7 @@ from api.routers import (
     deepseek_web,
     embedding,
     embedding_rebuild,
+    errors,
     episode_profiles,
     flashcards,
     focus,
@@ -702,6 +703,21 @@ async def open_notebook_error_handler(request: Request, exc: OpenNotebookError):
     )
 
 
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """Capture all unhandled exceptions to runtime_error table for debugging."""
+    try:
+        from open_notebook.errors.capture import capture_error
+        await capture_error(request, exc, severity="critical")
+    except Exception:
+        pass  # Never let error capture break the error response
+    return JSONResponse(
+        status_code=500,
+        content={"detail": str(exc)},
+        headers=_cors_headers(request),
+    )
+
+
 # Include routers
 app.include_router(auth.router, prefix="/api", tags=["auth"])
 app.include_router(browser_ai.router, prefix="/api", tags=["browser-ai"])
@@ -738,6 +754,7 @@ app.include_router(social.router, prefix="/api", tags=["social"])
 app.include_router(storytelling.router, prefix="/api", tags=["storytelling"])
 app.include_router(style.router, prefix="/api", tags=["style"])
 app.include_router(study.router, prefix="/api", tags=["study"])
+app.include_router(errors.router, prefix="/api", tags=["errors"])
 app.include_router(insights.router, prefix="/api", tags=["insights"])
 app.include_router(commands_router.router, prefix="/api", tags=["commands"])
 app.include_router(podcasts.router, prefix="/api", tags=["podcasts"])

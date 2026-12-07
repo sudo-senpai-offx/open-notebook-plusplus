@@ -1,0 +1,28 @@
+name: social-sync-to-course
+description: |
+  Poll social media posts, add new ones as sources to a notebook,
+  and trigger course generation from the accumulated sources.
+strict_expressions: true
+
+actions:
+  - {id: list_social_posts, python_import: open_notebook.orchestrator.actions.social_list_posts}
+  - {id: add_source, python_import: open_notebook.orchestrator.actions.onpp_add_source}
+
+stages:
+  - name: fetch_social_posts
+    python_action:
+      action_id: list_social_posts
+      static_kwargs:
+        platform: all
+    retry_policy:
+      max_attempts: 3
+
+  - name: add_posts_as_sources
+    run_after: [fetch_social_posts]
+    python_action:
+      action_id: add_source
+      static_kwargs:
+        notebook_id: ${ONPP_NOTEBOOK_ID}
+        source_type: text
+    retry_policy:
+      max_attempts: 3

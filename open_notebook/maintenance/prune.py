@@ -1,8 +1,8 @@
 """Event-log retention (P8): export-then-prune, never delete blind.
 
-Covered tables: revlog + focus_session (event streams, rewritten as JSONL
-before deletion). The command table is job history, not event log — never
-touched here.
+Covered tables: review_history + focus_session (event streams, rewritten
+as JSONL before deletion). The command table is job history, not event
+log — never touched here.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Any, Dict, List
 
 from open_notebook.database.repository import repo_query
 
-PRUNE_TABLES = ("revlog", "focus_session")
+PRUNE_TABLES = ("review_history", "focus_session")
 DEFAULT_RETENTION_DAYS = 365
 MIN_RETENTION_DAYS = 30
 

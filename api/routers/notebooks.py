@@ -166,6 +166,9 @@ async def get_notebooks(
                 field=nb.get("field"),
                 expected_completion_duration=nb.get("expected_completion_duration"),
                 curated=nb.get("curated"),
+                status=nb.get("status"),
+                fsrs_desired_retention=nb.get("fsrs_desired_retention"),
+                fsrs_new_cards_per_day=nb.get("fsrs_new_cards_per_day"),
             )
             for nb in result
         ]
@@ -190,6 +193,8 @@ async def create_notebook(notebook: NotebookCreate):
             field=notebook.field,
             expected_completion_duration=notebook.expected_completion_duration,
             curated=notebook.curated,
+            fsrs_desired_retention=notebook.fsrs_desired_retention,
+            fsrs_new_cards_per_day=notebook.fsrs_new_cards_per_day,
         )
         await new_notebook.save()
 
@@ -202,9 +207,14 @@ async def create_notebook(notebook: NotebookCreate):
             updated=str(new_notebook.updated),
             source_count=0,  # New notebook has no sources
             note_count=0,  # New notebook has no notes
+            flashcard_count=0,  # New notebook has no flashcards
+            due_count=0,  # New notebook has no due cards
             field=new_notebook.field,
             expected_completion_duration=new_notebook.expected_completion_duration,
             curated=new_notebook.curated,
+            status=new_notebook.status,
+            fsrs_desired_retention=new_notebook.fsrs_desired_retention,
+            fsrs_new_cards_per_day=new_notebook.fsrs_new_cards_per_day,
         )
     except InvalidInputError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -357,6 +367,9 @@ async def get_notebook(notebook_id: str):
             field=nb.get("field"),
             expected_completion_duration=nb.get("expected_completion_duration"),
             curated=nb.get("curated"),
+            status=nb.get("status"),
+            fsrs_desired_retention=nb.get("fsrs_desired_retention"),
+            fsrs_new_cards_per_day=nb.get("fsrs_new_cards_per_day"),
         )
     except HTTPException:
         raise
@@ -392,6 +405,16 @@ async def update_notebook(notebook_id: str, notebook_update: NotebookUpdate):
             )
         if "curated" in notebook_update.model_fields_set:
             notebook.curated = notebook_update.curated
+        if "status" in notebook_update.model_fields_set:
+            notebook.status = notebook_update.status
+        if "fsrs_desired_retention" in notebook_update.model_fields_set:
+            notebook.fsrs_desired_retention = (
+                notebook_update.fsrs_desired_retention
+            )
+        if "fsrs_new_cards_per_day" in notebook_update.model_fields_set:
+            notebook.fsrs_new_cards_per_day = (
+                notebook_update.fsrs_new_cards_per_day
+            )
 
         await notebook.save()
 
@@ -422,34 +445,33 @@ async def update_notebook(notebook_id: str, notebook_update: NotebookUpdate):
         )
         due_count = due_count_result[0]["c"] if due_count_result else 0
 
-        if result:
-            nb = result[0]
-            return NotebookResponse(
-                id=str(nb.get("id", "")),
-                name=nb.get("name", ""),
-                description=nb.get("description", ""),
-                archived=nb.get("archived", False),
-                created=str(nb.get("created", "")),
-                updated=str(nb.get("updated", "")),
-                source_count=source_count,
-                note_count=note_count,
-                flashcard_count=flashcard_count,
-                due_count=due_count,
-            )
-
-        # Fallback if query fails
         return NotebookResponse(
-            id=notebook.id or "",
+            id=str(notebook.id),
             name=notebook.name,
             description=notebook.description,
             archived=notebook.archived or False,
             created=str(notebook.created),
             updated=str(notebook.updated),
-            source_count=0,
-            note_count=0,
+            source_count=source_count,
+            note_count=note_count,
+            flashcard_count=flashcard_count,
+            due_count=due_count,
             field=notebook.field,
             expected_completion_duration=notebook.expected_completion_duration,
             curated=notebook.curated,
+            status=notebook.status,
+            fsrs_desired_retention=notebook.fsrs_desired_retention,
+            fsrs_new_cards_per_day=notebook.fsrs_new_cards_per_day,
+        )
+
+    except HTTPException:
+        raise
+    except OpenNotebookError:
+        raise
+    except Exception as e:
+        logger.error(f"Error updating notebook {notebook_id}: {str(e)}")
+        raise HTTPException(
+            status_code=500, detail=f"Error updating notebook {notebook_id}: {str(e)}"
         )
     except HTTPException:
         raise

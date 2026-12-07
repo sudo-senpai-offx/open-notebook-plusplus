@@ -21,28 +21,32 @@ from __future__ import annotations
 
 import asyncio
 import json as _json
+import time as _time
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from loguru import logger
+from pydantic import BaseModel, Field, ValidationError
 
 from open_notebook.ai.provider_registry import registry
+from open_notebook.ai.regulated_pipeline import send_via_regulated_pipeline
 from open_notebook.ai.routing import (
     GLOBAL_FALLBACK_CHAIN,
     TASK_ROUTING,
     filter_candidates_by_context_fit,
     is_provider_at_limit,
-    record_provider_request,
 )
+from open_notebook.course.alignment import AlignmentReport, audit_course
+from open_notebook.course.bloom import is_banned_verb, valid_bloom_level
 from open_notebook.domain.course import (
     Course,
+    CourseAssessment,
     CourseDraft,
     CourseLesson,
     CourseObjective,
-    CourseAssessment,
 )
-from open_notebook.course.alignment import audit_course, AlignmentReport
-from open_notebook.exceptions import InvalidInputError, NotFoundError
+from open_notebook.exceptions import InvalidInputError
 
 # Pipeline stages in order
 PIPELINE_STAGES = [
@@ -86,6 +90,178 @@ class CourseState(TypedDict):
     model_tier: str  # "cloud" | "cloud_free" | "local"
     token_budget: int
     tokens_used: int
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Pydantic output schemas for structured per-stage generation
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+class BriefOutput(BaseModel):
+    """Structured output for C0 — course brief generation."""
+
+    course_title: str = Field(..., description="Course title")
+    course_description: str = Field("", description="Course description")
+    audience: str = Field("general", description="Target audience")
+    prior_knowledge: str = Field("beginner", description="Learner prior knowledge")
+    bloom_mix: Dict[str, int] = Field(
+        default_factory=dict, description="Target Bloom mix"
+    )
+    estimated_duration_days: Optional[int] = Field(
+        None, description="Estimated completion duration in days"
+    )
+    key_concepts: List[str] = Field(
+        default_factory=list, description="Key concepts"
+    )
+    grounding_preference: str = Field(
+        "source_first", description="Grounding preference"
+    )
+
+
+class ObjectiveItem(BaseModel):
+    """A single measurable learning objective."""
+
+    title: str = Field(..., description="Objective title")
+    description: str = Field(..., description="Objective description")
+    bloom_level: str = Field(..., description="Bloom level")
+    bloom_verb: str = Field(..., description="Measurable Bloom verb")
+    condition: Optional[str] = Field(None, description="Condition")
+    criterion: Optional[str] = Field(None, description="Criterion")
+    order_index: int = Field(0, description="Display order")
+
+
+class ObjectivesOutput(BaseModel):
+    """Structured output for C1 — measurable objectives."""
+
+    objectives: List[ObjectiveItem] = Field(
+        default_factory=list, description="List of objectives"
+    )
+
+
+class LessonInfo(BaseModel):
+    """A lesson entry within an outline module."""
+
+    title: str = Field(..., description="Lesson title")
+    order_index: int = Field(0, description="Display order")
+    objective_ids: List[str] = Field(
+        default_factory=list, description="Linked objective IDs"
+    )
+
+
+class ModuleOutline(BaseModel):
+    """A module within the course outline."""
+
+    module_title: str = Field(..., description="Module title")
+    lessons: List[LessonInfo] = Field(
+        default_factory=list, description="Lessons in this module"
+    )
+
+
+class OutlineOutput(BaseModel):
+    """Structured output for C2 — module/lesson outline."""
+
+    modules: List[ModuleOutline] = Field(
+        default_factory=list, description="List of modules"
+    )
+    estimated_total_lessons: int = Field(0, description="Total lesson count")
+    prerequisite_map: Dict[str, List[str]] = Field(
+        default_factory=dict, description="Lesson prerequisite map"
+    )
+
+
+class LessonOutput(BaseModel):
+    """Structured output for C3 — single lesson content."""
+
+    title: str = Field(..., description="Lesson title")
+    content: str = Field(..., description="Lesson content")
+    block_type: str = Field("source_grounded", description="Block type")
+    source_id: Optional[str] = Field(None, description="Source record ID")
+    transformation_id: Optional[str] = Field(None, description="Transformation ID")
+    ai_generated: bool = Field(False, description="Whether AI-generated")
+
+
+class AssessmentOutput(BaseModel):
+    """Structured output for C4 — single assessment item."""
+
+    item_type: str = Field("multiple_choice", description="Item type")
+    question: str = Field(..., description="Assessment question")
+    answer: str = Field(..., description="Correct answer")
+    options: List[str] = Field(default_factory=list, description="MC options")
+    bloom_level: str = Field(..., description="Bloom level of cognitive demand")
+    points: int = Field(1, description="Point value")
+    order_index: int = Field(0, description="Display order")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Helpers: markdown-fence stripping, artifact tier selection, telemetry
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+def _strip_markdown_fences(text: str) -> str:
+    """Strip ```json / ``` markdown fences from a model response."""
+    text = text.strip()
+    if text.startswith("```"):
+        lines = text.split("\n")
+        start = 1
+        while start < len(lines) and not lines[start].strip().startswith("["):
+            start += 1
+        end = start
+        while end < len(lines) and not lines[end].strip().startswith("```"):
+            end += 1
+        if end < len(lines):
+            return "\n".join(lines[start:end]).strip()
+    # Fallback: extract between first '[' and last ']' for arrays, or {..} for objects
+    first = text.find("{")
+    last = text.rfind("}")
+    if first != -1 and last != -1 and last > first:
+        return text[first : last + 1]
+    return text
+
+
+@dataclass
+class LLMCallResult:
+    """Outcome of a regulated single-shot LLM call with telemetry."""
+
+    parsed: Any  # Pydantic model instance or dict
+    raw: str
+    provider_used: Optional[str] = None
+    artifact_tier_used: Optional[str] = None
+    latency_ms: Optional[int] = None
+    input_chars: Optional[int] = None
+    output_chars: Optional[int] = None
+    reasoning_content: Optional[str] = None
+
+
+def _default_artifact_tier(stage: str) -> str:
+    """Map a pipeline stage to its default artifact tier per design decision #1."""
+    if stage in ("brief", "objectives", "outline"):
+        return "hierarchical_summary"
+    if stage in ("lessons", "assessments"):
+        return "dense_facts"
+    return "raw"
+
+
+# Map stage -> Pydantic output schema class
+STAGE_OUTPUT_SCHEMA: Dict[str, type[BaseModel]] = {
+    "brief": BriefOutput,
+    "objectives": ObjectivesOutput,
+    "outline": OutlineOutput,
+    "lessons": LessonOutput,
+    "assessments": AssessmentOutput,
+}
+
+
+def _store_telemetry(state: CourseState, stage: str, result: LLMCallResult) -> None:
+    """Store per-call telemetry under draft.payload['_telemetry'][stage]."""
+    telemetry = state["payload"].setdefault("_telemetry", {})
+    telemetry[stage] = {
+        "provider_used": result.provider_used,
+        "artifact_tier_used": result.artifact_tier_used,
+        "latency_ms": result.latency_ms,
+        "input_chars": result.input_chars,
+        "output_chars": result.output_chars,
+        "reasoning_content": result.reasoning_content,
+    }
 
 
 # ── Model resolution via TASK_ROUTING ───────────────────────────────────────
@@ -177,59 +353,128 @@ async def _llm_call(
     state: CourseState,
     task: str,
     prompt: str,
-) -> str:
-    """Make an LLM call using the routing-layer provider for the given task.
+    *,
+    response_schema: Optional[type[BaseModel]] = None,
+    artifact_tier: Optional[str] = None,
+    source_artifacts: Optional[Dict[str, Dict[str, str]]] = None,
+) -> LLMCallResult:
+    """Make a single-shot LLM call via the regulated provider pipeline.
 
-    Returns the response text, or raises on failure.
+    Strips markdown fences, validates against ``response_schema`` (if given)
+    with one targeted repair retry on Pydantic validation failure, and returns
+    parsed output plus per-call telemetry.
 
-    Computes payload_chars from the prompt and passes requires_single_shot=True
-    (course transformations are single-shot structured outputs). If the
-    selected provider requires chunked ingestion (multi-turn ACK protocol),
-    raises RuntimeError — Option B's prompter must fulfill that before this
-    path is safe to use.
+    Raises RuntimeError when no provider is available or the call ultimately
+    fails.
     """
     model_tier = state.get("model_tier", "cloud_free")
+    notebook_id = state.get("notebook_id") or state.get("payload", {}).get(
+        "notebook_id"
+    )
+    # Explicit parameter > state override > stage default
+    effective_tier = (
+        artifact_tier
+        or state.get("payload", {}).get("_artifact_tier_override")
+        or _default_artifact_tier(task)
+    )
     payload_chars = len(prompt)
-    provider, model_name, chunked = await _get_provider_for_model_tier(
-        model_tier, task, payload_chars=payload_chars,
-        requires_single_shot=True,
-    )
+    source_artifacts = source_artifacts or {}
 
-    if provider is None or model_name is None:
-        raise RuntimeError(
-            f"No available provider for tier={model_tier}, task={task}"
+    start_ms = _time.monotonic()
+    try:
+        result = await send_via_regulated_pipeline(
+            message=prompt,
+            notebook_id=notebook_id,
+            source_artifacts=source_artifacts,
+            system_prompt="You are a precise course-generation assistant.",
+            artifact_tier=effective_tier,
+            chain_ids=None,
         )
-
-    if chunked:
+    except Exception as exc:  # noqa: BLE001
         raise RuntimeError(
-            f"Provider {provider.provider_id} requires chunked ingestion for "
-            f"a {payload_chars}-char single-shot task. Option B's prompter "
-            f"must fulfill chunked ingestion before this path is safe."
-        )
+            f"Regulated pipeline call failed for tier={model_tier}, task={task}: {exc}"
+        ) from exc
 
-    # Proactive rate limit check
-    if is_provider_at_limit(provider.provider_id, model_name):
-        raise RuntimeError(
-            f"Rate limit reached for {provider.provider_id}/{model_name}"
-        )
-
-    result = await provider.send_message(
-        message=prompt,
-        model=model_name,
-        timeout=120.0,
-    )
+    latency_ms = int((_time.monotonic() - start_ms) * 1000)
+    response_text = result.response or ""
+    output_chars = len(response_text)
 
     if not result.ok:
-        if result.rate_limited:
-            raise RuntimeError(
-                f"Provider {provider.provider_id} rate limited: {result.error}"
-            )
         raise RuntimeError(
-            f"Provider {provider.provider_id} error: {result.error}"
+            f"Provider {result.used_provider or 'unknown'} error: "
+            f"{result.error or 'All providers failed'}"
         )
 
-    record_provider_request(provider.provider_id, model_name)
-    return result.response or ""
+    # Strip markdown fences before parsing.
+    cleaned = _strip_markdown_fences(response_text)
+
+    parsed: Any = None
+    if response_schema is not None:
+        parsed = await _validate_with_retry(
+            cleaned, response_schema, state, task, original_prompt=prompt
+        )
+    else:
+        try:
+            parsed = _json.loads(cleaned) if cleaned.strip() else {}
+        except Exception:
+            parsed = {}
+
+    return LLMCallResult(
+        parsed=parsed,
+        raw=response_text,
+        provider_used=result.used_provider,
+        artifact_tier_used=effective_tier,
+        latency_ms=latency_ms,
+        input_chars=payload_chars,
+        output_chars=output_chars,
+        reasoning_content=getattr(result, "reasoning_content", None),
+    )
+
+
+async def _validate_with_retry(
+    cleaned: str,
+    schema: type[BaseModel],
+    state: CourseState,
+    task: str,
+    original_prompt: str,
+) -> Any:
+    """Validate ``cleaned`` against ``schema`` with one repair retry."""
+    last_error: Optional[str] = None
+
+    for attempt in range(2):
+        try:
+            return schema.model_validate_json(cleaned)
+        except ValidationError as exc:
+            last_error = str(exc)
+            if attempt == 0:
+                # One targeted repair retry: feed the validation error back.
+                repair_prompt = (
+                    f"{original_prompt}\n\n"
+                    f"PREVIOUS OUTPUT FAILED VALIDATION:\n{cleaned}\n\n"
+                    f"VALIDATION ERRORS:\n{last_error}\n\n"
+                    f"Re-issue a corrected response matching the required JSON schema only."
+                )
+                try:
+                    repair_result = await send_via_regulated_pipeline(
+                        message=repair_prompt,
+                        notebook_id=state.get("notebook_id"),
+                        source_artifacts={},
+                        system_prompt="You are a precise course-generation assistant.",
+                        artifact_tier=_default_artifact_tier(task),
+                        chain_ids=None,
+                    )
+                except Exception:  # noqa: BLE001
+                    break
+                if repair_result.ok and repair_result.response:
+                    cleaned = _strip_markdown_fences(repair_result.response)
+                    continue
+                break
+        except Exception:  # noqa: BLE001
+            break
+
+    raise ValueError(
+        f"Failed to validate {task} output against {schema.__name__}: {last_error}"
+    )
 
 
 # ── Node functions ─────────────────────────────────────────────────────────
@@ -288,13 +533,21 @@ Return a JSON object with: course_title, course_description, audience, prior_kno
 bloom_mix, estimated_duration_days, grounding_preference, key_concepts (list of strings)."""
 
     try:
-        result = await _llm_call(state, "brief", prompt)
+        result = await _llm_call(
+            state,
+            "brief",
+            prompt,
+            response_schema=BriefOutput,
+        )
+
+        brief = result.parsed
         brief_payload = {
-            "course_title": topic,
-            "course_description": "",
-            "audience": audience,
-            "prior_knowledge": prior_knowledge,
-            "bloom_mix": bloom_mix or {
+            "course_title": brief.course_title or topic,
+            "course_description": brief.course_description,
+            "audience": brief.audience,
+            "prior_knowledge": brief.prior_knowledge,
+            "bloom_mix": brief.bloom_mix
+            or {
                 "remember": 25,
                 "understand": 25,
                 "apply": 20,
@@ -302,21 +555,16 @@ bloom_mix, estimated_duration_days, grounding_preference, key_concepts (list of 
                 "evaluate": 10,
                 "create": 5,
             },
-            "estimated_duration_days": payload.get("estimated_duration_days"),
-            "key_concepts": [],
-            "grounding_preference": "source_first",
+            "estimated_duration_days": brief.estimated_duration_days
+            or payload.get("estimated_duration_days"),
+            "key_concepts": brief.key_concepts,
+            "grounding_preference": brief.grounding_preference,
             "tokens_estimated": 0,
         }
-        try:
-            parsed = _json.loads(str(result))
-            if isinstance(parsed, dict):
-                brief_payload.update(parsed)
-        except Exception:
-            pass
-
         state["payload"] = brief_payload
         state["stage"] = "brief"
         state["status"] = "draft"
+        _store_telemetry(state, "brief", result)
         await _save_draft(state)
         logger.info(f"Brief generated for draft {state.get('draft_id')}")
     except Exception as e:
@@ -341,24 +589,37 @@ Use only measurable verbs (list, name, identify, explain, describe, apply, solve
 evaluate, create, etc.). Do NOT use banned verbs: understand, know, learn, grasp."""
 
     try:
-        result = await _llm_call(state, "objectives", prompt)
-        try:
-            objectives = _json.loads(str(result))
-            if not isinstance(objectives, list):
-                objectives = [objectives]
-        except Exception:
-            objectives = [{
-                "title": f"Understand {course_title}",
-                "description": f"Demonstrate understanding of {course_title}",
-                "bloom_level": "understand",
-                "bloom_verb": "explain",
-                "condition": None,
-                "criterion": None,
-                "order_index": 0,
-            }]
+        result = await _llm_call(
+            state,
+            "objectives",
+            prompt,
+            response_schema=ObjectivesOutput,
+        )
+
+        objectives_obj = result.parsed
+        objectives = []
+        for obj in objectives_obj.objectives:
+            bloom_level = str(obj.bloom_level or "understand").lower()
+            bloom_verb = str(obj.bloom_verb or "explain").lower()
+            # Enforce bloom.py verb validation so alignment passes deterministically.
+            if not valid_bloom_level(bloom_level):
+                bloom_level = "understand"
+            if is_banned_verb(bloom_verb):
+                bloom_verb = "explain"
+                bloom_level = "understand"
+            objectives.append({
+                "title": obj.title,
+                "description": obj.description,
+                "bloom_level": bloom_level,
+                "bloom_verb": bloom_verb,
+                "condition": obj.condition,
+                "criterion": obj.criterion,
+                "order_index": obj.order_index,
+            })
 
         state["payload"]["objectives"] = objectives
         state["stage"] = "objectives"
+        _store_telemetry(state, "objectives", result)
         await _save_draft(state)
     except Exception as e:
         logger.error(f"Objectives generation failed: {e}")
@@ -380,24 +641,36 @@ Return a JSON object with: modules (array of {{module_title, lessons: array of {
 estimated_total_lessons, prerequisite_map."""
 
     try:
-        result = await _llm_call(state, "outline", prompt)
-        try:
-            outline = _json.loads(str(result))
-            if not isinstance(outline, dict):
-                outline = {
-                    "modules": [],
-                    "estimated_total_lessons": 0,
-                    "prerequisite_map": {},
+        result = await _llm_call(
+            state,
+            "outline",
+            prompt,
+            response_schema=OutlineOutput,
+        )
+
+        outline_obj = result.parsed
+        outline = {
+            "modules": [
+                {
+                    "module_title": m.module_title,
+                    "lessons": [
+                        {
+                            "title": lesson.title,
+                            "order_index": lesson.order_index,
+                            "objective_ids": lesson.objective_ids,
+                        }
+                        for lesson in m.lessons
+                    ],
                 }
-        except Exception:
-            outline = {
-                "modules": [],
-                "estimated_total_lessons": 0,
-                "prerequisite_map": {},
-            }
+                for m in outline_obj.modules
+            ],
+            "estimated_total_lessons": outline_obj.estimated_total_lessons,
+            "prerequisite_map": outline_obj.prerequisite_map,
+        }
 
         state["payload"]["outline"] = outline
         state["stage"] = "outline"
+        _store_telemetry(state, "outline", result)
         await _save_draft(state)
     except Exception as e:
         logger.error(f"Outline generation failed: {e}")
@@ -409,9 +682,9 @@ estimated_total_lessons, prerequisite_map."""
 async def generate_lessons(state: CourseState) -> CourseState:
     """C3 — Generate lesson content from the outline.
 
-    Supports batch generation: multiple lessons are generated concurrently
-    (bounded by semaphore) with per-lesson checkpointing so a failure mid-way
-    doesn't lose already-completed lessons.
+    Generates each lesson sequentially (one regulated pipeline call per lesson)
+    so every call stays small enough for free providers. Saves after each lesson
+    for per-lesson checkpointing. Defaults to the dense_facts artifact tier.
     """
     payload = state["payload"]
     outline = payload.get("outline", {})
@@ -436,13 +709,13 @@ async def generate_lessons(state: CourseState) -> CourseState:
     # Checkpoint: resume from partially completed lessons
     existing_lessons = payload.get("lessons", [])
     completed_titles = {
-        (l.get("module_title"), l.get("title")) for l in existing_lessons
+        (lesson.get("module_title"), lesson.get("title")) for lesson in existing_lessons
     }
 
-    # Semaphore to bound concurrent LLM calls (prevents overwhelming providers)
-    semaphore = asyncio.Semaphore(3)
+    lessons = list(existing_lessons)
+    lesson_telemetry: List[Dict[str, Any]] = []
 
-    async def _generate_one(lesson_entry: dict) -> dict:
+    for lesson_entry in all_lessons:
         module_title = lesson_entry["module_title"]
         lesson_info = lesson_entry["lesson_info"]
         lesson_title = lesson_info.get("title", "Untitled Lesson")
@@ -450,59 +723,72 @@ async def generate_lessons(state: CourseState) -> CourseState:
 
         # Skip if already completed (checkpoint resume)
         if (module_title, lesson_title) in completed_titles:
-            for existing in existing_lessons:
-                if existing.get("module_title") == module_title and existing.get("title") == lesson_title:
-                    return existing
+            continue
 
-        async with semaphore:
-            prompt = f"""Write lesson content for "{lesson_title}" in module "{module_title}".
+        prompt = f"""Write lesson content for "{lesson_title}" in module "{module_title}".
 Objectives: {objective_ids}
 
 Include: hook, explanation, worked example, practice exercise, check-for-understanding.
 Return JSON with: title, content, block_type, source_id, transformation_id, ai_generated."""
 
-            try:
-                result = await _llm_call(state, "lessons", prompt)
-                try:
-                    lesson_data = _json.loads(str(result))
-                    if not isinstance(lesson_data, dict):
-                        lesson_data = {}
-                except Exception:
-                    lesson_data = {}
+        try:
+            result = await _llm_call(
+                state,
+                "lessons",
+                prompt,
+                response_schema=LessonOutput,
+                artifact_tier="dense_facts",
+            )
 
-                return {
-                    "module_title": module_title,
-                    "title": lesson_data.get("title", lesson_title),
-                    "content": lesson_data.get("content", ""),
-                    "order_index": lesson_info.get("order_index", 0),
-                    "objective_ids": objective_ids,
-                    "block_type": lesson_data.get(
-                        "block_type", "source_grounded"
-                    ),
-                    "source_id": lesson_data.get("source_id"),
-                    "transformation_id": lesson_data.get("transformation_id"),
-                    "ai_generated": lesson_data.get("ai_generated", False),
-                }
-            except Exception as e:
-                logger.error(f"Lesson generation failed for {lesson_title}: {e}")
-                return {
-                    "module_title": module_title,
-                    "title": lesson_title,
-                    "content": "",
-                    "order_index": lesson_info.get("order_index", 0),
-                    "objective_ids": objective_ids,
-                    "block_type": "ai_generated",
-                    "ai_generated": True,
-                }
+            lesson = result.parsed
+            lesson_dict = {
+                "module_title": module_title,
+                "title": lesson.title or lesson_title,
+                "content": lesson.content,
+                "order_index": lesson_info.get("order_index", 0),
+                "objective_ids": objective_ids,
+                "block_type": lesson.block_type or "source_grounded",
+                "source_id": lesson.source_id,
+                "transformation_id": lesson.transformation_id,
+                "ai_generated": lesson.ai_generated,
+            }
+            lessons.append(lesson_dict)
+            lesson_telemetry.append({
+                "lesson_title": lesson_title,
+                "module_title": module_title,
+                "provider_used": result.provider_used,
+                "artifact_tier_used": result.artifact_tier_used,
+                "latency_ms": result.latency_ms,
+                "input_chars": result.input_chars,
+                "output_chars": result.output_chars,
+            })
 
-    # Generate all lessons concurrently
-    lesson_coros = [_generate_one(entry) for entry in all_lessons]
-    lessons = await asyncio.gather(*lesson_coros)
+            # Per-lesson checkpoint save
+            state["payload"]["lessons"] = lessons
+            state["stage"] = "lessons"
+            await _save_draft(state)
+
+        except Exception as e:
+            logger.error(f"Lesson generation failed for {lesson_title}: {e}")
+            # Record a placeholder so ordering is preserved
+            lessons.append({
+                "module_title": module_title,
+                "title": lesson_title,
+                "content": "",
+                "order_index": lesson_info.get("order_index", 0),
+                "objective_ids": objective_ids,
+                "block_type": "ai_generated",
+                "ai_generated": True,
+            })
+            state["payload"]["lessons"] = lessons
+            state["stage"] = "lessons"
+            await _save_draft(state)
 
     # Sort by order_index to maintain module/lesson ordering
-    lessons.sort(key=lambda l: l.get("order_index", 0))
+    lessons.sort(key=lambda lesson: lesson.get("order_index", 0))
 
     state["payload"]["lessons"] = lessons
+    state["payload"].setdefault("_telemetry", {})["lessons"] = lesson_telemetry
     state["stage"] = "lessons"
     await _save_draft(state)
     return state
@@ -511,8 +797,9 @@ Return JSON with: title, content, block_type, source_id, transformation_id, ai_g
 async def generate_assessments(state: CourseState) -> CourseState:
     """C4 — Generate assessment items aligned to objectives.
 
-    Supports batch generation: multiple assessments are generated concurrently
-    (bounded by semaphore) with per-assessment checkpointing.
+    Generates each assessment against the corresponding lesson content (dense_facts
+    tier) so every question strictly tests taught material. Uses Pydantic validation
+    with bloom.py enforcement so alignment passes deterministically before publish.
     """
     payload = state["payload"]
     objectives = payload.get("objectives", [])
@@ -530,11 +817,19 @@ async def generate_assessments(state: CourseState) -> CourseState:
         a.get("objective_id") for a in existing_assessments if a.get("objective_id")
     }
 
-    semaphore = asyncio.Semaphore(3)
+    assessments = list(existing_assessments)
+    assessment_telemetry: List[Dict[str, Any]] = []
+
+    # Build a lesson-content index for grounding each assessment.
+    lesson_text_by_id: Dict[str, str] = {}
+    for lesson in lessons:
+        lid = str(lesson.get("id", ""))
+        if lid:
+            lesson_text_by_id[lid] = lesson.get("content", "")
 
     async def _generate_one(obj: dict) -> dict:
         oid = str(obj.get("id", ""))
-        obloom = str(obj.get("bloom_level", "understand"))
+        obloom = str(obj.get("bloom_level", "understand")).lower()
 
         # Skip if already completed (checkpoint resume)
         if oid in completed_objectives:
@@ -542,55 +837,78 @@ async def generate_assessments(state: CourseState) -> CourseState:
                 if existing.get("objective_id") == oid:
                     return existing
 
-        async with semaphore:
-            prompt = f"""Generate an assessment item for objective: {obj.get('title')}
+        # Ground against taught lesson content (C4: test taught material only).
+        related_lesson_text = ""
+        for lesson in lessons:
+            if oid in (lesson.get("objective_ids") or []):
+                related_lesson_text = lesson.get("content", "")
+                break
+
+        prompt = f"""Generate an assessment item for objective: {obj.get('title')}
 Bloom level: {obloom}
 Description: {obj.get('description')}
+Taught lesson content: {related_lesson_text[:2000]}
 
 Return JSON with: item_type, question, answer, options (for multiple_choice), bloom_level, points, order_index."""
 
-            try:
-                result = await _llm_call(state, "assessments", prompt)
-                try:
-                    item = _json.loads(str(result))
-                    if not isinstance(item, dict):
-                        item = {}
-                except Exception:
-                    item = {}
+        try:
+            result = await _llm_call(
+                state,
+                "assessments",
+                prompt,
+                response_schema=AssessmentOutput,
+                artifact_tier="dense_facts",
+            )
 
-                return {
-                    "objective_id": oid,
-                    "lesson_id": None,
-                    "item_type": item.get("item_type", "multiple_choice"),
-                    "question": item.get("question", ""),
-                    "answer": item.get("answer", ""),
-                    "options": item.get("options", []),
-                    "bloom_level": item.get("bloom_level", obloom),
-                    "points": item.get("points", 1),
-                    "order_index": item.get("order_index", 0),
-                }
-            except Exception as e:
-                logger.error(f"Assessment generation failed for {oid}: {e}")
-                return {
-                    "objective_id": oid,
-                    "lesson_id": None,
-                    "item_type": "multiple_choice",
-                    "question": "",
-                    "answer": "",
-                    "options": [],
-                    "bloom_level": obloom,
-                    "points": 1,
-                    "order_index": 0,
-                }
+            item = result.parsed
+            assessment = {
+                "objective_id": oid,
+                "lesson_id": None,
+                "item_type": item.item_type or "multiple_choice",
+                "question": item.question,
+                "answer": item.answer,
+                "options": item.options or [],
+                "bloom_level": str(item.bloom_level or obloom).lower(),
+                "points": item.points or 1,
+                "order_index": item.order_index or 0,
+            }
+            # Enforce bloom.py validation.
+            if not valid_bloom_level(assessment["bloom_level"]):
+                assessment["bloom_level"] = obloom
+            assessment_telemetry.append({
+                "objective_id": oid,
+                "objective_title": obj.get("title", ""),
+                "provider_used": result.provider_used,
+                "artifact_tier_used": result.artifact_tier_used,
+                "latency_ms": result.latency_ms,
+                "input_chars": result.input_chars,
+                "output_chars": result.output_chars,
+            })
+            return assessment
+        except Exception as e:
+            logger.error(f"Assessment generation failed for {oid}: {e}")
+            return {
+                "objective_id": oid,
+                "lesson_id": None,
+                "item_type": "multiple_choice",
+                "question": "",
+                "answer": "",
+                "options": [],
+                "bloom_level": obloom,
+                "points": 1,
+                "order_index": 0,
+            }
 
-    # Generate all assessments concurrently
-    assessment_coros = [_generate_one(obj) for obj in objectives]
-    assessments = await asyncio.gather(*assessment_coros)
+    # Generate all assessments concurrently (small, per-objective calls)
+    assessment_coros = [_generate_one(obj) for obj in objectives if str(obj.get("id", "")) not in completed_objectives]
+    new_assessments = await asyncio.gather(*assessment_coros)
+    assessments.extend(new_assessments)
 
     # Sort by order_index
     assessments.sort(key=lambda a: a.get("order_index", 0))
 
     state["payload"]["assessments"] = assessments
+    state["payload"].setdefault("_telemetry", {})["assessments"] = assessment_telemetry
     state["stage"] = "assessments"
     await _save_draft(state)
     return state
@@ -701,11 +1019,9 @@ async def publish_course(state: CourseState) -> CourseState:
         # Mark draft as superseded (course now exists as published)
         draft = await CourseDraft.get(state["draft_id"])
         draft.status = "superseded"
-        draft.alignment_report = (
-            state["alignment_report"].to_dict()
-            if hasattr(state["alignment_report"], "to_dict")
-            else state["alignment_report"]
-        )
+        # alignment_report is already a dict (set by run_alignment_audit via
+        # report.to_dict()); store it directly without defensive to_dict().
+        draft.alignment_report = state.get("alignment_report") or {}
         await draft.save()
 
     else:

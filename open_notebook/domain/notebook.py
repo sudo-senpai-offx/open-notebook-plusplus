@@ -57,6 +57,16 @@ class Notebook(ObjectModel):
     curated: Optional[bool] = (
         None  # True = ON++ dynamic course, False = custom freeform
     )
+    status: Optional[Literal["draft", "active", "locked"]] = (
+        None  # draft=setup, active=normal studying, locked=course locked (no card/note edits)
+    )
+    # Per-notebook FSRS overrides. None = inherit from global runtime settings.
+    fsrs_desired_retention: Optional[float] = Field(
+        None, description="Per-notebook FSRS desired retention (None = inherit global)"
+    )
+    fsrs_new_cards_per_day: Optional[int] = Field(
+        None, description="Per-notebook new cards per day cap (None = inherit global)"
+    )
 
     @field_validator("name")
     @classmethod
@@ -396,6 +406,27 @@ class SourceInsight(ObjectModel):
     table_name: ClassVar[str] = "source_insight"
     insight_type: str
     content: str
+    # Source record this insight belongs to (record<source> in SurrealDB).
+    source: Optional[str] = Field(
+        None, description="Source record ID this insight belongs to"
+    )
+    # Provider telemetry: which provider generated this insight and how long it took.
+    provider_used: Optional[str] = Field(
+        None, description="Provider that generated this insight"
+    )
+    latency_ms: Optional[int] = Field(
+        None, description="Generation latency in milliseconds"
+    )
+
+    def _prepare_save_data(self) -> Dict[str, Any]:
+        data = super()._prepare_save_data()
+        # source is record<source> in SurrealDB → coerce string to RecordID
+        if self.source and ":" in self.source:
+            tid = self.source
+            data["source"] = RecordID(
+                table_name="source", identifier=tid.split(":", 1)[1]
+            )
+        return data
 
     @classmethod
     async def get_for_sources(
@@ -846,61 +877,41 @@ class Source(ObjectModel):
             logger.exception(e)
             raise DatabaseOperationError(e)
 
-    async def add_insight(self, insight_type: str, content: str) -> str:
+    async def add_insight(
+        self,
+        insight_type: str,
+        content: str,
+        provider_used: Optional[str] = None,
+        latency_ms: Optional[int] = None,
+    ) -> str:
         """
-        Submit insight creation as an async command (fire-and-forget).
-
-        Submits a create_insight command that handles database operations with
-        automatic retry logic for transaction conflicts. The command also submits
-        an embed_insight command for async embedding.
-
-        This method returns immediately after submitting the command - it does NOT
-        wait for the insight to be created. Use this for batch operations where
-        throughput is more important than immediate confirmation.
+        Persist an insight directly to the database (replaces the
+        fire-and-forget create_insight command, which had no handler).
 
         Args:
             insight_type: Type/category of the insight
             content: The insight content text
+            provider_used: Which provider generated this insight (telemetry)
+            latency_ms: Generation latency in milliseconds (telemetry)
 
         Returns:
-            command_id for optional tracking
+            The insight record ID.
 
         Raises:
-            InvalidInputError: If insight_type or content is empty
-            DatabaseOperationError: If submitting the command fails. Matches
-                vectorize()'s contract - callers (transformation.py, source.py)
-                run inside surreal-commands jobs whose outer exception
-                handling already retries transient failures, so a swallowed
-                submission failure here previously meant a transformation
-                could report success while the insight was silently never
-                persisted.
+            InvalidInputError: If insight_type or content is empty.
         """
         if not insight_type or not content:
             raise InvalidInputError("Insight type and content must be provided")
 
-        try:
-            # Submit create_insight command (fire-and-forget)
-            # Command handles retries internally for transaction conflicts
-            command_id = submit_held(
-                "open_notebook",
-                "create_insight",
-                {
-                    "source_id": str(self.id),
-                    "insight_type": insight_type,
-                    "content": content,
-                },
-            )
-            logger.info(
-                f"Submitted create_insight command {command_id} for source {self.id} "
-                f"(type={insight_type})"
-            )
-            return str(command_id)
-
-        except Exception as e:
-            logger.exception(
-                f"Error submitting create_insight for source {self.id}: {e}"
-            )
-            raise DatabaseOperationError(e)
+        insight = SourceInsight(
+            insight_type=insight_type,
+            content=content,
+            source=str(self.id),
+            provider_used=provider_used,
+            latency_ms=latency_ms,
+        )
+        await insight.save()
+        return str(insight.id)
 
     def _prepare_save_data(self) -> dict:
         """Override to ensure command and notebook_id are RecordID format."""
@@ -1020,6 +1031,12 @@ class Note(ObjectModel):
     title: Optional[str] = None
     note_type: Optional[Literal["human", "ai"]] = None
     content: Optional[str] = None
+    # Cornell Notes fields
+    cue_questions: Optional[str] = None  # Questions/prompts for the cue column
+    summary: Optional[str] = None        # Summary section at the bottom
+    # Source provenance for citation
+    source_id: Optional[str] = None      # Source this note was derived from
+    source_citation: Optional[str] = None # Human-readable citation
 
     @field_validator("content")
     @classmethod
@@ -1073,13 +1090,30 @@ class Note(ObjectModel):
         self, context_size: Literal["short", "long"] = "short"
     ) -> Dict[str, Any]:
         if context_size == "long":
-            return dict(id=self.id, title=self.title, content=self.content)
+            return dict(
+                id=self.id,
+                title=self.title,
+                content=self.content,
+                cue_questions=self.cue_questions,
+                summary=self.summary,
+                source_id=self.source_id,
+                source_citation=self.source_citation,
+            )
         else:
             return dict(
                 id=self.id,
                 title=self.title,
                 content=self.content[:100] if self.content else None,
             )
+
+    def _prepare_save_data(self) -> Dict[str, Any]:
+        data = super()._prepare_save_data()
+        # source_id is record<source> in SurrealDB → coerce string to RecordID
+        if self.source_id and ":" in self.source_id:
+            data["source_id"] = RecordID(
+                table_name="source", identifier=self.source_id.split(":", 1)[1]
+            )
+        return data
 
 
 class ChatSession(ObjectModel):

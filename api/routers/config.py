@@ -107,8 +107,8 @@ async def check_database_health() -> dict:
         dict with 'status' ("online" | "offline") and optional 'error'
     """
     try:
-        # 2-second timeout for database health check
-        result = await asyncio.wait_for(repo_query("RETURN 1"), timeout=2.0)
+        # 10-second timeout for database health check (phone WebSocket can be slower)
+        result = await asyncio.wait_for(repo_query("RETURN 1"), timeout=10.0)
         if result:
             return {"status": "online"}
         return {"status": "offline", "error": "Empty result"}

@@ -1,0 +1,28 @@
+name: daily-digest
+description: |
+  Generate a daily digest of pending sources and course progress,
+  pausing for approval before sending notifications.
+strict_expressions: true
+
+actions:
+  - {id: list_social_posts, python_import: open_notebook.orchestrator.actions.social_list_posts}
+
+stages:
+  - name: gather_digest_data
+    python_action:
+      action_id: list_social_posts
+      static_kwargs:
+        platform: all
+    retry_policy:
+      max_attempts: 3
+
+  - name: approve_digest
+    run_after: [gather_digest_data]
+    operator_action:
+      instructions: "'Daily digest ready for review.\\nSocial posts: ${payload.outputs.gather_digest_data.social_post_count}\\nApprove sending the digest?'"
+      json_schema:
+        type: object
+        required: [approved]
+        properties:
+          approved:
+            type: boolean

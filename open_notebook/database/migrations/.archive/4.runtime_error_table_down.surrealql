@@ -1,0 +1,3 @@
+-- Migration 4 rollback: Remove runtime_error table
+
+REMOVE TABLE IF EXISTS runtime_error;

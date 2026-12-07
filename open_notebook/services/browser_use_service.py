@@ -1,289 +1,283 @@
-"""Browser-use service for DeepSeek integration via session capture.
+"""Browser-assisted DeepSeek credential capture via Chrome DevTools Protocol.
 
-Runs browser-use as a Python library subprocess on demand — not a
-persistent service. Spawned on first DeepSeek cloud request, killed
-after the request completes (sync call within the request).
+Connects to an existing Chromium-based browser (Chrome, Chromium, Vivaldi,
+Edge, Brave, Opera) launched with --remote-debugging-port=9222, intercepts
+network requests, and captures the ds_session_id cookie plus the
+authorization Bearer token — no CAPTCHA automation needed.
 
-Internet-dependent: refuses to start when there is no network.
-
-Stealth mode with headed/headless fallback: tries headless first for
-background operation, falls back to headed (visible browser) if stealth
-detection is triggered.
-
-Session persistence: stores cookies/localStorage after manual login so
-subsequent requests reuse the session. On login timeout, falls back to
-replaying stored cookies or signaling that manual re-login is needed.
+The user logs into chat.deepseek.com themselves in the visible browser
+window; ON++ only reads the credentials via CDP.
 """
 
 from __future__ import annotations
 
-import json
-import os
-import subprocess
-import sys
-import tempfile
-import time
-from pathlib import Path
-from typing import Any, Dict, Optional
-
-from loguru import logger
-
-DEEPSEEK_URL = "https://chat.deepseek.com"
-
-# Where session cookies/localStorage are persisted.
-SESSION_DIR = Path(os.path.expanduser("~/.local/share/onb-plusplus/deepseek"))
-SESSION_FILE = SESSION_DIR / "session.json"
-
-# browser-use Python script template, written to a temp file and executed
-# as a subprocess. This keeps browser-use out of ONB's main process.
-_BROWSER_USE_SCRIPT = r'''
 import asyncio
 import json
 import os
-import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
-from browser_use import Agent, Browser, BrowserConfig
-from browser_use.agent.views import AgentHistoryList
-from dotenv import load_dotenv
+import urllib.request
 
-load_dotenv()
+from loguru import logger
 
-SESSION_FILE = os.environ.get("ONB_DEEPSEEK_SESSION_FILE", "")
-DEEPSEEK_URL = "https://chat.deepseek.com"
-HEADLESS = os.environ.get("ONB_DEEPSEEK_HEADLESS", "1") == "1"
-MESSAGE = sys.argv[1] if len(sys.argv) > 1 else ""
-
-
-async def main() -> None:
-    result_text = ""
-    error_text = ""
-
-    try:
-        browser = Browser(
-            config=BrowserConfig(
-                headless=HEADLESS,
-                disable_security=True,
-                # Stealth: realistic viewport, user agent, locale
-                args=[
-                    "--no-sandbox",
-                    "--disable-dev-shm-usage",
-                    "--disable-blink-features=AutomationControlled",
-                    "--window-size=1920,1080",
-                ],
-            )
-        )
-
-        agent = Agent(
-            task=(
-                f"Go to {DEEPSEEK_URL}. If already logged in, proceed to chat. "
-                f"If not logged in, click the login button and complete authentication. "
-                f"Once in the chat interface, type this message exactly and send it: "
-                f"{json.dumps(MESSAGE)}. "
-                f"Wait for the AI response to appear, then copy the full response text. "
-                f"Do not summarize — return the complete response verbatim. "
-                f"If a login wall appears that requires manual interaction, "
-                f"report 'MANUAL_LOGIN_REQUIRED'. "
-                f"If the page shows a rate limit or capacity message, "
-                f"report 'RATE_LIMITED'."
-            ),
-            llm=None,  # browser-use needs an LLM for navigation; we use a no-op
-            browser=browser,
-        )
-
-        # Run the agent — browser-use drives the browser to DeepSeek
-        history: AgentHistoryList = await agent.run()
-
-        # Extract the final result
-        if history.final_result():
-            result_text = history.final_result()
-        else:
-            error_text = "No response from browser-use agent"
-
-    except Exception as exc:  # noqa: BLE001
-        error_text = f"browser-use error: {exc}"
-    finally:
-        try:
-            await browser.close()
-        except Exception:
-            pass
-
-    output = {"result": result_text, "error": error_text}
-    print(json.dumps(output))
+SESSION_DIR = Path(os.path.expanduser("~/.local/share/onb-plusplus/deepseek"))
+SESSION_FILE = SESSION_DIR / "session.json"
 
 
-if __name__ == "__main__":
-    asyncio.run(main())
-'''
+def _discover_ws_url(url: str, timeout: float) -> str:
+    """Fetch the WebSocket debugger URL from the browser's JSON endpoint."""
+    import urllib.request
+    import json as _json
+
+    with urllib.request.urlopen(url, timeout=timeout) as resp:
+        version_data = _json.loads(resp.read())
+    return version_data.get("webSocketDebuggerUrl", url)
 
 
 class BrowserUseService:
-    """Manages browser-use subprocess for DeepSeek cloud access."""
+    """Manages DeepSeek credential capture via Chrome DevTools Protocol.
+
+    Connects to a user-launched Chromium-based browser with remote debugging
+    enabled (--remote-debugging-port=9222), intercepts network traffic to
+    chat.deepseek.com, and captures the session credentials automatically.
+    """
 
     def __init__(self) -> None:
-        self._process: Optional[subprocess.Popen] = None
         SESSION_DIR.mkdir(parents=True, exist_ok=True)
 
-    def _check_internet(self, timeout: float = 5.0) -> bool:
-        """Return True if the device can reach the internet."""
-        import socket
+    # ------------------------------------------------------------------
+    # CDP-based credential capture (connect to existing browser)
+    # ------------------------------------------------------------------
 
-        try:
-            socket.create_connection(("1.1.1.1", 53), timeout=timeout).close()
-            return True
-        except OSError:
-            return False
-
-    def _ensure_browser_use_installed(self) -> bool:
-        """Ensure browser-use is pip-installed. Returns True if available."""
-        try:
-            import browser_use  # noqa: F401
-            return True
-        except ImportError:
-            pass
-
-        try:
-            subprocess.run(
-                [sys.executable, "-m", "pip", "install", "browser-use"],
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
-            import browser_use  # noqa: F401
-            return True
-        except Exception as exc:  # noqa: BLE001
-            logger.debug(f"browser-use install failed: {exc}")
-            return False
-
-    def run_deepseek(
+    async def capture_deepseek_via_cdp(
         self,
-        message: str,
-        headless: bool = True,
+        cdp_url: str = "ws://localhost:9222",
         timeout: float = 120.0,
     ) -> Dict[str, Any]:
-        """Run a DeepSeek chat request via browser-use.
+        """Connect to an existing Chromium-based browser via Chrome DevTools
+        Protocol and capture DeepSeek-web credentials.
 
-        Returns a dict with keys:
-          - `response`: str or None — the AI response text
-          - `error`: str or None — error message if any
-          - `manual_login_required`: bool — if True, user must re-login
-          - `rate_limited`: bool — if True, DeepSeek rate-limited the session
+        The user launches the browser manually with:
+            chromium-browser --remote-debugging-port=9222 --user-data-dir=<profile>
+            # or: vivaldi --remote-debugging-port=9222 --user-data-dir=<profile>
+            # or: msedge --remote-debugging-port=9222 --user-data-dir=<profile>
+            # or: brave-browser --remote-debugging-port=9222 --user-data-dir=<profile>
+
+        then logs into chat.deepseek.com themselves. ON++ connects via CDP,
+        intercepts network requests, and captures the ds_session_id cookie
+        plus the authorization Bearer token — no CAPTCHA automation needed.
+
+        Args:
+            cdp_url: WebSocket URL of the DevTools endpoint.
+            timeout: Maximum seconds to wait for credentials.
+
+        Returns:
+            dict with keys:
+                - ds_session_id: str | None
+                - authorization_token: str | None
+                - user_token: str | None   (from localStorage.userToken)
+                - error: str | None
         """
-        # 1. Internet check
-        if not self._check_internet():
-            return {
-                "response": None,
-                "error": "No internet connection — browser-use requires network access.",
-                "manual_login_required": False,
-                "rate_limited": False,
-            }
-
-        # 2. Ensure browser-use is installed
-        if not self._ensure_browser_use_installed():
-            return {
-                "response": None,
-                "error": "browser-use could not be installed — check pip/network.",
-                "manual_login_required": False,
-                "rate_limited": False,
-            }
-
-        # 3. Write the script to a temp file
-        script_fd, script_path = tempfile.mkstemp(
-            suffix=".py", prefix="onb_deepseek_"
-        )
         try:
-            with os.fdopen(script_fd, "w") as f:
-                f.write(_BROWSER_USE_SCRIPT)
+            import websockets
+        except ImportError:
+            return {
+                "ds_session_id": None,
+                "authorization_token": None,
+                "user_token": None,
+                "error": "websockets library not installed. Install with: pip install websockets",
+            }
 
-            env = os.environ.copy()
-            env["ONB_DEEPSEEK_SESSION_FILE"] = str(SESSION_FILE)
-            env["ONB_DEEPSEEK_HEADLESS"] = "1" if headless else "0"
+        captured: Dict[str, Optional[str]] = {
+            "ds_session_id": None,
+            "authorization_token": None,
+            "user_token": None,
+        }
 
-            # Run as subprocess — sync call within the request
-            proc = subprocess.run(
-                [sys.executable, script_path, message],
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                env=env,
-            )
+        captured: Dict[str, Optional[str]] = {
+            "ds_session_id": None,
+            "authorization_token": None,
+            "user_token": None,
+        }
 
-            if proc.returncode != 0:
-                return {
-                    "response": None,
-                    "error": f"browser-use subprocess exited {proc.returncode}: {proc.stderr.strip()[:500]}",
-                    "manual_login_required": False,
-                    "rate_limited": False,
-                }
+        try:
+            # First, discover the WebSocket URL from the browser's JSON endpoint
+            import urllib.request
+            import json as _json
+
+            cdp_http_url = cdp_url.replace("ws://", "http://").replace("wss://", "https://")
+            version_url = f"{cdp_http_url}/json/version"
 
             try:
-                output = json.loads(proc.stdout or "{}")
-            except json.JSONDecodeError:
-                return {
-                    "response": None,
-                    "error": f"browser-use returned invalid JSON: {proc.stdout[:500]}",
-                    "manual_login_required": False,
-                    "rate_limited": False,
-                }
+                actual_ws_url = await asyncio.to_thread(
+                    _discover_ws_url, version_url, 10.0
+                )
+            except Exception:
+                # Fallback to the original URL if discovery fails
+                actual_ws_url = cdp_url
 
-            result_text = output.get("result", "")
-            error_text = output.get("error", "")
+            async with websockets.connect(actual_ws_url) as ws:
+                ws_id = 0
 
-            # Detect special markers
-            manual_login = "MANUAL_LOGIN_REQUIRED" in result_text or "MANUAL_LOGIN_REQUIRED" in error_text
-            rate_limited = "RATE_LIMITED" in result_text or "RATE_LIMITED" in error_text
+                async def send(method: str, params: Optional[dict] = None) -> dict:
+                    nonlocal ws_id
+                    ws_id += 1
+                    msg = {"id": ws_id, "method": method}
+                    if params is not None:
+                        msg["params"] = params
+                    await ws.send(json.dumps(msg))
+                    resp = await asyncio.wait_for(ws.recv(), timeout=10.0)
+                    return json.loads(resp)
 
-            # Clean markers from result
-            if result_text:
-                result_text = result_text.replace("MANUAL_LOGIN_REQUIRED", "").replace("RATE_LIMITED", "").strip()
+                # Enable Network domain
+                await send("Network.enable", {})
 
+                # Open a new DeepSeek chat tab
+                attach = await send("Target.createTarget", {"url": "https://chat.deepseek.com"})
+                target_id = attach.get("result", {}).get("targetId")
+                if not target_id:
+                    return {
+                        "ds_session_id": None,
+                        "authorization_token": None,
+                        "user_token": None,
+                        "error": (
+                            "Failed to create browser tab. Make sure the browser is "
+                            "running with remote debugging enabled."
+                        ),
+                    }
+
+                # Attach to the new tab
+                session_attach = await send("Target.attachToTarget", {
+                    "targetId": target_id,
+                    "flatten": True,
+                })
+                session_id = session_attach.get("params", {}).get("sessionId")
+                if not session_id:
+                    return {
+                        "ds_session_id": None,
+                        "authorization_token": None,
+                        "user_token": None,
+                        "error": "Failed to attach to browser tab via CDP.",
+                    }
+
+                # Enable Network in the attached session
+                await send("Network.enable", {})
+
+                # Intercept requests to capture authorization header
+                captured_request_ids: set = set()
+
+                async def listen_for_requests():
+                    """Continuously read CDP messages and capture credentials."""
+                    nonlocal captured
+                    try:
+                        while True:
+                            raw = await asyncio.wait_for(ws.recv(), timeout=5.0)
+                            msg = json.loads(raw)
+                            method = msg.get("method", "")
+                            params = msg.get("params", {})
+                            sid = msg.get("sessionId")
+
+                            if sid != session_id:
+                                continue
+
+                            # Capture authorization header from request
+                            if method == "Network.requestWillBeSent":
+                                request = params.get("request", {})
+                                url = request.get("url", "")
+                                headers = request.get("headers", {})
+                                if "chat.deepseek.com/api/v0/chat/completion" in url:
+                                    auth = headers.get("authorization", "")
+                                    if auth.startswith("Bearer "):
+                                        captured["authorization_token"] = auth[7:]
+                                        captured_request_ids.add(params.get("requestId"))
+
+                    except asyncio.TimeoutError:
+                        pass  # expected when no more messages
+                    except Exception:
+                        pass
+
+                # Start listening in background
+                listen_task = asyncio.create_task(listen_for_requests())
+
+                # Get cookies for ds_session_id
+                try:
+                    cookies_resp = await send("Network.getCookies", {
+                        "urls": ["https://chat.deepseek.com"]
+                    }, session_id)
+                    cookies = cookies_resp.get("result", {}).get("cookies", [])
+                    for c in cookies:
+                        if c.get("name") == "ds_session_id":
+                            captured["ds_session_id"] = c.get("value")
+                except Exception:
+                    pass
+
+                # Try to read userToken from localStorage
+                try:
+                    contexts = await send("Runtime.getExecutionContexts", {}, session_id)
+                    ctx_id = None
+                    for ctx in contexts.get("result", {}).get("contexts", []):
+                        if ctx.get("auxData", {}).get("isDefault"):
+                            ctx_id = ctx.get("id")
+                            break
+
+                    if ctx_id:
+                        eval_resp = await send("Runtime.evaluate", {
+                            "expression": "localStorage.getItem('userToken')",
+                            "contextId": ctx_id,
+                            "returnByValue": True,
+                        }, session_id)
+                        result = eval_resp.get("result", {})
+                        user_token = result.get("value")
+                        if user_token:
+                            captured["user_token"] = user_token
+                except Exception:
+                    pass
+
+                # Wait a bit more for any in-flight request capture
+                await asyncio.sleep(2.0)
+                listen_task.cancel()
+
+                # Detach from target
+                try:
+                    await send("Target.detachFromTarget", {
+                        "sessionId": session_id
+                    })
+                except Exception:
+                    pass
+
+        except websockets.exceptions.ConnectionClosedError:
             return {
-                "response": result_text or None,
-                "error": error_text or None,
-                "manual_login_required": manual_login,
-                "rate_limited": rate_limited,
-            }
-
-        except subprocess.TimeoutExpired:
-            return {
-                "response": None,
-                "error": f"browser-use timed out after {timeout}s — DeepSeek may be slow or blocked.",
-                "manual_login_required": False,
-                "rate_limited": False,
+                "ds_session_id": None,
+                "authorization_token": None,
+                "user_token": None,
+                "error": (
+                    f"Could not connect to browser at {cdp_url}. "
+                    "Launch a Chromium-based browser (Chrome, Chromium, "
+                    "Vivaldi, Edge, Brave, Opera) with: "
+                    "--remote-debugging-port=9222 --user-data-dir=<profile>"
+                ),
             }
         except Exception as exc:  # noqa: BLE001
             return {
-                "response": None,
-                "error": f"browser-use service error: {exc}",
-                "manual_login_required": False,
-                "rate_limited": False,
+                "ds_session_id": None,
+                "authorization_token": None,
+                "user_token": None,
+                "error": f"CDP capture error: {exc}",
             }
-        finally:
-            try:
-                os.unlink(script_path)
-            except OSError:
-                pass
 
-    def save_session(self, cookies: list, local_storage: dict) -> None:
-        """Persist session cookies/localStorage for replay on next request."""
-        try:
-            SESSION_DIR.mkdir(parents=True, exist_ok=True)
-            data = {
-                "cookies": cookies,
-                "local_storage": local_storage,
-                "saved_at": time.time(),
-            }
-            SESSION_FILE.write_text(json.dumps(data, indent=2))
-        except Exception as exc:  # noqa: BLE001
-            logger.debug(f"Could not save DeepSeek session: {exc}")
-
-    def load_session(self) -> Optional[Dict[str, Any]]:
-        """Load stored session cookies/localStorage."""
-        try:
-            if SESSION_FILE.exists():
-                return json.loads(SESSION_FILE.read_text())
-        except Exception as exc:  # noqa: BLE001
-            logger.debug(f"Could not load DeepSeek session: {exc}")
-        return None
+        return {
+            "ds_session_id": captured["ds_session_id"],
+            "authorization_token": captured["authorization_token"],
+            "user_token": captured["user_token"],
+            "error": None
+            if (captured["ds_session_id"] or captured["authorization_token"] or captured["user_token"])
+            else "No DeepSeek credentials found in the browser. "
+            "Make sure you are logged into chat.deepseek.com in the browser "
+            "that has remote debugging enabled on port 9222.",
+        }
 
 
 # Singleton instance

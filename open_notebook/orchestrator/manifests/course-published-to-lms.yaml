@@ -1,0 +1,45 @@
+name: course-published-to-lms
+description: |
+  When a course is published in ON++, export it as SCORM and push to an LMS.
+  Pauses for approval before pushing.
+strict_expressions: true
+secret_keys:
+  - lms_token
+
+actions:
+  - {id: export_scorm, python_import: open_notebook.orchestrator.actions.onpp_export_scorm}
+  - {id: push_to_lms, python_import: open_notebook.orchestrator.actions.lms_push_scorm}
+
+stages:
+  - name: export_scorm_package
+    python_action:
+      action_id: export_scorm
+      static_kwargs:
+        course_id: ${COURSE_ID}
+        format: scorm12
+    retry_policy:
+      max_attempts: 3
+
+  - name: approve_lms_push
+    run_after: [export_scorm_package]
+    operator_action:
+      instructions: "'SCORM package exported for course: ${COURSE_ID}.\\nReview the export, then approve pushing to LMS.'"
+      json_schema:
+        type: object
+        required: [approved]
+        properties:
+          approved:
+            type: boolean
+
+  - name: push_scorm_to_lms
+    run_after: [approve_lms_push]
+    run_if: "payload.outputs.approve_lms_push.approved == true"
+    python_action:
+      action_id: push_to_lms
+      static_kwargs:
+        course_id: ${COURSE_ID}
+        scorm_zip_path: ${payload.outputs.export_scorm_package.export_result.filename}
+        lms_api_url: ${LMS_API_URL}
+        lms_token: ${LMS_TOKEN}
+    retry_policy:
+      max_attempts: 3

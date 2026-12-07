@@ -81,7 +81,9 @@ class PrompterService:
         parts.append(self._default_suffix)
 
         prompt = "\n".join(parts)
-        logger.debug(f"Prompter transformed prompt ({len(prompt)} chars) for session {session_id}")
+        logger.debug(
+            f"Prompter transformed prompt ({len(prompt)} chars) for session {session_id}"
+        )
         return prompt
 
     async def _get_session_context(self, session_id: str | None) -> str | None:

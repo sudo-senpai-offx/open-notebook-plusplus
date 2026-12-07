@@ -1,0 +1,1220 @@
+{
+  "passport_version": 1,
+  "payload": {
+    "operator": "dev-sudo-senpai",
+    "outputs": {}
+  },
+  "stamps": [
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T06:57:28.612597Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T06:58:12.896087Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:33:42.122084Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:33:42.123062Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:33:58.312054Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:33:58.588609Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:33:58.589871Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:34:14.404028Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:35:03.450119Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:35:03.451735Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:35:18.344686Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:37:39.487502Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:37:39.488640Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:37:55.121331Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:37:55.379201Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:37:55.380481Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:38:10.494562Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:38:59.854561Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T10:38:59.856078Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T10:39:14.946219Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:05:59.566482Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:05:59.567797Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:06:14.939208Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:06:15.231871Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:06:15.234156Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:06:31.165596Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:08:07.411814Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:08:07.413242Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:08:23.023460Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:08:23.272767Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:08:23.274117Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:08:38.627666Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:09:24.529562Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:09:24.531998Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:09:40.937693Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:18:27.678324Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:18:27.679789Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:18:42.292176Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:18:42.593756Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:18:42.595548Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:18:57.291387Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:19:42.236755Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:19:42.240098Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:19:57.315798Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:23:04.017463Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:23:04.019742Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:23:20.289105Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:23:20.576655Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:23:20.578427Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:23:36.440450Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:24:24.358873Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T12:24:24.363427Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T12:24:40.124139Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:28:03.289318Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:28:03.292033Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:28:18.370897Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:28:18.683927Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:28:18.685902Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:28:34.176903Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:29:21.433417Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:29:21.435797Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:29:35.923375Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:33:14.910647Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:33:14.912983Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:33:30.975319Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:33:31.348401Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:33:31.351340Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:33:47.112316Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:34:34.215782Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:34:34.218646Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:34:49.027660Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:38:17.088503Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:38:17.090326Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:38:32.854043Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:38:33.183523Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:38:33.186149Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:38:48.880181Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:39:36.908858Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:39:36.914069Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:39:51.282445Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:43:08.045473Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:43:08.047495Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:43:22.087320Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:43:22.398868Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:43:22.400977Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:43:36.905195Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:44:22.670038Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T13:44:22.672527Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T13:44:37.321310Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:49:00.477825Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:49:00.480643Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:51:13.013487Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:53:25.650731Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T15:53:40.161033Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:53:40.428230Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:53:40.430239Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T15:53:55.564880Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:58:28.127958Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:58:28.130946Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T15:58:42.978212Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:58:43.295455Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T15:58:43.298286Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T15:58:57.948286Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:04:37.707934Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:04:37.711664Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T16:04:53.800931Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:04:54.116974Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:04:54.120638Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T16:05:08.439488Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:18:05.059851Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:18:05.062977Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T16:18:20.618269Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:18:20.903728Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:18:20.907261Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T16:18:35.785380Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:21:17.738510Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:21:17.740933Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T16:21:33.618221Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:21:33.927239Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:21:33.930187Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T16:21:49.798335Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:52:44.411257Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T16:52:44.414643Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T16:56:00.155328Z",
+      "message": "Failed after 3 attempts. Last error: timed out\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 103, in handle_request\n    return self._connection.handle_request(request)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/http11.py\", line 136, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/http11.py\", line 106, in handle_request\n    ) = self._receive_response_headers(**kwargs)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/http11.py\", line 177, in _receive_response_headers\n    event = self._receive_event(timeout=timeout)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/http11.py\", line 217, in _receive_event\n    data = self._network_stream.read(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 126, in read\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ReadTimeout: timed out\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ReadTimeout: timed out\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:16:22.960668Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:16:22.963518Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:16:38.135393Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:16:38.493185Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:16:38.498682Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:16:53.836860Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:17:42.568979Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:17:42.575856Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:19:28.974352Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:19:43.770231Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:19:44.052266Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:19:44.055457Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:20:00.165347Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:20:48.631589Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:20:48.636853Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:21:03.785958Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:33:25.666980Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:33:25.669571Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:33:42.003189Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:33:42.299845Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:33:42.302824Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:33:57.126928Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:34:45.474926Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:34:45.480515Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:36:49.520761Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:37:05.093821Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:37:05.396277Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:37:05.399741Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:37:20.897812Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:38:06.626718Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:38:06.631648Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:40:15.412915Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:40:30.567397Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:40:30.868968Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:40:30.872327Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:40:47.327421Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:43:07.793060Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:43:07.797040Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:43:23.461876Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:43:23.783630Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:43:23.786463Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:43:39.293835Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:44:26.733445Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:44:26.740510Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:44:42.270625Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:45:51.510434Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:45:51.513875Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:46:07.036075Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:46:07.354823Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:46:07.358505Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:46:22.888150Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:47:11.382918Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-23T17:47:11.389375Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-23T17:47:26.043423Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-28T16:51:39.872245Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-28T16:51:39.874239Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-28T16:51:54.587758Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-28T16:51:54.726297Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-28T16:51:54.728532Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-28T16:52:10.217624Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-28T16:52:57.023823Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-11-28T16:52:57.026237Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-11-28T16:53:12.232703Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:06:10.582236Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:06:10.585776Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:06:26.516583Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:06:26.759773Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:06:26.763356Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:06:42.050932Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:07:29.084988Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:07:29.090958Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:07:44.564299Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:09:39.053892Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:09:39.057626Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:09:53.625369Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:09:53.845878Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:09:53.849515Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:10:09.889936Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:10:55.463129Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-04T11:10:55.469897Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-12-04T11:11:09.988482Z",
+      "message": "Failed after 3 attempts. Last error: [Errno 111] Connection refused\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 101, in map_httpcore_exceptions\n    yield\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 250, in handle_request\n    resp = self._pool.handle_request(req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 256, in handle_request\n    raise exc from None\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection_pool.py\", line 236, in handle_request\n    response = connection.handle_request(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 101, in handle_request\n    raise exc\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 78, in handle_request\n    stream = self._connect(request)\n             ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_sync/connection.py\", line 124, in _connect\n    stream = self._network_backend.connect_tcp(**kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_backends/sync.py\", line 207, in connect_tcp\n    with map_exceptions(exc_map):\n         ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpcore/_exceptions.py\", line 14, in map_exceptions\n    raise to_exc(exc) from exc\nhttpcore.ConnectError: [Errno 111] Connection refused\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 44, in _get\n    resp = client.get(f\"{ONPP_API_BASE}{path}\", headers=_headers())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1053, in get\n    return self.request(\n           ^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 825, in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 914, in send\n    response = self._send_handling_auth(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 942, in _send_handling_auth\n    response = self._send_handling_redirects(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 979, in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_client.py\", line 1014, in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 249, in handle_request\n    with map_httpcore_exceptions():\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/contextlib.py\", line 158, in __exit__\n    self.gen.throw(value)\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_transports/default.py\", line 118, in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nhttpx.ConnectError: [Errno 111] Connection refused\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-07T17:56:04.733136Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-07T17:56:04.740352Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-12-07T17:56:20.019041Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-07T17:56:20.453029Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-07T17:56:20.456591Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-12-07T17:56:34.411582Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-07T17:57:22.767404Z",
+      "message": "Re-armed for retry by dev-sudo-senpai (previous status: Failed)."
+    },
+    {
+      "stage_name": "health_check",
+      "status": "PENDING",
+      "timestamp": "2026-12-07T17:57:22.773811Z"
+    },
+    {
+      "stage_name": "health_check",
+      "status": "FAILED",
+      "timestamp": "2026-12-07T17:57:38.481263Z",
+      "message": "Failed after 3 attempts. Last error: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\nTraceback (most recent call last):\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/engine.py\", line 643, in _execute_python_stage\n    new_payload, message = self._execute_action_with_timeout(\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 406, in _execute_action_with_timeout\n    return self._execute_action(stage_name, action, payload_dict)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/lightflow/executor.py\", line 327, in _execute_action\n    res = func(copy.deepcopy(payload_dict), **static_kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 170, in provider_health_check\n    providers = _get(\"/providers/status\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/actions/__init__.py\", line 45, in _get\n    resp.raise_for_status()\n  File \"/home/dev-sudo-senpai/open-notebook/.venv/lib/python3.12/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Client error '401 Unauthorized' for url 'http://127.0.0.1:5055/api/providers/status'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401\n"
+    }
+  ],
+  "lightflow_name": "model-health-check",
+  "lightflow_path": "/home/dev-sudo-senpai/open-notebook/open_notebook/orchestrator/manifests/model-health-check.yaml"
+}

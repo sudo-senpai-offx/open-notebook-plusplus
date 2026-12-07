@@ -16,9 +16,41 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional, Mapping
 
 from loguru import logger
+from langchain_core.language_models.llms import LLM
+from langchain_core.callbacks.manager import CallbackManagerForLLMRun
+
+
+class SimpleLLM(LLM):
+    """Minimal LLM wrapper for browser-use navigation."""
+
+    @property
+    def _llm_type(self) -> str:
+        return "simple"
+
+    def _call(
+        self,
+        prompt: str,
+        stop: Optional[List[str]] = None,
+        run_manager: Optional[CallbackManagerForLLMRun] = None,
+        **kwargs: Any,
+    ) -> str:
+        return "continue"
+
+    async def _acall(
+        self,
+        prompt: str,
+        stop: Optional[List[str]] = None,
+        run_manager: Optional[CallbackManagerForLLMRun] = None,
+        **kwargs: Any,
+    ) -> str:
+        return "continue"
+
+    @property
+    def _identifying_params(self) -> Mapping[str, Any]:
+        return {}
 
 DEEPSEEK_URL = "https://chat.deepseek.com"
 
@@ -27,7 +59,7 @@ SESSION_DIR = Path(os.path.expanduser("~/.local/share/onb-plusplus/deepseek-web"
 SESSION_FILE = SESSION_DIR / "session.json"
 
 # Browser-use script template — runs as a subprocess, isolated from the API process
-_BROWSER_USE_SCRIPT = r'''
+_BROWSER_USE_SCRIPT = r"""
 import asyncio
 import json
 import os
@@ -42,12 +74,6 @@ HEADLESS = os.environ.get("ONB_DEEPSEEK_HEADLESS", "1") == "1"
 MESSAGE = sys.argv[1] if len(sys.argv) > 1 else ""
 PERSIST_SESSION = os.environ.get("ONB_DEEPSEEK_PERSIST_SESSION", "1") == "1"
 
-
-async def main() -> None:
-    result_text = ""
-    error_text = ""
-    manual_login_required = False
-    rate_limited = False
 
 async def main() -> None:
     result_text = ""
@@ -98,7 +124,7 @@ async def main() -> None:
                 f"If the page shows a rate limit or capacity message, report 'RATE_LIMITED'. "
                 f"If DeepThink or web search options are available, enable them for best results."
             ),
-            llm=None,  # browser-use drives the browser; LLM handles the agent reasoning
+            llm=SimpleLLM(),
             browser=browser,
         )
 
@@ -128,7 +154,7 @@ async def main() -> None:
 
 if __name__ == "__main__":
     asyncio.run(main())
-'''
+"""
 
 
 class DeepSeekWebService:
@@ -156,6 +182,7 @@ class DeepSeekWebService:
         """Ensure browser-use is pip-installed."""
         try:
             import browser_use  # noqa: F401
+
             return True
         except ImportError:
             pass
@@ -168,6 +195,7 @@ class DeepSeekWebService:
                 timeout=120,
             )
             import browser_use  # noqa: F401
+
             return True
         except Exception as exc:  # noqa: BLE001
             logger.debug(f"browser-use install failed: {exc}")
@@ -261,7 +289,10 @@ class DeepSeekWebService:
             error_text = output.get("error", "")
 
             # Detect special markers
-            manual_login = "MANUAL_LOGIN_REQUIRED" in result_text or "MANUAL_LOGIN_REQUIRED" in error_text
+            manual_login = (
+                "MANUAL_LOGIN_REQUIRED" in result_text
+                or "MANUAL_LOGIN_REQUIRED" in error_text
+            )
             rate_limited = "RATE_LIMITED" in result_text or "RATE_LIMITED" in error_text
 
             # Clean markers from result

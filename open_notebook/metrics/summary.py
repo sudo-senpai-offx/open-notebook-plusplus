@@ -1,8 +1,8 @@
 """Study metrics derived per request from event logs (P4).
 
-No stored counters anywhere: revlog rows + focus_session rows + the due
-query are the sources. Histories are small on this floor; precompute only
-when measurement says so.
+No stored counters anywhere: review_history rows + focus_session rows +
+the due query are the sources. Histories are small on this floor;
+precompute only when measurement says so.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ def compute_summary(
         review_days.add(day)
         if day == today:
             today_count += 1
-        if ts >= week_ago and str(r.get("rating")) == "again":
+        if ts >= week_ago and _is_again(r.get("rating")):
             lapses += 1
         try:
             durations.append(int(r.get("duration_ms", 0)))
@@ -91,7 +91,7 @@ async def build_summary() -> Dict[str, Any]:
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=370)).isoformat()
     reviews = await repo_query(
-        "SELECT rating, reviewed_at, duration_ms FROM revlog "
+        "SELECT rating, reviewed_at, duration_ms FROM review_history "
         "WHERE reviewed_at >= $since ORDER BY reviewed_at DESC LIMIT 5000",
         {"since": since},
     )
@@ -111,3 +111,11 @@ async def build_summary() -> Dict[str, Any]:
 
 def rows_or_empty(rows: Any) -> List[Dict[str, Any]]:
     return [dict(r) for r in rows] if rows else []
+
+
+def _is_again(rating: Any) -> bool:
+    """review_history stores rating as int: 1=again, 2=hard, 3=good, 4=easy."""
+    try:
+        return int(rating) == 1
+    except (TypeError, ValueError):
+        return str(rating).lower() == "again"

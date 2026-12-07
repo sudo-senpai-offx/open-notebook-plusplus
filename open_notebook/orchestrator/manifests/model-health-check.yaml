@@ -1,0 +1,15 @@
+name: model-health-check
+description: |
+  Check health of all configured AI providers (Groq, NVIDIA, OpenRouter,
+  SambaNova, Ollama, etc.) and surface remaining quota.
+strict_expressions: true
+
+actions:
+  - {id: check_health, python_import: open_notebook.orchestrator.actions.provider_health_check}
+
+stages:
+  - name: health_check
+    python_action:
+      action_id: check_health
+    retry_policy:
+      max_attempts: 3

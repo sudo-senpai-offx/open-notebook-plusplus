@@ -58,6 +58,7 @@ async def list_providers():
                 modalities=list(spec.modalities),
                 docs_url=None,
                 env_configured=env_configured,
+                required_env=list(spec.required_env),
             )
         )
     return results
