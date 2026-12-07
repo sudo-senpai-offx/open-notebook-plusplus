@@ -6,6 +6,7 @@ import { AppShell } from '@/components/layout/AppShell'
 import { NotebookHeader } from '../components/NotebookHeader'
 import { SourcesColumn } from '../components/SourcesColumn'
 import { NotesColumn } from '../components/NotesColumn'
+import { FlashcardColumn } from '../components/FlashcardColumn'
 import { ChatColumn } from '../components/ChatColumn'
 import { GraphVisualization } from '../components/GraphVisualization'
 import { SearchHistorySidebar } from '../../../../components/notebooks/SearchHistorySidebar'
@@ -18,7 +19,7 @@ import { useIsDesktop } from '@/lib/hooks/use-media-query'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { cn } from '@/lib/utils'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { FileText, StickyNote, MessageSquare, Link } from 'lucide-react'
+import { FileText, StickyNote, MessageSquare, Link, BookOpen } from 'lucide-react'
 import {
   applyBulkSourceContext,
   applyBulkNoteContext,
@@ -50,10 +51,10 @@ export default function NotebookPage() {
   } = useNotebookSources(notebookId)
   const { data: notes, isLoading: notesLoading } = useNotes(notebookId)
 
-  const { sourcesCollapsed, notesCollapsed } = useNotebookColumnsStore()
+  const { sourcesCollapsed, notesCollapsed, flashcardsCollapsed } = useNotebookColumnsStore()
   const isDesktop = useIsDesktop()
 
-  const [mobileActiveTab, setMobileActiveTab] = useState<'sources' | 'notes' | 'chat' | 'graph' | 'search-history'>('chat')
+  const [mobileActiveTab, setMobileActiveTab] = useState<'sources' | 'notes' | 'chat' | 'graph' | 'flashcards' | 'search-history'>('chat')
 
   const [contextSelections, setContextSelections] = useState<ContextSelections>({
     sources: {},
@@ -151,7 +152,7 @@ export default function NotebookPage() {
           {!isDesktop && (
             <>
               <div className="lg:hidden mb-4">
-                <Tabs value={mobileActiveTab} onValueChange={(value) => setMobileActiveTab(value as "graph" | "sources" | "notes" | "chat" | "search-history")}>
+                <Tabs value={mobileActiveTab} onValueChange={(value) => setMobileActiveTab(value as "graph" | "sources" | "notes" | "chat" | "flashcards" | "search-history")}>
                   <TabsList className="grid w-full grid-cols-5">
                     <TabsTrigger value="sources" className="gap-2">
                       <FileText className="h-4 w-4" />
@@ -168,6 +169,10 @@ export default function NotebookPage() {
                     <TabsTrigger value="graph" className="gap-2">
                       <Link className="h-4 w-4" />
                       {t('notebooks.graphView') || 'Graph'}
+                    </TabsTrigger>
+                    <TabsTrigger value="flashcards" className="gap-2">
+                      <BookOpen className="h-4 w-4" />
+                      {t('flashcards.flashcards')}
                     </TabsTrigger>
                     <TabsTrigger value="search-history" className="gap-2">
                       <Link className="h-4 w-4" />
@@ -214,6 +219,12 @@ export default function NotebookPage() {
                 {mobileActiveTab === 'graph' && (
                   <GraphVisualization notebookId={notebookId} />
                 )}
+                {mobileActiveTab === 'flashcards' && (
+                  <FlashcardColumn
+                    notebookId={notebookId}
+                    isLoading={sourcesLoading}
+                  />
+                )}
                 {mobileActiveTab === 'search-history' && (
                   <SearchHistorySidebar
                     open={true}
@@ -239,7 +250,7 @@ export default function NotebookPage() {
           )}>
             <div className={cn(
               'transition-all duration-150',
-              sourcesCollapsed ? 'w-12 flex-shrink-0' : 'flex-none basis-1/3'
+              sourcesCollapsed ? 'w-12 flex-shrink-0' : 'flex-none basis-1/4'
             )}>
               <SourcesColumn
                 sources={sources}
@@ -258,7 +269,7 @@ export default function NotebookPage() {
 
             <div className={cn(
               'transition-all duration-150',
-              notesCollapsed ? 'w-12 flex-shrink-0' : 'flex-none basis-1/3'
+              notesCollapsed ? 'w-12 flex-shrink-0' : 'flex-none basis-1/4'
             )}>
               <NotesColumn
                 notes={notes}
@@ -267,6 +278,16 @@ export default function NotebookPage() {
                 contextSelections={contextSelections.notes}
                 onContextModeChange={handleNoteContextModeChange}
                 onBulkContextModeChange={handleBulkNoteContext}
+              />
+            </div>
+
+            <div className={cn(
+              'transition-all duration-150',
+              flashcardsCollapsed ? 'w-12 flex-shrink-0' : 'flex-none basis-1/4'
+            )}>
+              <FlashcardColumn
+                notebookId={notebookId}
+                isLoading={sourcesLoading}
               />
             </div>
 

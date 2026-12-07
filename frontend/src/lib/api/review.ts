@@ -32,6 +32,16 @@ export const reviewApi = {
     return response.data
   },
 
+  dueForNotebook: async (
+    notebookId: string,
+    limit = 50
+  ): Promise<DueCard[]> => {
+    const response = await apiClient.get<DueCard[]>(
+      `/review/due?limit=${limit}&notebook_id=${encodeURIComponent(notebookId)}`
+    )
+    return response.data
+  },
+
   grade: async (cardId: string, rating: ReviewRating, durationMs = 0): Promise<GradeResult> => {
     const response = await apiClient.post<GradeResult>(
       `/review/grade/${encodeURIComponent(cardId)}`,

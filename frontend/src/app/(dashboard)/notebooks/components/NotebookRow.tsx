@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { NotebookResponse } from '@/lib/types/api'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { MoreHorizontal, Archive, ArchiveRestore, Trash2, FileText, StickyNote } from 'lucide-react'
+import { MoreHorizontal, Archive, ArchiveRestore, Trash2, FileText, BookOpen, AlertTriangle } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import {
   DropdownMenu,
@@ -97,9 +97,15 @@ export function NotebookRow({ notebook }: NotebookRowProps) {
             <span>{notebook.source_count}</span>
           </span>
           <span className="flex items-center gap-1">
-            <StickyNote className="h-3 w-3" />
-            <span>{notebook.note_count}</span>
+            <BookOpen className="h-3 w-3" />
+            <span>{notebook.flashcard_count}</span>
           </span>
+          {notebook.due_count > 0 && (
+            <span className="flex items-center gap-1 text-destructive">
+              <AlertTriangle className="h-3 w-3" />
+              <span>{notebook.due_count}</span>
+            </span>
+          )}
           {notebook.expected_completion_duration && (
             <div className="ml-2 flex items-center gap-1">
               <ProgressRing

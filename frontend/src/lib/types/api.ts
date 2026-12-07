@@ -7,6 +7,8 @@ export interface NotebookResponse {
   updated: string
   source_count: number
   note_count: number
+  flashcard_count: number
+  due_count: number
   // Study OS course classification (Phase 2)
   field?: string
   expected_completion_duration?: number

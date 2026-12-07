@@ -48,6 +48,8 @@ class NotebookResponse(BaseModel):
     updated: str
     source_count: int
     note_count: int
+    flashcard_count: int
+    due_count: int
     field: Optional[str] = None
     expected_completion_duration: Optional[int] = None
     curated: Optional[bool] = None

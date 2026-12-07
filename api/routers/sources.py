@@ -386,15 +386,18 @@ async def get_sources(
         )
 
         # Build the query - same projection with or without the notebook
-        # filter; only the FROM clause and bound params differ.
+        # filter; only the WHERE clause and bound params differ.
+        # Uses source.notebook_id field (reliable string field) instead of
+        # reference graph edges (which have unreliable in/out string storage).
+        # Note: notebook_id string field matches RecordID params, not string params.
         params: dict[str, Any] = {"limit": limit, "offset": offset}
+        where_clause = ""
         if notebook_id:
             # Verify notebook exists first
             notebook = await Notebook.get(notebook_id)
             if not notebook:
                 raise HTTPException(status_code=404, detail="Notebook not found")
-
-            from_clause = "(select value in from reference where out=$notebook_id)"
+            where_clause = "WHERE notebook_id = $notebook_id"
             params["notebook_id"] = ensure_record_id(notebook_id)
         else:
             from_clause = "source"
@@ -406,7 +409,8 @@ async def get_sources(
             ({SOURCE_TYPE_EXPRESSION}) AS type,
             (SELECT VALUE count() FROM source_insight WHERE source = $parent.id GROUP ALL)[0].count OR 0 AS insights_count,
             (SELECT VALUE id FROM source_embedding WHERE source = $parent.id LIMIT 1) != [] AS embedded
-            FROM {from_clause}
+            FROM source
+            {where_clause}
             {order_clause}
             LIMIT $limit START $offset
             FETCH command

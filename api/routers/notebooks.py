@@ -87,16 +87,61 @@ async def get_notebooks(
         ):
             raise invalid
 
-        # Build the query with counts
+        # Build the query - fetch notebooks first, then compute counts separately
+        # using source.notebook_id field (reliable, avoids graph edge in/out issues)
         query = f"""
-            SELECT *,
-            count(<-reference.in) as source_count,
-            count(<-artifact.in) as note_count
+            SELECT *
             FROM notebook
             ORDER BY {validated_order_by}
         """
 
         result = await repo_query(query)
+
+        if not result:
+            return []
+
+        # Collect notebook IDs as RecordIDs for count queries (string params
+        # don't match notebook_id string field; RecordID params do)
+        notebook_rids = [ensure_record_id(str(nb.get("id", ""))) for nb in result]
+
+        # Get source counts per notebook
+        source_counts = {}
+        if notebook_rids:
+            src_rows = await repo_query(
+                "SELECT notebook_id, count() as c FROM source WHERE notebook_id IN $ids GROUP BY notebook_id",
+                {"ids": notebook_rids},
+            )
+            for row in src_rows:
+                source_counts[str(row.get("notebook_id", ""))] = row.get("c", 0)
+
+        # Get note counts per notebook
+        note_counts = {}
+        if notebook_rids:
+            note_rows = await repo_query(
+                "SELECT notebook_id, count() as c FROM note WHERE notebook_id IN $ids GROUP BY notebook_id",
+                {"ids": notebook_rids},
+            )
+            for row in note_rows:
+                note_counts[str(row.get("notebook_id", ""))] = row.get("c", 0)
+
+        # Get flashcard counts per notebook
+        flashcard_counts = {}
+        due_counts = {}
+        if notebook_rids:
+            fc_rows = await repo_query(
+                "SELECT notebook_id, count() as c FROM flashcard WHERE notebook_id IN $ids GROUP BY notebook_id",
+                {"ids": notebook_rids},
+            )
+            for row in fc_rows:
+                nid = str(row.get("notebook_id", ""))
+                flashcard_counts[nid] = row.get("c", 0)
+
+            due_rows = await repo_query(
+                "SELECT notebook_id, count() as c FROM flashcard WHERE notebook_id IN $ids AND due <= time::now() GROUP BY notebook_id",
+                {"ids": notebook_rids},
+            )
+            for row in due_rows:
+                due_counts[str(row.get("notebook_id", ""))] = row.get("c", 0)
 
         # Filter by archived status if specified
         if archived is not None:
@@ -114,8 +159,10 @@ async def get_notebooks(
                 archived=nb.get("archived", False),
                 created=str(nb.get("created", "")),
                 updated=str(nb.get("updated", "")),
-                source_count=nb.get("source_count", 0),
-                note_count=nb.get("note_count", 0),
+                source_count=source_counts.get(str(nb.get("id", "")), 0),
+                note_count=note_counts.get(str(nb.get("id", "")), 0),
+                flashcard_count=flashcard_counts.get(str(nb.get("id", "")), 0),
+                due_count=due_counts.get(str(nb.get("id", "")), 0),
                 field=nb.get("field"),
                 expected_completion_duration=nb.get("expected_completion_duration"),
                 curated=nb.get("curated"),
@@ -253,14 +300,13 @@ async def get_notebook_delete_preview(notebook_id: str):
 async def get_notebook(notebook_id: str):
     """Get a specific notebook by ID."""
     try:
-        # Query with counts for single notebook
-        query = """
-            SELECT *,
-            count(<-reference.in) as source_count,
-            count(<-artifact.in) as note_count
-            FROM $notebook_id
-        """
-        result = await repo_query(query, {"notebook_id": ensure_record_id(notebook_id)})
+        notebook_id_str = str(notebook_id)
+
+        # Fetch the notebook
+        result = await repo_query(
+            "SELECT * FROM $notebook_id",
+            {"notebook_id": ensure_record_id(notebook_id)},
+        )
 
         if not result:
             raise HTTPException(status_code=404, detail="Notebook not found")
@@ -268,6 +314,35 @@ async def get_notebook(notebook_id: str):
         await _stamp_notebook_view(notebook_id)
 
         nb = result[0]
+
+        # Compute counts using source.notebook_id field (reliable).
+        # Use RecordID param — string params don't match notebook_id field.
+        nb_rid = ensure_record_id(notebook_id)
+
+        source_count_result = await repo_query(
+            "SELECT count() as c FROM source WHERE notebook_id = $nid GROUP ALL",
+            {"nid": nb_rid},
+        )
+        source_count = source_count_result[0]["c"] if source_count_result else 0
+
+        note_count_result = await repo_query(
+            "SELECT count() as c FROM note WHERE notebook_id = $nid GROUP ALL",
+            {"nid": nb_rid},
+        )
+        note_count = note_count_result[0]["c"] if note_count_result else 0
+
+        flashcard_count_result = await repo_query(
+            "SELECT count() as c FROM flashcard WHERE notebook_id = $nid GROUP ALL",
+            {"nid": nb_rid},
+        )
+        flashcard_count = flashcard_count_result[0]["c"] if flashcard_count_result else 0
+
+        due_count_result = await repo_query(
+            "SELECT count() as c FROM flashcard WHERE notebook_id = $nid AND due <= time::now() GROUP ALL",
+            {"nid": nb_rid},
+        )
+        due_count = due_count_result[0]["c"] if due_count_result else 0
+
         return NotebookResponse(
             id=str(nb.get("id", "")),
             name=nb.get("name", ""),
@@ -275,8 +350,10 @@ async def get_notebook(notebook_id: str):
             archived=nb.get("archived", False),
             created=str(nb.get("created", "")),
             updated=str(nb.get("updated", "")),
-            source_count=nb.get("source_count", 0),
-            note_count=nb.get("note_count", 0),
+            source_count=source_count,
+            note_count=note_count,
+            flashcard_count=flashcard_count,
+            due_count=due_count,
             field=nb.get("field"),
             expected_completion_duration=nb.get("expected_completion_duration"),
             curated=nb.get("curated"),
@@ -318,14 +395,32 @@ async def update_notebook(notebook_id: str, notebook_update: NotebookUpdate):
 
         await notebook.save()
 
-        # Query with counts after update
-        query = """
-            SELECT *,
-            count(<-reference.in) as source_count,
-            count(<-artifact.in) as note_count
-            FROM $notebook_id
-        """
-        result = await repo_query(query, {"notebook_id": ensure_record_id(notebook_id)})
+        # Compute counts using source.notebook_id field (reliable)
+        nb_rid = ensure_record_id(notebook_id)
+
+        source_count_result = await repo_query(
+            "SELECT count() as c FROM source WHERE notebook_id = $nid GROUP ALL",
+            {"nid": nb_rid},
+        )
+        source_count = source_count_result[0]["c"] if source_count_result else 0
+
+        note_count_result = await repo_query(
+            "SELECT count() as c FROM note WHERE notebook_id = $nid GROUP ALL",
+            {"nid": nb_rid},
+        )
+        note_count = note_count_result[0]["c"] if note_count_result else 0
+
+        flashcard_count_result = await repo_query(
+            "SELECT count() as c FROM flashcard WHERE notebook_id = $nid GROUP ALL",
+            {"nid": nb_rid},
+        )
+        flashcard_count = flashcard_count_result[0]["c"] if flashcard_count_result else 0
+
+        due_count_result = await repo_query(
+            "SELECT count() as c FROM flashcard WHERE notebook_id = $nid AND due <= time::now() GROUP ALL",
+            {"nid": nb_rid},
+        )
+        due_count = due_count_result[0]["c"] if due_count_result else 0
 
         if result:
             nb = result[0]
@@ -336,8 +431,10 @@ async def update_notebook(notebook_id: str, notebook_update: NotebookUpdate):
                 archived=nb.get("archived", False),
                 created=str(nb.get("created", "")),
                 updated=str(nb.get("updated", "")),
-                source_count=nb.get("source_count", 0),
-                note_count=nb.get("note_count", 0),
+                source_count=source_count,
+                note_count=note_count,
+                flashcard_count=flashcard_count,
+                due_count=due_count,
             )
 
         # Fallback if query fails

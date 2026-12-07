@@ -132,6 +132,23 @@ export function NotebookHeader({ notebook, onSearchHistoryToggle, onStudyClick, 
             </Button>
           </div>
 
+          {/* Progress indicators */}
+          <div className="flex items-center justify-between gap-3 mt-2 px-2">
+            <div className="flex items-center gap-2 text-xs">
+              <Badge variant="outline" className="px-2 py-1">
+                {t('notebooks.sources', { count: notebook.source_count })}
+              </Badge>
+              <Badge variant="outline" className="px-2 py-1">
+                {t('notebooks.flashcards', { count: notebook.flashcard_count })}
+              </Badge>
+              {notebook.due_count > 0 && (
+                <Badge variant="destructive" className="px-2 py-1">
+                  {t('notebooks.due', { count: notebook.due_count })}
+                </Badge>
+              )}
+            </div>
+          </div>
+
           {/* Signature: one short flat fern underline — one hue, no show */}
           <div aria-hidden className="h-[3px] w-14 rounded-[1px] bg-fern" />
 
