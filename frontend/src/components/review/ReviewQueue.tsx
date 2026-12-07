@@ -4,7 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { useTranslation } from '@/lib/hooks/use-translation'
+import { toast } from 'sonner'
 import { reviewApi, type DueCard, type ReviewRating } from '@/lib/api/review'
+import { notesApi } from '@/lib/api/notes'
+import { Plus } from 'lucide-react'
+import { getApiErrorMessage } from '@/lib/utils/error-handler'
 
 const GRADES: ReviewRating[] = ['again', 'hard', 'good', 'easy']
 
@@ -43,6 +47,7 @@ export function ReviewQueue() {
   const [graded, setGraded] = useState(0)
   const [loading, setLoading] = useState(true)
   const [shownAt, setShownAt] = useState<number>(0)
+  const [savedNoteId, setSavedNoteId] = useState<string | null>(null)
   // Stack of card IDs graded this session, most recent last. Z pops the top.
   const undoStack = useRef<string[]>([])
 
@@ -77,6 +82,29 @@ export function ReviewQueue() {
     setRevealed(false)
     setIndex(i => i + 1)
   }, [cards, index, shownAt])
+
+  const card = cards[index]
+
+  const handleSaveNote = useCallback(async () => {
+    if (!card || !card.id || !card.notebook_id || !card.front) {
+      toast.error(t('review.saveNoteError'))
+      return
+    }
+    try {
+      const noteContent = `Review card: ${card.front}\n\nAnswer: ${card.back ?? ''}\n\nTags: ${card.tags.join(', ')}\n\nSource card: ${card.id}`
+      await notesApi.create({
+        title: `Review: ${card.front.slice(0, 60)}${card.front.length > 60 ? '...' : ''}`,
+        content: noteContent,
+        notebook_id: card.notebook_id,
+        note_type: 'review_note',
+      })
+      setSavedNoteId(card.id)
+      toast.success(t('review.savedNote'))
+    } catch (err) {
+      const error = err as { response?: { data?: { detail?: string } }, message?: string }
+      toast.error(getApiErrorMessage(error.response?.data?.detail || error.message, (key) => t(key), 'common.error'))
+    }
+  }, [card, toast])
 
   const handleUndo = useCallback(async () => {
     const cardId = undoStack.current.pop()
@@ -140,8 +168,6 @@ export function ReviewQueue() {
     return <p className="text-sm text-muted-foreground">{t('review.loading')}</p>
   }
 
-  const card = cards[index]
-
   return (
     <div className="max-w-3xl space-y-4">
       <p className="text-sm text-muted-foreground">
@@ -168,6 +194,15 @@ export function ReviewQueue() {
                       {t(GRADE_KEYS[g])}
                     </Button>
                   ))}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleSaveNote()}
+                    className="border-yellow-400 hover:border-yellow-400 hover:bg-yellow-50"
+                  >
+                    <Plus className="h-3 w-3 mr-1" />
+                    {t('review.saveNote')}
+                  </Button>
                 </div>
               </>
             ) : (

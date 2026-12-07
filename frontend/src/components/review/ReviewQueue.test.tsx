@@ -24,6 +24,8 @@ const card = {
   cloze_text: null,
   tags: [],
   guid: 'abc',
+  source_id: 'source:1',
+  notebook_id: 'notebook:1',
 }
 
 describe('ReviewQueue', () => {

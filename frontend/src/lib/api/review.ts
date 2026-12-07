@@ -10,6 +10,8 @@ export interface DueCard {
   cloze_text: string | null
   tags: string[]
   guid: string | null
+  source_id: string | null
+  notebook_id: string | null
 }
 
 export interface GradeResult {
