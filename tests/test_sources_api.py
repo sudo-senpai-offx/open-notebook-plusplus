@@ -167,6 +167,7 @@ class TestRetrySourceProcessing:
         source.title = "My source"
         source.topics = []
         source.full_text = None
+        source.page_type = "link"
         source.asset = MagicMock(
             file_path=None,
             url="https://example.com/post",

@@ -1,11 +1,16 @@
-from typing import List, Optional
+from typing import Dict, List, Optional
+
+from datetime import datetime, timezone, timedelta
 
 from fastapi import APIRouter, HTTPException, Query
 from loguru import logger
 from pydantic import BaseModel, Field
+import json
+import uuid
 
-from open_notebook.database.repository import repo_query
+from open_notebook.database.repository import ensure_record_id, repo_query, repo_upsert
 from open_notebook.domain.flashcard import Flashcard, content_guid
+from open_notebook.domain.notebook import Notebook
 from open_notebook.exceptions import (
     InvalidInputError,
     NotFoundError,
@@ -13,9 +18,23 @@ from open_notebook.exceptions import (
 )
 from open_notebook.review import store
 from open_notebook.review.analytics import get_flashcard_analytics
-from open_notebook.services.flashcard_generator import flashcard_generator
+from open_notebook.services.flashcard_generator import flashcard_generator, is_learning_relevant
 
 router = APIRouter()
+
+
+async def _check_notebook_lock(notebook_id: str, force: bool = False) -> None:
+    """Raise 403 if the notebook is locked and force is not requested."""
+    if not force:
+        try:
+            nb = await Notebook.get(notebook_id)
+            if nb.status == "locked":
+                raise HTTPException(
+                    status_code=403,
+                    detail="Notebook is locked — card/note edits blocked. Unlock in notebook settings or pass ?force=true",
+                )
+        except NotFoundError:
+            pass  # notebook doesn't exist, let the caller handle it
 
 
 class FlashcardEdit(BaseModel):
@@ -32,6 +51,9 @@ class FlashcardCreate(BaseModel):
     cloze_text: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
     source_id: Optional[str] = None
+    notebook_id: Optional[str] = Field(
+        None, description="Notebook ID this card belongs to"
+    )
 
 
 class FlashcardImport(BaseModel):
@@ -41,6 +63,78 @@ class FlashcardImport(BaseModel):
     format: str = Field(pattern="^(basic|cloze)$")
     text: str = Field(max_length=200_000)
     delimiter: str = Field(default="\t", max_length=1)
+
+
+class BulkApproveRequest(BaseModel):
+    """Bulk approve draft flashcards.
+
+    Optional notebook_id filter to scope to a single notebook.
+    If skip_needs_review=True (default), cards marked needs_review=true
+    are skipped and counted separately.
+    """
+
+    notebook_id: Optional[str] = Field(
+        None, description="Only approve drafts in this notebook"
+    )
+    skip_needs_review: bool = Field(
+        default=True,
+        description="Skip cards marked needs_review=true (junk filter results)",
+    )
+
+
+class BulkOperationRequest(BaseModel):
+    """Bulk operation request for delete/suspend/resume/tombstone.
+
+    card_ids: list of flashcard record IDs to operate on.
+    dry_run: if true, returns what would happen without mutating.
+    reason: optional reason string stored with the operation for audit/undo.
+    """
+
+    card_ids: List[str] = Field(
+        ..., description="Flashcard record IDs to operate on", max_length=500
+    )
+    dry_run: bool = Field(
+        default=False, description="If true, preview without mutating"
+    )
+    reason: Optional[str] = Field(
+        None, description="Optional reason stored with the operation"
+    )
+
+
+class BulkOperationResponse(BaseModel):
+    """Bulk operation response.
+
+    requested: how many IDs were in card_ids.
+    affected: how many cards were actually changed (or would be, for dry_run).
+    skipped: how many couldn't be changed (already in target state, not found, etc.).
+    dry_run: whether this was a preview only.
+    affected_ids: IDs of cards actually changed (or that would be).
+    skipped_ids: IDs of cards that were skipped.
+    skipped_reasons: per-ID reason for skipping.
+    operation_id: UUID for undo (only set when dry_run=false).
+    """
+
+    requested: int
+    affected: int
+    skipped: int
+    dry_run: bool
+    affected_ids: List[str] = Field(default_factory=list)
+    skipped_ids: List[str] = Field(default_factory=list)
+    skipped_reasons: Dict[str, str] = Field(default_factory=dict)
+    operation_id: Optional[str] = None
+
+
+class BulkUndoRequest(BaseModel):
+    """Undo a previous bulk operation."""
+
+    operation_id: str = Field(..., description="Operation ID returned from bulk operation")
+
+
+class BulkUndoResponse(BaseModel):
+    """Undo response."""
+
+    undone: int = Field(..., description="How many cards were restored")
+    operation_id: str
 
 
 MAX_IMPORT_ROWS = 500
@@ -115,6 +209,7 @@ async def create_card(body: FlashcardCreate):
             cloze_text=body.cloze_text,
             tags=list(body.tags or []),
             source_id=body.source_id,
+            notebook_id=body.notebook_id,
             status="draft",
         )
         await card.save()
@@ -195,12 +290,335 @@ async def approve_card(card_id: str):
         raise HTTPException(status_code=500, detail="Failed to approve card")
 
 
+@router.post("/flashcards/bulk-approve")
+async def bulk_approve_cards(request: BulkApproveRequest):
+    """Approve all draft flashcards in bulk.
+
+    Optional notebook_id filter to scope to a single notebook.
+    If skip_needs_review=True (default), cards marked needs_review=true
+    (the quality filter junk results) are skipped and counted separately.
+    Approved cards get state='new' and due=now so they enter review.
+    """
+    query = "SELECT * FROM flashcard WHERE status = 'draft'"
+    params: dict = {}
+
+    if request.notebook_id:
+        query += " AND notebook_id = $nb"
+        params["nb"] = request.notebook_id
+
+    drafts = await repo_query(query, params) or []
+
+    approved = 0
+    skipped_needs_review = 0
+    skipped_invalid = 0
+    errors: list[dict] = []
+
+    for card_row in drafts:
+        card_id = str(card_row["id"])
+        needs_review = card_row.get("needs_review", False)
+        front = card_row.get("front", "") or ""
+        back = card_row.get("back", "") or ""
+        cloze_text = card_row.get("cloze_text", "") or ""
+        model = card_row.get("model", "basic")
+
+        if request.skip_needs_review and needs_review:
+            skipped_needs_review += 1
+            continue
+
+        # Skip cards with no usable content
+        if model == "cloze":
+            if not cloze_text.strip():
+                skipped_invalid += 1
+                continue
+        else:
+            if not front.strip() or not back.strip():
+                skipped_invalid += 1
+                continue
+
+        # Re-run quality filter on approval
+        if not is_learning_relevant({"front": front, "back": back, "cloze_text": cloze_text}):
+            skipped_needs_review += 1
+            continue
+
+        try:
+            card = await Flashcard.get(card_id)
+            if card.status != "draft":
+                continue
+
+            card.guid = content_guid(card.model, card.front, card.back, card.cloze_text)
+            card.status = "approved"
+            card.state = "new"
+            card.due = datetime.now(timezone.utc)
+            card.reps = 0
+            card.lapses = 0
+            await card.save()
+            approved += 1
+        except Exception as e:
+            logger.warning(f"bulk approve failed for {card_id}: {e}")
+            errors.append({"id": card_id, "error": str(e)})
+
+    return {
+        "approved": approved,
+        "skipped_needs_review": skipped_needs_review,
+        "skipped_invalid": skipped_invalid,
+        "total_drafts": len(drafts),
+        "errors": errors,
+    }
+
+
+# ════════════════════════════════════════════════════════════════════════════════
+# Bulk operations with dry-run and undo support
+# ════════════════════════════════════════════════════════════════════════════════
+
+MAX_BULK_CARD_IDS = 500
+UNDO_WINDOW_SECONDS = 300  # 5 minutes
+
+VALID_TRANSITIONS: Dict[str, tuple[str, ...]] = {
+    "bulk-delete": ("draft", "approved", "suspended"),
+    "bulk-suspend": ("approved",),
+    "bulk-resume": ("suspended",),
+    "bulk-tombstone": ("approved", "suspended"),
+}
+
+TARGET_STATUS: Dict[str, str] = {
+    "bulk-delete": "tombstoned",
+    "bulk-suspend": "suspended",
+    "bulk-resume": "approved",
+    "bulk-tombstone": "tombstoned",
+}
+
+SKIP_REASONS: Dict[str, str] = {
+    "not_found": "Card not found",
+    "already_target": "Already in target state",
+    "invalid_transition": "Cannot transition from current status",
+    "locked_notebook": "Notebook is locked",
+}
+
+
+async def _check_notebook_lock_for_cards(card_ids: List[str]) -> str | None:
+    """Check if any card's notebook is locked. Returns the locked notebook ID or None."""
+    for card_id in card_ids:
+        try:
+            card = await Flashcard.get(card_id)
+        except NotFoundError:
+            continue
+        nb_id = getattr(card, "notebook_id", None)
+        if nb_id is None:
+            continue
+        if hasattr(nb_id, "table_name"):
+            nb_id_str = f"{nb_id.table_name}:{nb_id.record_id}"
+        else:
+            nb_id_str = str(nb_id)
+        try:
+            nb = await Notebook.get(nb_id_str)
+            if nb and nb.status == "locked":
+                return nb_id_str
+        except NotFoundError:
+            continue
+    return None
+
+
+async def _bulk_operation(
+    operation_type: str,
+    request: BulkOperationRequest,
+) -> BulkOperationResponse:
+    """Execute a bulk operation with optional dry-run.
+
+    Shared logic for bulk-delete, bulk-suspend, bulk-resume, bulk-tombstone.
+    """
+    if len(request.card_ids) > MAX_BULK_CARD_IDS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too many card IDs ({len(request.card_ids)} > {MAX_BULK_CARD_IDS}). Split into smaller batches.",
+        )
+
+    # Check notebook locks
+    locked_nb = await _check_notebook_lock_for_cards(request.card_ids)
+    if locked_nb:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Notebook {locked_nb} is locked — card edits blocked. Unlock in notebook settings.",
+        )
+
+    valid_from = VALID_TRANSITIONS[operation_type]
+    target_status = TARGET_STATUS[operation_type]
+
+    affected_ids: List[str] = []
+    skipped_ids: List[str] = []
+    skipped_reasons: Dict[str, str] = {}
+    previous_statuses: Dict[str, str] = {}
+
+    # Fetch all cards
+    cards_by_id: Dict[str, Flashcard] = {}
+    not_found: List[str] = []
+
+    for card_id in request.card_ids:
+        try:
+            card = await Flashcard.get(card_id)
+            cards_by_id[card_id] = card
+        except NotFoundError:
+            not_found.append(card_id)
+
+    for card_id in not_found:
+        skipped_ids.append(card_id)
+        skipped_reasons[card_id] = SKIP_REASONS["not_found"]
+
+    for card_id, card in cards_by_id.items():
+        current_status = card.status
+        if current_status not in valid_from:
+            skipped_ids.append(card_id)
+            skipped_reasons[card_id] = SKIP_REASONS["invalid_transition"]
+            continue
+        if current_status == target_status:
+            skipped_ids.append(card_id)
+            skipped_reasons[card_id] = SKIP_REASONS["already_target"]
+            continue
+
+        if not request.dry_run:
+            previous_statuses[card_id] = current_status
+            card.status = target_status  # type: ignore[assignment]
+            if target_status == "suspended":
+                card.suspended_reason = request.reason
+            await card.save()
+
+        affected_ids.append(card_id)
+
+    if request.dry_run:
+        return BulkOperationResponse(
+            requested=len(request.card_ids),
+            affected=len(affected_ids),
+            skipped=len(skipped_ids),
+            dry_run=True,
+            affected_ids=affected_ids,
+            skipped_ids=skipped_ids,
+            skipped_reasons=skipped_reasons,
+        )
+
+    # Persist operation for undo
+    operation_id = f"bulk_operation:{uuid.uuid4()}"
+
+    await repo_query(
+        """
+        CREATE bulk_operation SET
+            operation_id = $op_id,
+            operation_type = $op_type,
+            card_ids = $card_ids,
+            previous_statuses = $prev_statuses,
+            reason = $reason,
+            undone = false
+        """,
+        {
+            "op_id": operation_id,
+            "op_type": operation_type,
+            "card_ids": request.card_ids,
+            "prev_statuses": json.dumps(previous_statuses),
+            "reason": request.reason or "",
+        },
+    )
+
+    return BulkOperationResponse(
+        requested=len(request.card_ids),
+        affected=len(affected_ids),
+        skipped=len(skipped_ids),
+        dry_run=False,
+        affected_ids=affected_ids,
+        skipped_ids=skipped_ids,
+        skipped_reasons=skipped_reasons,
+        operation_id=operation_id,
+    )
+
+
+@router.post("/flashcards/bulk-delete", response_model=BulkOperationResponse)
+async def bulk_delete_cards(request: BulkOperationRequest):
+    """Bulk-delete flashcards (moves to tombstoned). Skips already-tombstoned cards."""
+    return await _bulk_operation("bulk-delete", request)
+
+
+@router.post("/flashcards/bulk-suspend", response_model=BulkOperationResponse)
+async def bulk_suspend_cards(request: BulkOperationRequest):
+    """Bulk-suspend flashcards. Skips non-active cards."""
+    return await _bulk_operation("bulk-suspend", request)
+
+
+@router.post("/flashcards/bulk-resume", response_model=BulkOperationResponse)
+async def bulk_resume_cards(request: BulkOperationRequest):
+    """Bulk-resume (unsuspend) flashcards. Skips non-suspended cards."""
+    return await _bulk_operation("bulk-resume", request)
+
+
+@router.post("/flashcards/bulk-tombstone", response_model=BulkOperationResponse)
+async def bulk_tombstone_cards(request: BulkOperationRequest):
+    """Bulk-tombstone flashcards. Skips already-tombstoned cards."""
+    return await _bulk_operation("bulk-tombstone", request)
+
+
+@router.post("/flashcards/bulk-undo", response_model=BulkUndoResponse)
+async def bulk_undo(request: BulkUndoRequest):
+    """Undo a previous bulk operation within the 5-minute window."""
+    try:
+        rows = await repo_query(
+            """
+            SELECT * FROM bulk_operation
+            WHERE operation_id = $op AND undone = false
+            """,
+            {"op": request.operation_id},
+        )
+    except Exception:
+        raise HTTPException(status_code=404, detail="Operation not found or already undone")
+
+    if not rows:
+        raise HTTPException(status_code=404, detail="Operation not found or already undone")
+
+    op_row = rows[0]
+    previous_statuses_raw = op_row.get("previous_statuses", "{}")
+    if isinstance(previous_statuses_raw, str):
+        previous_statuses = json.loads(previous_statuses_raw)
+    else:
+        previous_statuses = previous_statuses_raw or {}
+    if not previous_statuses:
+        return BulkUndoResponse(undone=0, operation_id=request.operation_id)
+
+    undone = 0
+    for card_id, prev_status in previous_statuses.items():
+        try:
+            card = await Flashcard.get(card_id)
+        except NotFoundError:
+            continue
+        card.status = prev_status  # type: ignore[assignment]
+        if prev_status != "suspended":
+            card.suspended_reason = None
+        await card.save()
+        undone += 1
+
+    # Mark operation as undone
+    await repo_query(
+        "UPDATE bulk_operation SET undone = true WHERE operation_id = $op",
+        {"op": request.operation_id},
+    )
+
+    return BulkUndoResponse(undone=undone, operation_id=request.operation_id)
+
+
 @router.put("/flashcards/{card_id}")
 async def edit_card(card_id: str, body: FlashcardEdit):
     """Edit fields while still a draft. Approved cards are immutable."""
     card = await _load_or_404(card_id)
     if card.status != "draft":
         raise HTTPException(status_code=409, detail="Only drafts can be edited")
+    # Lock check — card.notebook_id may be a str, RecordID, or absent (tests
+    # use SimpleNamespace without the field). Use getattr defensively.
+    notebook_id = getattr(card, "notebook_id", None)
+    if notebook_id is not None:
+        if hasattr(notebook_id, "table_name"):
+            notebook_id = f"{notebook_id.table_name}:{notebook_id.record_id}"
+        else:
+            notebook_id = str(notebook_id)
+        nb = await Notebook.get(notebook_id)
+        if nb and nb.status == "locked":
+            raise HTTPException(
+                status_code=403,
+                detail="Notebook is locked — card edits blocked. Unlock in notebook settings.",
+            )
     try:
         for field in ("front", "back", "cloze_text", "tags"):
             value = getattr(body, field)
@@ -283,6 +701,20 @@ async def tombstone_card(card_id: str):
     card = await _load_or_404(card_id)
     if card.status != "approved":
         raise HTTPException(status_code=409, detail="Only approved cards tombstone")
+    # Lock check — card.notebook_id may be a str, RecordID, or absent (tests
+    # use SimpleNamespace without the field). Use getattr defensively.
+    notebook_id = getattr(card, "notebook_id", None)
+    if notebook_id is not None:
+        if hasattr(notebook_id, "table_name"):
+            notebook_id = f"{notebook_id.table_name}:{notebook_id.record_id}"
+        else:
+            notebook_id = str(notebook_id)
+        nb = await Notebook.get(notebook_id)
+        if nb and nb.status == "locked":
+            raise HTTPException(
+                status_code=403,
+                detail="Notebook is locked — card edits blocked. Unlock in notebook settings.",
+            )
     try:
         card.status = "tombstoned"
         await card.save()

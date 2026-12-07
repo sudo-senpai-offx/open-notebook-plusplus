@@ -39,13 +39,65 @@ from open_notebook.services.ollama_provider import ollama_provider
 class GeneratedCard(BaseModel):
     """Strictly validated flashcard output from the LLM."""
 
-    template_id: Literal["basic", "cloze"]
+    template_id: Literal["basic", "cloze"] = "basic"
     front: Optional[str] = None
     back: Optional[str] = None
     cloze_text: Optional[str] = None
     hint: Optional[str] = None
     chunk_id: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
+    needs_review: bool = Field(
+        False, description="Flag for manual review needed (e.g., low-quality AI gen)"
+    )
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Quality filter: administrative / non-learning content exclusion
+# ════════════════════════════════════════════════════════════════════════════
+
+ADMIN_PATTERNS = [
+    r"\bwelcome to\b",
+    r"\bthank you\b",
+    r"\bthanks\b",
+    r"\bprofessor\b",
+    r"\blecturer\b",
+    r"\binstructor\b",
+    r"\bin this (lecture|course|chapter|video|slide)\b",
+    r"\bthis (lecture|course|chapter)\b",
+    r"\bcopyright\b",
+    r"\ball rights reserved\b",
+    r"\bquestions\?\s*\$",
+    r"\bany questions\b",
+    r"^\d+\$",
+    r"\bslide \d+\b",
+    r"\bdr\s+[A-Z]",           # "Dr Name" — person names, not content
+    r"\bassoc prof\b",         # academic titles
+    r"\bprof\s+[A-Z]",         # "Prof Name"
+    r"&\s*[A-Z][a-z]+\s*\(\d{4}\)",  # "Author & Author (2007)" citation pattern
+    r"\bissn\b",               # journal ISSN
+    r"\bdoi\b",                # DOI
+    r"\bjournal homepage\b",   # journal landing page
+    r"https?://",              # bare URLs
+]
+
+
+def is_learning_relevant(card: dict) -> bool:
+    """Return True if a card contains learning-relevant content.
+
+    Excludes administrative / introductory material (welcome messages,
+    professor names, copyright notices, slide numbers, etc.).
+    Cards that fail are marked needs_review=True so they remain visible
+    but do not enter the review queue.
+    """
+    front = (card.get("front") or "").strip().lower()
+    back = (card.get("back") or "").strip().lower()
+    if len(front) < 10 or len(back) < 10:
+        return False
+    combined = front + " " + back
+    for pattern in ADMIN_PATTERNS:
+        if re.search(pattern, combined):
+            return False
+    return True
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -86,27 +138,28 @@ class FlashcardGenerator:
     # Chunk anchor pattern: [c_0001] back-references preserved in dense_facts.md
     _CHUNK_ANCHOR_RE = re.compile(r"\[(c_\d{4})\]")
 
-    _PROMPT_TEMPLATE = """You are a flashcard generator. Convert the source text into Q&A flashcards.
+    _PROMPT_TEMPLATE = """You generate flashcards from lecture material for exam preparation.
 
-Source text:
+STRICT INCLUSION RULES:
+- Include ONLY testable content: definitions, mechanisms, processes, classifications, comparisons, causes, effects, key numbers, pathway steps, clinical correlates, key experiments, key techniques.
+- Each card must have a clear, specific question or prompt on the front and a complete, specific answer on the back.
+- Keep each card focused on a single concept or fact.
+
+STRICT EXCLUSION RULES (skip entirely, do not generate cards for these):
+- Course introductions, "welcome to", "in this lecture we will", "today we will discuss"
+- Professor/lecturer/instructor names, acknowledgements, "thank you", "questions?", "any questions"
+- Administrative details, syllabus overviews, exam logistics, grading policies, attendance
+- Copyright notices, "all rights reserved", book citations, page numbers
+- Slide numbers alone, section headers alone, "outline", "agenda"
+- Any text shorter than 30 characters
+
+If a section of the source is purely administrative, skip it and do not generate cards for it.
+
+Source material:
 {source_text}
 
-Language: {language}
-Card type: {card_type}
-Number of cards: {count}
-
-Instructions:
-- Generate exactly {count} flashcards of type "{card_type}".
-- For basic cards: output "front" (question) and "back" (answer).
-- For cloze cards: output "cloze_text" with "{{{{c1::answer}}}}" deletion markers.
-- Include "chunk_id" referencing the source chunk anchor (e.g. "c_0001") when the card derives from a specific chunk.
-- Include a brief "hint" explaining why this card is important.
-- Output ONLY a JSON array of {count} card objects matching this schema per item:
-  [{{\"template_id\": \"basic\"|\"cloze\", \"front\": \"...\", \"back\": \"...\", \"cloze_text\": \"...\", \"hint\": \"...\", \"chunk_id\": \"c_0001\", \"tags\": []}}]
-- Wrap the entire output in square brackets: [...].
-- No markdown fences, no explanation, no text before or after the JSON array.
-
-Cards:"""
+Generate exactly {count} flashcards. Return ONLY a JSON array of objects with keys "front", "back", "hint" (hint optional). No prose, no explanation, no markdown fences.
+"""
 
     async def generate(
         self,
@@ -221,6 +274,13 @@ Cards:"""
         for item in raw_cards:
             try:
                 card = GeneratedCard(**item)
+                # Quality filter: mark non-learning-relevant cards as needs_review
+                if not is_learning_relevant(card.model_dump()):
+                    card.needs_review = True
+                    logger.debug(f"Card marked needs_review (non-learning content): {card.front[:50] if card.front else '?'}...")
+                # Valid or filtered: both go into validated_cards for saving.
+                # Filtered cards are persisted as drafts with needs_review=True
+                # so they remain visible but excluded from the review queue.
                 validated_cards.append(card)
             except ValidationError as exc:
                 logger.warning(f"skipping invalid card: {exc}")
@@ -291,6 +351,7 @@ Cards:"""
                     source_id=source_id,
                     notebook_id=notebook_id,
                     status="draft",
+                    needs_review=card_data.needs_review,
                     generation_source=(
                         "ai_ollama_fallback" if cloud_failed else "ai_regulated"
                     ),
@@ -320,6 +381,7 @@ Cards:"""
                     "status": card.status,
                     "generation_source": card.generation_source,
                     "template_id": card.template_id,
+                    "needs_review": card.needs_review,
                 })
             except Exception as exc:  # noqa: BLE001 - one bad card doesn't fail all
                 logger.warning(f"failed to save flashcard: {exc}")

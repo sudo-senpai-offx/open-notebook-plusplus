@@ -1,0 +1,10 @@
+-- Migration 5: Create bulk_operation table for undo support
+
+DEFINE TABLE IF NOT EXISTS bulk_operation SCHEMAFULL;
+DEFINE FIELD IF NOT EXISTS operation_id ON bulk_operation TYPE string;
+DEFINE FIELD IF NOT EXISTS operation_type ON bulk_operation TYPE string;
+DEFINE FIELD IF NOT EXISTS card_ids ON bulk_operation TYPE array<string>;
+DEFINE FIELD IF NOT EXISTS previous_statuses ON bulk_operation TYPE string;
+DEFINE FIELD IF NOT EXISTS reason ON bulk_operation TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS undone ON bulk_operation TYPE bool;
+DEFINE INDEX IF NOT EXISTS idx_bulk_operation_id ON bulk_operation FIELDS operation_id UNIQUE;
