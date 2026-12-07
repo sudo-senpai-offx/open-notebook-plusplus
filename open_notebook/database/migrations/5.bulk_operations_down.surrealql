@@ -1,0 +1,3 @@
+-- Migration 5 rollback: Remove bulk_operation table
+
+REMOVE TABLE IF EXISTS bulk_operation;

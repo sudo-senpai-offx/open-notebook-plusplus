@@ -159,11 +159,34 @@ class AsyncMigrationManager:
         # Currently there are no new deltas; add them here as they are created.
         self.up_migrations = [
             self.baseline_migration,  # index 0 -> version 1 (baseline)
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/2.notebook_fsrs_params.surrealql"
+            ),  # index 1 -> version 2 (notebook FSRS params)
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/3.source_insight_provider_telemetry.surrealql"
+            ),  # index 2 -> version 3 (source_insight provider telemetry)
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/4.runtime_error_table.surrealql"
+            ),  # index 3 -> version 4 (runtime_error table for error capture)
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/5.bulk_operations.surrealql"
+            ),  # index 4 -> version 5 (bulk_operation table for undo support)
         ]
         self.down_migrations = [
             # Down migrations for the baseline are not supported (baseline is
-            # a one-way consolidation). Down migrations for new deltas would
-            # go here.
+            # a one-way consolidation). Down migrations for new deltas go here.
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/2.notebook_fsrs_params_down.surrealql"
+            ),  # index 1 -> version 2 down
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/3.source_insight_provider_telemetry_down.surrealql"
+            ),  # index 2 -> version 3 down
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/4.runtime_error_table_down.surrealql"
+            ),  # index 3 -> version 4 down
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/5.bulk_operations_down.surrealql"
+            ),  # index 4 -> version 5 down
         ]
         self.runner = AsyncMigrationRunner(
             up_migrations=self.up_migrations,
