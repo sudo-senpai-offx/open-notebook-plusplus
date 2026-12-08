@@ -468,7 +468,11 @@ def sync_import_cmd(
 
 @backup_app.command("create", help="Create a backup archive at --to.")
 def backup_create_cmd(
-    to: str = typer.Option(..., "--to", help="Path to the backup .tar.gz archive."),
+    to: str = typer.Option(
+        str(Path.home() / ".onpp" / "backups" / "onpp-backup.tar.gz"),
+        "--to",
+        help="Path to the backup .tar.gz archive. Defaults to ~/.onpp/backups/onpp-backup.tar.gz",
+    ),
     include_logs: bool = typer.Option(
         False, "--include-logs", help="Include the logs/ directory."
     ),

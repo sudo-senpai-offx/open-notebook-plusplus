@@ -683,6 +683,10 @@ async def _create_source_async_path(
         title=source_data.title or "Processing...",
         topics=source_data.topics or [],
         asset=source_asset,
+        # For text-type sources, content IS the full text. Set it immediately
+        # so full_text is available without waiting for the graph pipeline.
+        # The ingestion script (scripts/ingest_study_docs.py) does the same.
+        full_text=source_data.content if source_data.type == "text" else None,
         # The declared language. It decides which speech model the phone
         # loads, and stops the model guessing - see speech/client.py.
         language=source_data.language,
@@ -773,6 +777,9 @@ async def _create_source_sync_path(
         source = Source(
             title=source_data.title or "Processing...",
             topics=source_data.topics or [],
+            # For text-type sources, content IS the full text. Set it immediately
+            # so full_text is available without waiting for the graph pipeline.
+            full_text=source_data.content if source_data.type == "text" else None,
         )
         await source.save()
 
