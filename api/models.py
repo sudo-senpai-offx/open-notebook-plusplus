@@ -24,6 +24,12 @@ class NotebookCreate(BaseModel):
     fsrs_new_cards_per_day: Optional[int] = Field(
         None, description="Per-notebook new cards per day cap (None = inherit global)"
     )
+    cards_per_source_min: Optional[int] = Field(
+        None, description="Minimum flashcards to generate per source (None = inherit global default 20)"
+    )
+    cards_per_source_max: Optional[int] = Field(
+        None, description="Maximum flashcards to generate per source (None = inherit global default 50)"
+    )
 
 
 class NotebookUpdate(BaseModel):
@@ -53,6 +59,12 @@ class NotebookUpdate(BaseModel):
     fsrs_new_cards_per_day: Optional[int] = Field(
         None, description="Per-notebook new cards per day cap (None = inherit global)"
     )
+    cards_per_source_min: Optional[int] = Field(
+        None, description="Minimum flashcards to generate per source (None = inherit global default 20)"
+    )
+    cards_per_source_max: Optional[int] = Field(
+        None, description="Maximum flashcards to generate per source (None = inherit global default 50)"
+    )
 
 
 class NotebookResponse(BaseModel):
@@ -72,6 +84,8 @@ class NotebookResponse(BaseModel):
     status: Optional[str] = None
     fsrs_desired_retention: Optional[float] = None
     fsrs_new_cards_per_day: Optional[int] = None
+    cards_per_source_min: Optional[int] = None
+    cards_per_source_max: Optional[int] = None
 
 
 class RecentlyViewedResponse(BaseModel):
@@ -571,6 +585,15 @@ class SettingsResponse(BaseModel):
     # ── 4. Ingestion, Sync & System (runtime overrides) ──
     source_staleness_threshold_hours: Optional[int] = None
     inbox_auto_sync_enabled: Optional[bool] = None
+    # ── 5. Processing Mode (cloud-local switch) ──
+    processing_mode: Optional[str] = None
+    tier_1_order: Optional[List[str]] = None
+    tier_2_enabled: Optional[bool] = None
+    tier_3_enabled: Optional[bool] = None
+    prefer_api_key_providers: Optional[bool] = None
+    cloud_retry_interval_seconds: Optional[int] = None
+    cloud_retry_max_minutes: Optional[int] = None
+    vault_retention_days: Optional[int] = None
     # ── Secret configuration flags (frontend knows if a secret is saved) ──
     deepseek_authorization_token_configured: Optional[bool] = None
     deepseek_ds_session_id_configured: Optional[bool] = None
@@ -634,6 +657,15 @@ class SettingsUpdate(BaseModel):
     # ── 4. Ingestion, Sync & System (runtime overrides) ──
     source_staleness_threshold_hours: Optional[int] = None
     inbox_auto_sync_enabled: Optional[bool] = None
+    # ── 5. Processing Mode (cloud-local switch) ──
+    processing_mode: Optional[str] = None
+    tier_1_order: Optional[List[str]] = None
+    tier_2_enabled: Optional[bool] = None
+    tier_3_enabled: Optional[bool] = None
+    prefer_api_key_providers: Optional[bool] = None
+    cloud_retry_interval_seconds: Optional[int] = None
+    cloud_retry_max_minutes: Optional[int] = None
+    vault_retention_days: Optional[int] = None
 
 
 # Sources API models

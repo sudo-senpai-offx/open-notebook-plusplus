@@ -39,7 +39,11 @@ function answer(card: DueCard): string {
   return card.back ?? ''
 }
 
-export function ReviewQueue() {
+export function ReviewQueue({
+  notebookId,
+}: {
+  notebookId?: string
+} = {}) {
   const { t } = useTranslation()
   const [cards, setCards] = useState<DueCard[]>([])
   const [index, setIndex] = useState(0)
@@ -54,7 +58,9 @@ export function ReviewQueue() {
   const refresh = useCallback(async () => {
     setLoading(true)
     try {
-      const due = await reviewApi.due()
+      const due = notebookId
+        ? await reviewApi.dueForNotebook(notebookId)
+        : await reviewApi.due()
       setCards(due)
       setIndex(0)
       setRevealed(false)
@@ -62,7 +68,7 @@ export function ReviewQueue() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [notebookId])
 
   useEffect(() => {
     void refresh()
@@ -96,7 +102,7 @@ export function ReviewQueue() {
         title: `Review: ${card.front.slice(0, 60)}${card.front.length > 60 ? '...' : ''}`,
         content: noteContent,
         notebook_id: card.notebook_id,
-        note_type: 'review_note',
+        note_type: 'human',
       })
       setSavedNoteId(card.id)
       toast.success(t('review.savedNote'))

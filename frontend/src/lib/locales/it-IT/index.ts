@@ -1481,4 +1481,23 @@ browserLaunchFailed: "Browser launch failed.",
     viewDocs: "Vedi documentazione",
   },
 
+  flashcards: {
+    flashcards: "Schede",
+    due: "{{count}} scadute",
+    studied: "{{count}} studiate",
+    studyNow: "Studia ora",
+    noCardsYet: "Nessuna scheda ancora",
+    generateFirstCard: "Genera la tua prima scheda da una fonte per iniziare a studiare.",
+    comingSoon: {
+      title: "Coming soon",
+      genericDesc: "This feature is planned for a future release. It is not available in the current version.",
+      podcastsDesc: "Podcast generation and management is planned for a future release.",
+      coursesDesc: "Course management is planned for a future release.",
+      storytellingDesc: "Guided storytelling sessions are planned for a future release.",
+      styleScorerDesc: "Style scoring and calibration is planned for a future release.",
+      trainingDesc: "Model training tools are planned for a future release.",
+      socialsDesc: "Social media import and management is planned for a future release.",
+    },
+  },
+
 } satisfies TranslationShape;

@@ -28,6 +28,8 @@ import {
   Edit,
   RotateCw,
   Scroll,
+  AlertTriangle,
+  AlertCircle,
 } from 'lucide-react'
 import { MarkdownRenderer } from '@/components/ui/markdown-renderer'
 import {
@@ -35,7 +37,6 @@ import {
   SourceChatContextIndicator,
   BaseChatSession,
   HistorySelection,
-  AttachmentRecord,
 } from '@/lib/types/api'
 import { ModelSelector } from './ModelSelector'
 import { ContextIndicator } from '@/components/common/ContextIndicator'
@@ -45,8 +46,7 @@ import { convertReferencesToCompactMarkdown, createCompactReferenceLinkComponent
 import { useModalManager } from '@/lib/hooks/use-modal-manager'
 import { toast } from 'sonner'
 import { useTranslation } from '@/lib/hooks/use-translation'
-import { attachmentApi, chatApi } from '@/lib/api/settings'
-import { AttachmentReaderOverlay } from './AttachmentReaderOverlay'
+import { chatApi } from '@/lib/api/settings'
 
 interface NotebookContextStats {
   sourcesInsights: number
@@ -89,6 +89,102 @@ interface ChatPanelProps {
   notebookId?: string
   // Callback when messages change due to edit (parent refreshes its list)
   onMessagesChanged?: () => void
+  // Fallback notification props
+  fallbackNotification?: {
+    type: string
+    message: string
+    actions: string[]
+  } | null
+  cloudExhausted?: boolean
+  localFallbackUsed?: boolean
+  switchToCloudSuggested?: boolean
+  onFallbackAction?: (action: string) => void
+}
+
+
+// Fallback notification banner — non-blocking, user-choice driven
+function FallbackNotification({
+  notification,
+  cloudExhausted,
+  localFallbackUsed,
+  switchToCloudSuggested,
+  onAction,
+}: {
+  notification: { type: string; message: string; actions: string[] } | null
+  cloudExhausted: boolean
+  localFallbackUsed: boolean
+  switchToCloudSuggested: boolean
+  onAction: (action: string) => void
+}) {
+  const { t } = useTranslation()
+  if (!notification && !cloudExhausted && !localFallbackUsed) return null
+
+  const isLocalFallback = notification?.type === 'local_fallback' || localFallbackUsed
+  const isAllUnavailable = notification?.type === 'all_providers_unavailable' || cloudExhausted
+
+  return (
+    <div className="mb-4 rounded-lg border p-3 animate-in fade-in slide-in-from-top-2 duration-300">
+      {isLocalFallback && (
+        <div className="flex items-start gap-3 bg-blue-50 border-blue-200 p-3 rounded-lg text-sm">
+          <AlertTriangle className="h-4 w-4 text-blue-600 mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="font-medium text-blue-800">{notification?.message || t('chat.fallbackLocalTitle')}</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onAction('continue_local')}
+              >
+                {t('chat.fallbackContinueLocal')}
+              </Button>
+              {switchToCloudSuggested && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onAction('reconnect_cloud')}
+                >
+                  {t('chat.fallbackReconnectCloud')}
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onAction('open_settings')}
+              >
+                {t('chat.fallbackOpenSettings')}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+      {isAllUnavailable && !isLocalFallback && (
+        <div className="flex items-start gap-3 bg-destructive/10 border-destructive/20 p-3 rounded-lg text-sm">
+          <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="font-medium text-destructive">
+              {notification?.message || t('chat.fallbackAllUnavailableTitle')}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onAction('enable_local')}
+              >
+                {t('chat.fallbackEnableLocal')}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onAction('open_settings')}
+              >
+                {t('chat.fallbackOpenSettings')}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function ChatPanel({
@@ -110,40 +206,28 @@ export function ChatPanel({
   notebookContextStats,
   notebookId,
   onMessagesChanged,
-  historySelection = null
+  historySelection = null,
+  fallbackNotification = null,
+  cloudExhausted = false,
+  localFallbackUsed = false,
+  switchToCloudSuggested = false,
+  onFallbackAction = () => {}
 }: ChatPanelProps) {
   const { t } = useTranslation()
   const [sessionManagerOpen, setSessionManagerOpen] = useState(false)
-  const [readerOpen, setReaderOpen] = useState(false)
-  const [attachments, setAttachments] = useState<AttachmentRecord[]>([])
-  const [attachmentsLoading, setAttachmentsLoading] = useState(false)
-  const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [editContent, setEditContent] = useState('')
+  const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [editLoading, setEditLoading] = useState(false)
   const [showScrollToBottom, setShowScrollToBottom] = useState(false)
 
-  // Fetch all attachments for the reader overlay
-  useEffect(() => {
-    const fetchAttachments = async () => {
-      setAttachmentsLoading(true)
-      try {
-        const data = await attachmentApi.list()
-        setAttachments(data.attachments)
-      } catch {
-        // Ignore — attachments are optional
-      } finally {
-        setAttachmentsLoading(false)
-      }
-    }
-    fetchAttachments()
-  }, [])
   // Which slice of the conversation the next turn sends. Undefined means
   // the whole history up to the context budget; the shorthands narrow it
   // to a timeframe and travel as history_since on the send.
   const [historyRange, setHistoryRange] = useState<HistoryRange>('all')
   const historySince = historyRange === 'all' ? undefined : historyRange
   const scrollAreaRef = useRef<HTMLDivElement>(null)
+  const messageContainerRef = useRef<HTMLDivElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const { openModal } = useModalManager()
 
@@ -245,42 +329,20 @@ export function ChatPanel({
               </DialogContent>
             </Dialog>
           )}
-          {attachments.length > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="gap-2 text-muted-foreground"
-              onClick={() => setReaderOpen(true)}
-              disabled={attachmentsLoading}
-            >
-              <ExternalLink className="h-4 w-4" />
-              <span className="text-xs">{t('chat.attachments')}</span>
-            </Button>
-          )}
         </div>
       </CardHeader>
-      <CardContent className="flex-1 flex flex-col min-h-0 p-0">
-        <ScrollArea className="flex-1 min-h-0 px-4" ref={scrollAreaRef} onScroll={handleScroll}>
-          <div className="space-y-4 py-4">
-            {messages.length === 0 ? (
-              <div className="text-center text-muted-foreground py-8">
-                <Bot className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                <p className="text-sm">
-                  {t('chat.startConversation', { type: contextType === 'source' ? t('navigation.sources') : t('common.notebook') })}
-                </p>
-                <p className="text-xs mt-2">{t('chat.askQuestions')}</p>
-              </div>
-            ) : (
-              messages.map((message) => (
-                <ChatMessage
-                  key={message.id}
-                  message={message}
-                  notebookId={notebookId}
-                  onReferenceClick={handleReferenceClick}
-                  onEditClick={message.type === 'human' ? handleEditClick : undefined}
-                />
-              ))
-            )}
+      <CardContent>
+        <ScrollArea>
+          <p className="text-xs mt-2">{t('chat.askQuestions')}</p>
+          {messages.map((message) => (
+            <ChatMessage
+              key={message.id}
+              message={message}
+              notebookId={notebookId}
+              onReferenceClick={handleReferenceClick}
+              onEditClick={message.type === 'human' ? handleEditClick : undefined}
+            />
+          ))}
             {isStreaming && (
               <div className="flex gap-3 justify-start">
                 <div className="flex-shrink-0">
@@ -294,7 +356,6 @@ export function ChatPanel({
               </div>
             )}
             <div ref={messagesEndRef} />
-          </div>
         </ScrollArea>
 
         {/* Scroll to bottom floating button */}
@@ -304,7 +365,7 @@ export function ChatPanel({
             variant="outline"
             size="icon"
             className="fixed bottom-6 right-6 z-50 h-10 w-10 rounded-full shadow-lg"
-            aria-label="Scroll to bottom"
+            aria-label={t('common.scrollToBottom')}
           >
             <Scroll className="h-5 w-5" />
           </Button>
@@ -396,6 +457,34 @@ export function ChatPanel({
                 {t('chat.tokenCountResponse')}: {countTokens(messages.filter(m => m.type === 'ai').map(m => m.content).join(' '))}
               </span>
             )}
+            {/* Collapse all and scroll to bottom buttons */}
+            <div className="ml-auto flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6"
+                onClick={() => {
+                  // Collapse all expanded reasoning/response messages
+                  // Individual components manage their own state via useState
+                  // This is a UI hint - components reset on re-mount
+                  toast.info(t('chat.collapseAllHint'))
+                }}
+                aria-label={t('chat.collapseAll')}
+              >
+                <RotateCw className="h-3 w-3" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6"
+                onClick={() => {
+                  messageContainerRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' })
+                }}
+                aria-label={t('chat.scrollToBottom')}
+              >
+                <Scroll className="h-3 w-3 rotate-180" />
+              </Button>
+            </div>
           </div>
         )}
 
@@ -412,11 +501,6 @@ export function ChatPanel({
       </CardContent>
     </Card>
 
-    <AttachmentReaderOverlay
-      attachments={attachments}
-      open={readerOpen}
-      onOpenChange={setReaderOpen}
-    />
 
     {/* Edit message dialog */}
     <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
@@ -583,7 +667,7 @@ function ChatComposer({
                 size="icon"
                 className="h-6 w-6 p-0"
                 onClick={() => removeAttachment(idx)}
-                aria-label="Remove attachment"
+                aria-label={t('common.removeAttachment')}
               >
                 ×
               </Button>
@@ -682,6 +766,14 @@ const ChatMessage = memo(function ChatMessage({
           <div className="h-8 w-8 rounded-full bg-teal-tint flex items-center justify-center">
             <Bot className="h-4 w-4 text-teal" />
           </div>
+          {message.provider_id && (
+            <div className="flex items-center justify-center mt-1">
+              <span className="text-[10px] text-teal-600 dark:text-teal-400 bg-teal-tint/50 px-1.5 py-0.5 rounded border border-teal-200/30">
+                {message.provider_id}
+                {message.model_name && ` (${message.model_name})`}
+              </span>
+            </div>
+          )}
         </div>
       )}
       <div className="flex flex-col gap-2 max-w-[80%]">
@@ -744,7 +836,7 @@ const ChatMessage = memo(function ChatMessage({
 function AIMessageContent({
   content,
   thinking,
-  onReferenceClick
+  onReferenceClick,
 }: {
   content: string
   thinking?: string
@@ -752,6 +844,7 @@ function AIMessageContent({
 }) {
   const { t } = useTranslation()
   const [thinkingExpanded, setThinkingExpanded] = useState(false)
+  const [responseExpanded, setResponseExpanded] = useState(false)
   // Convert references to compact markdown with numbered citations
   const markdownWithCompactRefs = convertReferencesToCompactMarkdown(content, t('common.references'))
 
@@ -760,28 +853,64 @@ function AIMessageContent({
 
   return (
     <>
-      <MarkdownRenderer components={{
-        a: LinkComponent
-      }}>
-        {markdownWithCompactRefs}
-      </MarkdownRenderer>
       {thinking && (
         <div className="mt-2 pt-2 border-t border-border/50">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setThinkingExpanded(!thinkingExpanded)}
-            className="w-full text-left text-xs text-muted-foreground hover:text-foreground"
-          >
-            {thinkingExpanded ? '▾' : '▸'} {t('chat.reasoningTokens')}
-          </Button>
+          {/* Reasoning message - individually collapsible dropdown */}
+          <div className="flex items-center justify-between mb-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setThinkingExpanded(!thinkingExpanded)}
+              className="w-full text-left text-xs text-muted-foreground hover:text-foreground"
+            >
+              <span className="flex items-center gap-1">
+                {thinkingExpanded ? '▾' : '▸'}
+                {t('chat.reasoning')}
+              </span>
+            </Button>
+          </div>
           {thinkingExpanded && (
-            <div className="mt-2 p-3 bg-muted/50 rounded text-xs text-muted-foreground whitespace-pre-wrap break-words max-h-[300px] overflow-y-auto">
+            <div className="mt-1 p-3 bg-muted/50 rounded text-xs text-muted-foreground whitespace-pre-wrap break-words max-h-[300px] overflow-y-auto border border-border/30">
               {thinking}
             </div>
           )}
         </div>
       )}
+      {/* Response message - collapsible with line truncation */}
+      <div className="mt-1 relative">
+        {!responseExpanded && content.split('\n').length > 4 && (
+          <div className="absolute inset-0 bg-gradient-to-t from-card via-card to-transparent/0 pointer-events-none" />
+        )}
+        <MarkdownRenderer components={{
+          a: LinkComponent
+        }}>
+          {responseExpanded
+            ? markdownWithCompactRefs
+            : markdownWithCompactRefs.split('\n').slice(0, 4).join('\n') + (markdownWithCompactRefs.split('\n').length > 4 ? '\n...' : '')}
+        </MarkdownRenderer>
+        {!responseExpanded && content.split('\n').length > 4 && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="absolute bottom-0 right-0 h-6 w-6 rounded-full bg-card/90 border border-border/50 hover:bg-card hover:text-primary transition-colors"
+            onClick={() => setResponseExpanded(true)}
+            aria-label={t('chat.expandResponse')}
+          >
+            <Scroll className="h-3 w-3 rotate-180" />
+          </Button>
+        )}
+        {responseExpanded && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="mt-1 text-left text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => setResponseExpanded(false)}
+            aria-label={t('chat.collapseResponse')}
+          >
+            ▲ {t('chat.collapseResponse')}
+          </Button>
+        )}
+      </div>
     </>
   )
 }

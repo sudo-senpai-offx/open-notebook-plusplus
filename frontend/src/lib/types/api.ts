@@ -13,6 +13,7 @@ export interface NotebookResponse {
   field?: string
   expected_completion_duration?: number
   curated?: boolean
+  status?: string
 }
 
 export interface NoteResponse {
@@ -123,6 +124,16 @@ export interface SettingsResponse {
   source_staleness_threshold_hours?: number
   inbox_auto_sync_enabled?: boolean
 
+  // ── 5. Processing Mode (cloud-local switch) ──
+  processing_mode?: string
+  tier_1_order?: string[]
+  tier_2_enabled?: boolean
+  tier_3_enabled?: boolean
+  prefer_api_key_providers?: boolean
+  cloud_retry_interval_seconds?: number
+  cloud_retry_max_minutes?: number
+  vault_retention_days?: number
+
   // ── Secret configuration flags ──
   deepseek_authorization_token_configured?: boolean
   deepseek_ds_session_id_configured?: boolean
@@ -180,6 +191,16 @@ export interface SettingsUpdate {
   // ── 4. Ingestion, Sync & System (runtime overrides) ──
   source_staleness_threshold_hours?: number
   inbox_auto_sync_enabled?: boolean
+
+  // ── 5. Processing Mode (cloud-local switch) ──
+  processing_mode?: string
+  tier_1_order?: string[]
+  tier_2_enabled?: boolean
+  tier_3_enabled?: boolean
+  prefer_api_key_providers?: boolean
+  cloud_retry_interval_seconds?: number
+  cloud_retry_max_minutes?: number
+  vault_retention_days?: number
 }
 
 // Mask sentinel sent for secret fields that the user has not edited,
@@ -211,6 +232,18 @@ export interface ProviderHealth {
   reasoning_format: string
 }
 
+export interface ProviderCurrentState {
+  mode: string
+  current_provider: string | null
+  current_tier: string | null
+  last_switch_at: string | null
+  switch_reason: string | null
+  fallback_count_24h: number
+  escalation_count_24h: number
+  local_pass_rate_24h: number
+  updated_at: string | null
+}
+
 export interface Capabilities {
   docling_available: boolean
   crawl4ai_available: boolean
@@ -232,6 +265,7 @@ export interface UpdateNotebookRequest {
   field?: string
   expected_completion_duration?: number
   curated?: boolean
+  status?: string
 }
 
 export interface NotebookDeletePreview {

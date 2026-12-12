@@ -74,6 +74,7 @@ export interface FlashcardGenerateResponse {
   ok: boolean
   cards: GeneratedDraftCard[]
   count: number
+  generated?: number
   error?: string
   // Regulated pipeline telemetry
   provider_used?: string | null
@@ -143,6 +144,22 @@ export const flashcardsApi = {
     return response.data
   },
 
+  bulkApprove: async (options?: {
+    notebookId?: string
+    skipNeedsReview?: boolean
+  }): Promise<{
+    approved: number
+    skipped_needs_review: number
+    total_drafts: number
+    errors: Array<{ id: string; error: string }>
+  }> => {
+    const response = await apiClient.post('/flashcards/bulk-approve', {
+      notebook_id: options?.notebookId,
+      skip_needs_review: options?.skipNeedsReview ?? true,
+    })
+    return response.data
+  },
+
   update: async (cardId: string, fields: FlashcardEdit) => {
     const response = await apiClient.put<Flashcard>(`/flashcards/${id(cardId)}`, fields)
     return response.data
@@ -188,6 +205,21 @@ export const flashcardsApi = {
   generate: async (fields: FlashcardGenerateRequest): Promise<FlashcardGenerateResponse> => {
     const response = await apiClient.post<FlashcardGenerateResponse>(
       '/flashcards/generate',
+      fields
+    )
+    return response.data
+  },
+
+  /** Generate flashcards from a source via POST /api/study/generate-flashcards.
+   * The backend loads the source's full_text internally — only source_id + count
+   * are needed from the client. */
+  generateFromSource: async (fields: {
+    source_id: string
+    count?: number
+    card_type?: 'basic' | 'cloze'
+  }): Promise<FlashcardGenerateResponse> => {
+    const response = await apiClient.post<FlashcardGenerateResponse>(
+      '/study/generate-flashcards',
       fields
     )
     return response.data

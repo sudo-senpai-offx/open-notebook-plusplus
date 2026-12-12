@@ -127,6 +127,7 @@ ignore = [
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+pythonpath = ["."]
 markers = [
     "scorched_smoke: 20-file smoke test, per-PR CI gate (~5 min)",
     "scorched_full: 278-file full test, nightly/on-demand (~30-45 min)",

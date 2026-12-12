@@ -508,7 +508,7 @@
   }
 
   html {
-    @apply antialiased;
+    @apply antialiased overflow-hidden;
   }
 
   body {

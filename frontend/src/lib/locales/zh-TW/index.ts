@@ -2000,5 +2000,15 @@ export const zhTW = {
     title: "\u8bed\u97f3\u5305",
     usageDesc: "\u8bed\u97f3\u5305\u7531\u64ad\u5ba2\u751f\u6210\u5668\u7528\u4e8e\u4e3a\u8bf4\u8bdd\u4eba\u914d\u7f6e\u6587\u4ef6\u5206\u914d\u58f0\u97f3\u3002\u5bfc\u5165\u8bed\u97f3\u5305\u6587\u4ef6\u4ee5\u5728\u64ad\u5ba2\u521b\u5efa\u4e2d\u4f7f\u7528\u3002",
     usageTitle: "\u5982\u4f55\u4f7f\u7528\u8bed\u97f3\u5305",
+    comingSoon: {
+      title: "Coming soon",
+      genericDesc: "This feature is planned for a future release. It is not available in the current version.",
+      podcastsDesc: "Podcast generation and management is planned for a future release.",
+      coursesDesc: "Course management is planned for a future release.",
+      storytellingDesc: "Guided storytelling sessions are planned for a future release.",
+      styleScorerDesc: "Style scoring and calibration is planned for a future release.",
+      trainingDesc: "Model training tools are planned for a future release.",
+      socialsDesc: "Social media import and management is planned for a future release.",
+    },
   },
 };

@@ -86,6 +86,9 @@ class Flashcard(ObjectModel):
     # Lifecycle
     suspended_reason: Optional[str] = None
     deleted_at: Optional[datetime] = None
+    deleted_reason: Optional[str] = Field(
+        None, description="Reason for soft deletion (vault entry)"
+    )
     user_difficulty: Optional[str] = None
     # Deprecated: fsrs_json kept for one-release backcompat. New code reads
     # the individual typed columns above. Will be dropped after backfill.

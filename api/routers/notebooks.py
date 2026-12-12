@@ -22,6 +22,17 @@ from open_notebook.exceptions import (
 router = APIRouter()
 
 
+def _normalize_rid(value: str) -> str:
+    """Normalize a SurrealDB RecordID string by stripping backtick quoting.
+
+    SurrealDB stringifies RecordIDs containing special characters (e.g. angle
+    brackets) with backtick quotes: `notebook:`<id>``.  When the same RecordID
+    is read back as a plain field value it may come back without backticks.
+    Stripping them ensures consistent comparison across sources and notebooks.
+    """
+    return value.strip("`")
+
+
 def _last_viewed_sort_key(item: RecentlyViewedResponse) -> str:
     return item.last_viewed_at
 
@@ -112,7 +123,7 @@ async def get_notebooks(
                 {"ids": notebook_rids},
             )
             for row in src_rows:
-                source_counts[str(row.get("notebook_id", ""))] = row.get("c", 0)
+                source_counts[_normalize_rid(str(row.get("notebook_id", "")))] = row.get("c", 0)
 
         # Get note counts per notebook
         note_counts = {}
@@ -122,7 +133,7 @@ async def get_notebooks(
                 {"ids": notebook_rids},
             )
             for row in note_rows:
-                note_counts[str(row.get("notebook_id", ""))] = row.get("c", 0)
+                note_counts[_normalize_rid(str(row.get("notebook_id", "")))] = row.get("c", 0)
 
         # Get flashcard counts per notebook
         flashcard_counts = {}
@@ -133,7 +144,7 @@ async def get_notebooks(
                 {"ids": notebook_rids},
             )
             for row in fc_rows:
-                nid = str(row.get("notebook_id", ""))
+                nid = _normalize_rid(str(row.get("notebook_id", "")))
                 flashcard_counts[nid] = row.get("c", 0)
 
             due_rows = await repo_query(
@@ -141,7 +152,7 @@ async def get_notebooks(
                 {"ids": notebook_rids},
             )
             for row in due_rows:
-                due_counts[str(row.get("notebook_id", ""))] = row.get("c", 0)
+                due_counts[_normalize_rid(str(row.get("notebook_id", "")))] = row.get("c", 0)
 
         # Filter by archived status if specified
         if archived is not None:
@@ -159,16 +170,18 @@ async def get_notebooks(
                 archived=nb.get("archived", False),
                 created=str(nb.get("created", "")),
                 updated=str(nb.get("updated", "")),
-                source_count=source_counts.get(str(nb.get("id", "")), 0),
-                note_count=note_counts.get(str(nb.get("id", "")), 0),
-                flashcard_count=flashcard_counts.get(str(nb.get("id", "")), 0),
-                due_count=due_counts.get(str(nb.get("id", "")), 0),
+                source_count=source_counts.get(_normalize_rid(str(nb.get("id", ""))), 0),
+                note_count=note_counts.get(_normalize_rid(str(nb.get("id", ""))), 0),
+                flashcard_count=flashcard_counts.get(_normalize_rid(str(nb.get("id", ""))), 0),
+                due_count=due_counts.get(_normalize_rid(str(nb.get("id", ""))), 0),
                 field=nb.get("field"),
                 expected_completion_duration=nb.get("expected_completion_duration"),
                 curated=nb.get("curated"),
                 status=nb.get("status"),
                 fsrs_desired_retention=nb.get("fsrs_desired_retention"),
                 fsrs_new_cards_per_day=nb.get("fsrs_new_cards_per_day"),
+                cards_per_source_min=nb.get("cards_per_source_min"),
+                cards_per_source_max=nb.get("cards_per_source_max"),
             )
             for nb in result
         ]
@@ -195,6 +208,8 @@ async def create_notebook(notebook: NotebookCreate):
             curated=notebook.curated,
             fsrs_desired_retention=notebook.fsrs_desired_retention,
             fsrs_new_cards_per_day=notebook.fsrs_new_cards_per_day,
+            cards_per_source_min=notebook.cards_per_source_min,
+            cards_per_source_max=notebook.cards_per_source_max,
         )
         await new_notebook.save()
 
@@ -215,6 +230,8 @@ async def create_notebook(notebook: NotebookCreate):
             status=new_notebook.status,
             fsrs_desired_retention=new_notebook.fsrs_desired_retention,
             fsrs_new_cards_per_day=new_notebook.fsrs_new_cards_per_day,
+            cards_per_source_min=new_notebook.cards_per_source_min,
+            cards_per_source_max=new_notebook.cards_per_source_max,
         )
     except InvalidInputError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -370,6 +387,8 @@ async def get_notebook(notebook_id: str):
             status=nb.get("status"),
             fsrs_desired_retention=nb.get("fsrs_desired_retention"),
             fsrs_new_cards_per_day=nb.get("fsrs_new_cards_per_day"),
+            cards_per_source_min=nb.get("cards_per_source_min"),
+            cards_per_source_max=nb.get("cards_per_source_max"),
         )
     except HTTPException:
         raise
@@ -415,6 +434,10 @@ async def update_notebook(notebook_id: str, notebook_update: NotebookUpdate):
             notebook.fsrs_new_cards_per_day = (
                 notebook_update.fsrs_new_cards_per_day
             )
+        if "cards_per_source_min" in notebook_update.model_fields_set:
+            notebook.cards_per_source_min = notebook_update.cards_per_source_min
+        if "cards_per_source_max" in notebook_update.model_fields_set:
+            notebook.cards_per_source_max = notebook_update.cards_per_source_max
 
         await notebook.save()
 
@@ -462,6 +485,8 @@ async def update_notebook(notebook_id: str, notebook_update: NotebookUpdate):
             status=notebook.status,
             fsrs_desired_retention=notebook.fsrs_desired_retention,
             fsrs_new_cards_per_day=notebook.fsrs_new_cards_per_day,
+            cards_per_source_min=notebook.cards_per_source_min,
+            cards_per_source_max=notebook.cards_per_source_max,
         )
 
     except HTTPException:

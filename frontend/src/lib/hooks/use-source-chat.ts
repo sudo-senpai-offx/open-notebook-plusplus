@@ -109,7 +109,8 @@ export function useSourceChat(sourceId: string) {
   const sendMessage = useCallback(async (
     message: string,
     modelOverride?: string,
-    historySince?: string
+    historySince?: string,
+    attachments?: File[]
   ) => {
     let sessionId = currentSessionId
 

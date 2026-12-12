@@ -91,6 +91,8 @@ export function ChatColumn({ notebookId, contextSelections, sources, sourcesLoad
     )
   }
 
+  const sessionModelOverride = chat.currentSession?.model_override
+
   return (
     <ChatPanel
       title={t('chat.chatWithNotebook')}
@@ -98,9 +100,22 @@ export function ChatColumn({ notebookId, contextSelections, sources, sourcesLoad
       messages={chat.messages}
       isStreaming={chat.isSending}
       contextIndicators={null}
-      onSendMessage={(message, modelOverride, historySince) =>
-        chat.sendMessage(message, modelOverride, historySince)}
-      modelOverride={chat.currentSession?.model_override ?? chat.pendingModelOverride ?? undefined}
+      fallbackNotification={chat.fallbackNotification}
+      cloudExhausted={chat.cloudExhausted}
+      localFallbackUsed={chat.localFallbackUsed}
+      switchToCloudSuggested={chat.switchToCloudSuggested}
+      onFallbackAction={(action: string) => {
+        if (action === 'continue_local') {
+          chat.setFallbackNotification(null)
+        }
+        if (action === 'reconnect_cloud' || action === 'enable_local' || action === 'open_settings') {
+          chat.setFallbackNotification(null)
+        }
+      }}
+      onSendMessage={async (message: string, modelOverride?: string, historySince?: string, attachments?: File[]) => {
+        await chat.sendMessage(message, modelOverride, historySince, attachments)
+      }}
+      modelOverride={sessionModelOverride ?? chat.pendingModelOverride ?? undefined}
       onModelChange={(model) => chat.setModelOverride(model ?? null)}
       sessions={chat.sessions}
       currentSessionId={chat.currentSessionId}

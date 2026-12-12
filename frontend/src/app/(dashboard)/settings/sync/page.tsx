@@ -30,7 +30,7 @@ export default function SyncPage() {
       try {
         const [c, o] = await Promise.all([syncApi.getConflicts(), syncApi.getOptout()])
         if (mounted) {
-          setConflicts(c)
+          setConflicts(c as SyncConflict[])
           setOptout(o)
         }
       } catch {
@@ -81,7 +81,7 @@ export default function SyncPage() {
 
   return (
     <AppShell>
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1">
         <div className="p-6">
           <div className="max-w-4xl">
             <div className="flex items-center gap-4 mb-6">

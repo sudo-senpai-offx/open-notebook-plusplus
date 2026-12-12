@@ -54,23 +54,29 @@ async def upload_file(client: httpx.AsyncClient, file_path: Path) -> str | None:
     return None
 
 
-async def check_statuses(source_ids: list[str]) -> dict[str, dict]:
-    """Check status of all sources via a single SurrealDB query."""
+async def check_statuses(source_ids: list[str], batch_size: int = 50) -> dict[str, dict]:
+    """Check status of all sources via batched SurrealDB queries.
+
+    Uses IN $ids (parameterized) to avoid building huge OR chains that hit
+    SurrealDB's expression depth limit (~100 OR clauses max).
+    """
     if not source_ids:
         return {}
-    conditions = " OR ".join(f"id = {sid}" for sid in source_ids)
-    rows = await repo_query(
-        f"SELECT id, status, warnings, errors, asset FROM source WHERE {conditions}"
-    )
     result = {}
-    for row in rows or []:
-        sid = str(row.get("id", ""))
-        result[sid] = {
-            "id": sid,
-            "status": row.get("status"),
-            "warnings": row.get("warnings", []),
-            "errors": row.get("errors", []),
-        }
+    for i in range(0, len(source_ids), batch_size):
+        batch = source_ids[i : i + batch_size]
+        rows = await repo_query(
+            "SELECT id, status, warnings, errors, asset FROM source WHERE id IN $ids",
+            {"ids": batch},
+        )
+        for row in rows or []:
+            sid = str(row.get("id", ""))
+            result[sid] = {
+                "id": sid,
+                "status": row.get("status"),
+                "warnings": row.get("warnings", []),
+                "errors": row.get("errors", []),
+            }
     return result
 
 

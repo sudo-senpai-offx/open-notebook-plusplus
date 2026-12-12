@@ -20,6 +20,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useCreateNotebook } from '@/lib/hooks/use-notebooks'
 import { useTranslation } from '@/lib/hooks/use-translation'
+import { CreateNotebookRequest } from '@/lib/types/api'
 
 
 const FIELD_OPTIONS = [
@@ -37,7 +38,7 @@ const createNotebookSchema = z.object({
   name: z.string().min(1, 'Name is required'),
   description: z.string().optional(),
   field: z.string().optional(),
-  expected_completion_duration: z.number().min(1).optional(),
+  expected_completion_duration: z.string().optional(),
   curated: z.boolean().optional(),
 })
 
@@ -68,7 +69,18 @@ export function CreateNotebookDialog({ open, onOpenChange }: CreateNotebookDialo
   const closeDialog = () => onOpenChange(false)
 
   const onSubmit = async (data: CreateNotebookFormData) => {
-    await createNotebook.mutateAsync(data)
+    // Convert empty strings to undefined for optional fields,
+    // and parse duration string to number
+    const cleanData: CreateNotebookRequest = {
+      name: data.name,
+      description: data.description || undefined,
+      field: data.field || undefined,
+      expected_completion_duration: data.expected_completion_duration
+        ? Number(data.expected_completion_duration)
+        : undefined,
+      curated: data.curated,
+    }
+    await createNotebook.mutateAsync(cleanData)
     closeDialog()
     reset()
   }

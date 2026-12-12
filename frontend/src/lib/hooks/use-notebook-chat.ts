@@ -33,6 +33,15 @@ export function useNotebookChat({ notebookId, sources, notes, contextSelections 
   const [isSending, setIsSending] = useState(false)
   const [tokenCount, setTokenCount] = useState<number>(0)
   const [charCount, setCharCount] = useState<number>(0)
+  // Fallback notification state
+  const [fallbackNotification, setFallbackNotification] = useState<{
+    type: string
+    message: string
+    actions: string[]
+  } | null>(null)
+  const [cloudExhausted, setCloudExhausted] = useState(false)
+  const [localFallbackUsed, setLocalFallbackUsed] = useState(false)
+  const [switchToCloudSuggested, setSwitchToCloudSuggested] = useState(false)
   // Pending model override for when user changes model before a session exists
   const [pendingModelOverride, setPendingModelOverride] = useState<string | null>(null)
 
@@ -183,9 +192,12 @@ export function useNotebookChat({ notebookId, sources, notes, contextSelections 
   const sendMessage = useCallback(async (
     message: string,
     modelOverride?: string,
-    historySince?: string
+    historySince?: string,
+    attachments?: File[]
   ) => {
     let sessionId = currentSessionId
+
+    // Attachment upload deprecated — attachments are no longer supported
 
     // Auto-create session if none exists
     if (!sessionId) {
@@ -237,6 +249,14 @@ export function useNotebookChat({ notebookId, sources, notes, contextSelections 
       // Update messages with API response
       setMessages(response.messages)
       setHistorySelection(response.history_selection ?? null)
+
+      // Capture fallback notification
+      if (response.fallback_notification) {
+        setFallbackNotification(response.fallback_notification)
+      }
+      setCloudExhausted(!!response.cloud_exhausted)
+      setLocalFallbackUsed(!!response.local_fallback_used)
+      setSwitchToCloudSuggested(!!response.switch_to_cloud_suggested)
 
       // Refetch current session to get updated data
       await refetchCurrentSession()
@@ -325,6 +345,11 @@ export function useNotebookChat({ notebookId, sources, notes, contextSelections 
     charCount,
     pendingModelOverride,
     historySelection,
+    // Fallback notification
+    fallbackNotification,
+    cloudExhausted,
+    localFallbackUsed,
+    switchToCloudSuggested,
 
     // Actions
     createSession,
@@ -333,6 +358,7 @@ export function useNotebookChat({ notebookId, sources, notes, contextSelections 
     switchSession,
     sendMessage,
     setModelOverride,
-    refetchSessions
+    refetchSessions,
+    setFallbackNotification,
   }
 }

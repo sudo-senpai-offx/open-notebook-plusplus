@@ -217,7 +217,7 @@ class ProcessingFlags(RecordModel):
     `open_notebook:processing_flags`; a single record with one boolean field."""
 
     record_id: ClassVar[str] = "open_notebook:processing_flags"
-    allow_local_processing: bool = False
+    allow_local_processing: bool = True
     # Fine-grained local fallback control per feature.
     # Maps feature name -> whether local fallback is allowed for that feature.
     # Features: chat, source_chat, transformation, podcast, social, flashcard,

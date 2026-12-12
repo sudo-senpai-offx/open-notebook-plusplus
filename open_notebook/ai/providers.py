@@ -649,7 +649,11 @@ class ProviderSendResult:
         session_id: Optional[str] = None,
         provider_session_id: Optional[str] = None,
         used_provider: Optional[str] = None,
+        provider_used: Optional[str] = None,
+        escalated: bool = False,
         ref_file_ids: Optional[List[str]] = None,
+        paused: bool = False,
+        job_id: Optional[str] = None,
     ):
         self.ok = ok
         self.response = response
@@ -661,8 +665,13 @@ class ProviderSendResult:
         self.retry_after = retry_after
         self.session_id = session_id
         self.provider_session_id = provider_session_id
-        self.used_provider = used_provider
-        self.ref_file_ids = ref_file_ids or []
+        # provider_used is the frontend-facing alias; used_provider is the internal name.
+        self.used_provider = used_provider or provider_used
+        self.provider_used = self.used_provider
+        self.escalated = escalated
+        self.ref_file_ids = ref_file_ids
+        self.paused = paused
+        self.job_id = job_id or []
 
 
 class BaseProvider:

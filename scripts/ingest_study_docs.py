@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import mimetypes
 import sys
 from pathlib import Path
@@ -26,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from loguru import logger
 
 from open_notebook.domain.notebook import Asset, Notebook, Source
-from open_notebook.database.repository import repo_query
+from open_notebook.database.repository import ensure_record_id, repo_query
 from open_notebook.storage.blobs import store_bytes
 
 STUDY_DOCS_DIR = Path("/home/dev-sudo-senpai/Documents/Study Docs")
@@ -78,6 +79,110 @@ def _extract_text_from_pptx(file_path: Path) -> str:
         return ""
 
 
+def _extract_images_from_pptx(file_path: Path) -> list[tuple[str, bytes, str]]:
+    """Extract embedded images from PPTX slides.
+
+    Returns list of (filename, bytes, mime_type) tuples.
+    """
+    from pptx import Presentation
+    images = []
+    try:
+        prs = Presentation(str(file_path))
+        img_idx = 0
+        for slide_num, slide in enumerate(prs.slides):
+            for shape in slide.shapes:
+                if shape.shape_type == 13:  # PICTURE
+                    try:
+                        image = shape.image
+                        ext = image.ext or "png"
+                        mime = image.content_type or f"image/{ext}"
+                        filename = f"slide_{slide_num + 1}_img_{img_idx}.{ext}"
+                        images.append((filename, image.blob, mime))
+                        img_idx += 1
+                    except Exception as e:
+                        logger.warning(f"Failed to extract image from slide {slide_num + 1}: {e}")
+    except Exception as e:
+        logger.warning(f"python-pptx image extraction failed for {file_path}: {e}")
+    return images
+
+
+def _extract_images_from_pdf(file_path: Path) -> list[tuple[str, bytes, str]]:
+    """Detect and extract embedded images from PDF using pdfminer.six.
+
+    Returns list of (filename, bytes, mime_type) tuples.
+    Note: pdfminer.six has limited image extraction; this attempts to
+    find image XObjects. Full rasterization requires pypdfium2/pdf2image.
+    """
+    images = []
+    try:
+        from pdfminer.high_level import extract_pages
+        from pdfminer.layout import LTImage, LTFigure
+        from pdfminer.pdfdocument import PDFDocument
+        from pdfminer.pdfparser import PDFParser
+
+        img_idx = 0
+        with open(file_path, "rb") as f:
+            parser = PDFParser(f)
+            doc = PDFDocument(parser)
+            # Try to extract images from the document catalog
+            for page_num, page_layout in enumerate(extract_pages(file_path)):
+                for element in page_layout:
+                    if isinstance(element, LTImage):
+                        try:
+                            # LTImage has a stream attribute for image data
+                            stream = element.stream
+                            if stream:
+                                data = stream.get_data()
+                                # Determine mime type from colorspace/bits
+                                mime = "image/png"  # default fallback
+                                colorspace = element.colorspace
+                                if colorspace:
+                                    cs_name = str(colorspace)
+                                    if "DeviceRGB" in cs_name:
+                                        mime = "image/png"
+                                    elif "DeviceGray" in cs_name:
+                                        mime = "image/png"
+                                filename = f"page_{page_num + 1}_img_{img_idx}.png"
+                                images.append((filename, data, mime))
+                                img_idx += 1
+                        except Exception as e:
+                            logger.warning(f"Failed to extract image from page {page_num + 1}: {e}")
+                    elif isinstance(element, LTFigure):
+                        # Figures may contain nested images
+                        for child in element:
+                            if isinstance(child, LTImage):
+                                try:
+                                    stream = child.stream
+                                    if stream:
+                                        data = stream.get_data()
+                                        mime = "image/png"
+                                        filename = f"page_{page_num + 1}_fig_img_{img_idx}.png"
+                                        images.append((filename, data, mime))
+                                        img_idx += 1
+                                except Exception as e:
+                                    logger.warning(f"Failed to extract figure image from page {page_num + 1}: {e}")
+    except Exception as e:
+        logger.warning(f"pdfminer image extraction failed for {file_path}: {e}")
+    return images
+
+
+def _store_extracted_image(
+    filename: str, data: bytes, mime_type: str, source_id: str
+) -> Optional[str]:
+    """Store an extracted image as a blob and return its storage key.
+
+    Images are stored content-addressed (sha256) so duplicates across
+    sources are not duplicated on disk.
+    """
+    try:
+        sha256 = hashlib.sha256(data).hexdigest()
+        store_bytes(data, sha256, filename)
+        return sha256
+    except Exception as e:
+        logger.warning(f"Failed to store image {filename}: {e}")
+        return None
+
+
 async def ingest_study_docs(dry_run: bool = False):
     study_docs = Path(STUDY_DOCS_DIR)
 
@@ -92,6 +197,7 @@ async def ingest_study_docs(dry_run: bool = False):
     total_sources = 0
     total_skipped = 0
     total_text_extracted = 0
+    total_images_extracted = 0
 
     for course_folder in course_folders:
         course_code = course_folder.name
@@ -168,6 +274,28 @@ async def ingest_study_docs(dry_run: bool = False):
                 # Store file as blob (sync call, not async)
                 store_bytes(file_bytes, sha256, file_path.name)
 
+                # Deduplication: skip if a source with the same content hash
+                # already exists in this notebook (prevents re-ingestion dupes)
+                existing = await repo_query(
+                    "SELECT id FROM source WHERE content_hash = $h AND notebook_id = $nb",
+                    {"h": sha256, "nb": ensure_record_id(notebook_id)},
+                )
+                # SurrealDB returns [[{id: "..."}]] or [[]] — check for actual records
+                has_existing = bool(existing and existing[0] and len(existing[0]) > 0)
+                if has_existing:
+                    first = existing[0][0]
+                    existing_id = str(first.get("id", "")) if isinstance(first, dict) else ""
+                    print(f"      Skip (already ingested): {file_path.name} -> {existing_id[:30]}...")
+                    # Ensure the existing source is linked to this notebook
+                    try:
+                        src = await Source.get(existing_id)
+                        if src:
+                            await src.add_to_notebook(notebook_id, validate=False)
+                    except Exception as e:
+                        logger.debug(f"Could not re-link existing source {existing_id}: {e}")
+                    total_skipped += 1
+                    continue
+
                 # Create asset
                 asset = Asset(
                     file_path=str(file_path),
@@ -183,7 +311,14 @@ async def ingest_study_docs(dry_run: bool = False):
                 elif suffix in (".pptx", ".ppt"):
                     extracted_text = _extract_text_from_pptx(file_path)
 
-                # Create source
+                # Extract embedded images from the file
+                extracted_images: list[tuple[str, bytes, str]] = []
+                if suffix == ".pdf":
+                    extracted_images = _extract_images_from_pdf(file_path)
+                elif suffix in (".pptx", ".ppt"):
+                    extracted_images = _extract_images_from_pptx(file_path)
+
+                # Create source first so we have a source_id for image references
                 source = Source(
                     notebook_id=notebook_id,
                     title=file_path.stem,
@@ -198,6 +333,21 @@ async def ingest_study_docs(dry_run: bool = False):
                 # Link source to notebook via reference edge so
                 # Notebook.get_sources() and GET /sources?notebook_id= find it.
                 await source.add_to_notebook(notebook_id, validate=False)
+
+                # Store extracted images as blobs (content-addressed, no duplication)
+                image_keys: list[str] = []
+                for img_filename, img_data, img_mime in extracted_images:
+                    img_sha = _store_extracted_image(img_filename, img_data, img_mime, str(source.id))
+                    if img_sha:
+                        image_keys.append(img_sha)
+
+                if image_keys:
+                    print(
+                        f"      🖼️  Images: {len(image_keys)} extracted from {file_path.name}"
+                    )
+
+                total_images_extracted += len(image_keys)
+
                 total_sources += 1
                 print(f"      ✅ Source: {file_path.stem} ({source.id}) [{len(extracted_text)} chars]")
                 total_text_extracted += 1
@@ -214,6 +364,7 @@ async def ingest_study_docs(dry_run: bool = False):
     print(f"   Notebooks: {total_notebooks}")
     print(f"   Sources: {total_sources}")
     print(f"   Text extracted: {total_text_extracted}")
+    print(f"   Images extracted: {total_images_extracted}")
     print(f"   Skipped: {total_skipped}")
     print(f"{'='*60}")
 

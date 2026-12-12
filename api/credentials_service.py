@@ -102,13 +102,60 @@ def check_env_configured(provider: str) -> bool:
     """Check if a provider has sufficient env vars configured for migration."""
     config = PROVIDER_ENV_CONFIG.get(provider)
     if not config:
-        return False
+        # Provider not in env config map → zero-config, no credentials needed
+        return True
 
     if "required_any" in config:
-        return any(bool(os.environ.get(v, "").strip()) for v in config["required_any"])
+        req_any = config["required_any"]
+        if not req_any:
+            return True  # zero-config: no env vars required
+        return any(bool(os.environ.get(v, "").strip()) for v in req_any)
     elif "required" in config:
-        return all(bool(os.environ.get(v, "").strip()) for v in config["required"])
-    return False
+        req = config["required"]
+        if not req:
+            return True  # zero-config: no env vars required
+        return all(bool(os.environ.get(v, "").strip()) for v in req)
+    # Config exists but no required/required_any → zero-config provider
+    return True
+
+
+def get_env_keys_found(provider: str) -> List[str]:
+    """Return the list of env var names actually set for a provider.
+
+    Zero-config providers (no required/required_any vars) return [].
+    Providers with required vars that aren't set return [].
+    """
+    config = PROVIDER_ENV_CONFIG.get(provider)
+    if not config:
+        return []
+
+    found: List[str] = []
+    if "required_any" in config:
+        for v in config["required_any"]:
+            if os.environ.get(v, "").strip():
+                found.append(v)
+    elif "required" in config:
+        for v in config["required"]:
+            if os.environ.get(v, "").strip():
+                found.append(v)
+    return found
+
+
+def is_zero_config(provider: str) -> bool:
+    """Check if a provider requires no environment configuration.
+
+    A zero-config provider works without any API keys or env vars
+    (e.g. AI Horde, Pollinations, Duck.ai, Ollama).
+    """
+    config = PROVIDER_ENV_CONFIG.get(provider)
+    if not config:
+        return True
+
+    if "required_any" in config:
+        return len(config["required_any"]) == 0
+    if "required" in config:
+        return len(config["required"]) == 0
+    return True
 
 
 def get_default_modalities(provider: str) -> List[str]:
@@ -172,6 +219,9 @@ async def get_provider_status() -> dict:
 
     for provider in PROVIDER_ENV_CONFIG:
         env_configured = check_env_configured(provider)
+        env_keys_found = get_env_keys_found(provider)
+        zero_config = is_zero_config(provider)
+
         try:
             db_credentials = await Credential.get_by_provider(provider)
             db_configured = len(db_credentials) > 0
@@ -182,8 +232,10 @@ async def get_provider_status() -> dict:
 
         if db_configured:
             source[provider] = "database"
-        elif env_configured:
+        elif env_keys_found:
             source[provider] = "environment"
+        elif zero_config:
+            source[provider] = "zero_config"
         else:
             source[provider] = "none"
 
@@ -195,10 +247,17 @@ async def get_provider_status() -> dict:
 
 
 async def get_env_status() -> Dict[str, bool]:
-    """Check what's configured via environment variables."""
+    """Check what's configured via environment variables.
+
+    Zero-config providers (no required env vars) return False — there's
+    nothing to migrate from the environment.
+    """
     env_status: Dict[str, bool] = {}
     for provider in PROVIDER_ENV_CONFIG:
-        env_status[provider] = check_env_configured(provider)
+        if is_zero_config(provider):
+            env_status[provider] = False
+        else:
+            env_status[provider] = check_env_configured(provider)
     return env_status
 
 
@@ -876,13 +935,20 @@ async def migrate_from_env() -> dict:
 
     for provider in PROVIDER_ENV_CONFIG:
         try:
-            if not check_env_configured(provider):
+            env_keys_found = get_env_keys_found(provider)
+            zero_config = is_zero_config(provider)
+
+            if zero_config:
+                logger.debug(f"[{provider}] Zero-config provider, nothing to migrate from env")
+                continue
+
+            if not env_keys_found:
                 logger.debug(f"[{provider}] No env vars configured, skipping")
                 not_configured.append(provider)
                 continue
 
             logger.info(
-                f"[{provider}] Env vars detected, checking for existing credentials"
+                f"[{provider}] Env vars detected ({', '.join(env_keys_found)}), checking for existing credentials"
             )
 
             existing = await Credential.get_by_provider(provider)

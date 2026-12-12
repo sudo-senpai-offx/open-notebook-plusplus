@@ -79,7 +79,7 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         )}
 
-        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <SetupBanner />
           {children}
         </main>

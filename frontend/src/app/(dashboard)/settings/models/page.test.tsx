@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, act, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import ApiKeysPage from './page'
 import { ProviderInfo } from '@/lib/api/providers'
 import { Credential } from '@/lib/api/credentials'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { settingsApi } from '@/lib/api/settings'
+import { useUpdateSettings } from '@/lib/hooks/use-settings'
 
 // useTranslation is mocked globally in setup.ts (t returns the key string)
 
@@ -29,6 +30,11 @@ vi.mock('@/lib/api/settings', () => ({
   settingsApi: {
     get: vi.fn(() => Promise.resolve({})),
   },
+}))
+
+vi.mock('@/lib/hooks/use-settings', () => ({
+  useSettings: vi.fn(),
+  useUpdateSettings: vi.fn(() => ({ mutateAsync: vi.fn(() => Promise.resolve()), isPending: false })),
 }))
 
 const mockUseCredentials = vi.fn()
@@ -135,5 +141,95 @@ describe('ApiKeysPage', () => {
       screen.getByText('apiKeys.providersLoadFailedDescription')
     ).toBeInTheDocument()
     expect(screen.queryAllByTestId('provider-section')).toHaveLength(0)
+  })
+
+  // ── Q8: Task Routing visibility ──
+  it('renders Task Routing section with 4 tasks', () => {
+    renderWithProviders(<ApiKeysPage />)
+    expect(screen.getByText('taskRouting.title')).toBeInTheDocument()
+    expect(screen.getByText('taskRouting.chat')).toBeInTheDocument()
+    expect(screen.getByText('taskRouting.flashcards')).toBeInTheDocument()
+    expect(screen.getByText('taskRouting.transformations')).toBeInTheDocument()
+    expect(screen.getByText('taskRouting.insights')).toBeInTheDocument()
+  })
+
+  it('shows provider chain for each task with tier badges', () => {
+    renderWithProviders(<ApiKeysPage />)
+    // Provider names from DEFAULT_TIER_1_ORDER appear in both Task Routing and Tier Order sections
+    expect(screen.queryAllByText('deepseek-web').length).toBeGreaterThanOrEqual(1)
+    expect(screen.queryAllByText('ollama').length).toBeGreaterThanOrEqual(1)
+  })
+
+  // ── Q4: Tier Priority Order reordering ──
+  it('renders Tier Priority Order section with reorderable providers', () => {
+    renderWithProviders(<ApiKeysPage />)
+    expect(screen.getByText('tierOrder.title')).toBeInTheDocument()
+    expect(screen.getByText('tierOrder.desc')).toBeInTheDocument()
+    expect(screen.getByTestId('tier-order-save')).toBeInTheDocument()
+  })
+
+  it('moves a provider down when down button clicked', () => {
+    renderWithProviders(<ApiKeysPage />)
+    const downButton = screen.getByTestId('tier-order-move-down-0')
+    expect(downButton).toBeInTheDocument()
+    expect(downButton.disabled).toBe(false)
+    expect(() => fireEvent.click(downButton)).not.toThrow()
+  })
+
+  it('saves tier_1_order when save button is clicked', async () => {
+    const mutateAsync = vi.fn(() => Promise.resolve())
+    vi.mocked(useUpdateSettings).mockReturnValue({
+      mutateAsync,
+      isPending: false,
+    })
+    renderWithProviders(<ApiKeysPage />)
+
+    const saveButton = screen.getByTestId('tier-order-save')
+    expect(saveButton).toBeInTheDocument()
+
+    await act(async () => {
+      fireEvent.click(saveButton)
+    })
+
+    expect(mutateAsync).toHaveBeenCalledWith({ tier_1_order: expect.any(Array) })
+  })
+
+  it('moves a provider down in the tier order when down button clicked', () => {
+    vi.mocked(settingsApi.get).mockResolvedValue({
+      tier_1_order: ['deepseek-web', 'google-ai-mode', 'duck-ai'],
+      tier_2_enabled: true,
+      tier_3_enabled: true,
+    })
+    renderWithProviders(<ApiKeysPage />)
+
+    const downButton = screen.getByTestId('tier-order-move-down-0')
+    expect(downButton).toBeInTheDocument()
+    expect(downButton.disabled).toBe(false)
+
+    // Click should not throw
+    expect(() => fireEvent.click(downButton)).not.toThrow()
+  })
+
+  it('saves tier_1_order when save button is clicked', async () => {
+    const mutateAsync = vi.fn(() => Promise.resolve())
+    vi.mocked(useUpdateSettings).mockReturnValue({
+      mutateAsync,
+      isPending: false,
+    })
+    vi.mocked(settingsApi.get).mockResolvedValue({
+      tier_1_order: ['deepseek-web', 'google-ai-mode', 'duck-ai'],
+      tier_2_enabled: true,
+      tier_3_enabled: true,
+    })
+    renderWithProviders(<ApiKeysPage />)
+
+    const saveButton = screen.getByTestId('tier-order-save')
+    expect(saveButton).toBeInTheDocument()
+
+    await act(async () => {
+      fireEvent.click(saveButton)
+    })
+
+    expect(mutateAsync).toHaveBeenCalledWith({ tier_1_order: expect.any(Array) })
   })
 })

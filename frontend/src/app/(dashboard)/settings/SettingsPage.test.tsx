@@ -62,6 +62,15 @@ const baseSettings = {
   podcast_tts_priority: ['piper', 'edge-tts', 'browser'],
   source_staleness_threshold_hours: 24,
   inbox_auto_sync_enabled: false,
+  // ── Processing Mode (Commit 2) ──
+  processing_mode: 'cloud_first_immediate',
+  tier_1_order: ['deepseek-web', 'google-ai-mode', 'duck-ai', 'ollama'],
+  tier_2_enabled: true,
+  tier_3_enabled: true,
+  prefer_api_key_providers: false,
+  cloud_retry_interval_seconds: 30,
+  cloud_retry_max_minutes: 5,
+  vault_retention_days: 30,
 }
 
 function mockSettings(data: unknown) {
@@ -95,6 +104,62 @@ describe('SettingsPage 4-section / 11-category hub', () => {
     expect(screen.getByText('sectionContextPreprocessing')).toBeInTheDocument()
     expect(screen.getByText('sectionLearningGeneration')).toBeInTheDocument()
     expect(screen.getByText('sectionIngestionSync')).toBeInTheDocument()
+  })
+
+  it('renders Processing Mode section prominently at top', () => {
+    renderWithProviders(<SettingsPage />)
+    expect(screen.getByText('catProcessingMode')).toBeInTheDocument()
+    expect(screen.getByText('modeCloudFirstImmediate')).toBeInTheDocument()
+    expect(screen.getByText('modeCloudFirstWait')).toBeInTheDocument()
+    expect(screen.getByText('modeLocalOnly')).toBeInTheDocument()
+    expect(screen.getByText('modePauseOnCloudFail')).toBeInTheDocument()
+  })
+
+  it('persists processing_mode on save', async () => {
+    const mutateAsync = vi.fn(() => Promise.resolve())
+    ;(useUpdateSettings as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      mutateAsync,
+      isPending: false,
+    })
+    renderWithProviders(<SettingsPage />)
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('mode-local_only'))
+    })
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('settings-form'))
+    })
+
+    const payload = (mutateAsync as any).mock.lastCall![0]
+    expect(payload.processing_mode).toBe('local_only')
+  })
+
+  it('persists tier toggles and retry behavior on save', async () => {
+    const mutateAsync = vi.fn(() => Promise.resolve())
+    ;(useUpdateSettings as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      mutateAsync,
+      isPending: false,
+    })
+    renderWithProviders(<SettingsPage />)
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('boolean-tier_2_enabled'))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('boolean-tier_3_enabled'))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('boolean-prefer_api_key_providers'))
+    })
+
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('settings-form'))
+    })
+
+    const payload = (mutateAsync as any).mock.lastCall![0]
+    expect(payload.tier_2_enabled).toBe(false)
+    expect(payload.tier_3_enabled).toBe(false)
+    expect(payload.prefer_api_key_providers).toBe(true)
   })
 
   it('renders all 11 categories across the 4 sections', () => {

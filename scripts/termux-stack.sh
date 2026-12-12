@@ -252,7 +252,7 @@ cmd_up() {
     SURREAL_ROCKSDB_MAX_WRITE_BUFFER_NUMBER=2 \
     SURREAL_ROCKSDB_JOBS_COUNT=2 \
     SURREAL_ROCKSDB_THREAD_COUNT=1 \
-      nohup surreal start --user root --pass root "rocksdb:$DATA/test.db" \
+      nohup surreal start --user root --pass root "rocksdb://$DATA/test.db" \
       >>"$LOG" 2>&1 &
     echo "surreal  started"
   fi

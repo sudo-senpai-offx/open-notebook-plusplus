@@ -26,6 +26,7 @@ from open_notebook.ai.providers import PROVIDER_DEEPSEEK_WEB, PROVIDERS
 from open_notebook.ai.routing import (
     rate_limit_state,
 )
+from open_notebook.services.runtime_settings import get_provider_current_state
 from open_notebook.utils.circuit_breaker import (
     get_all_circuit_breaker_statuses,
     reset_circuit_breaker,
@@ -237,3 +238,14 @@ async def reset_provider_circuit_breaker(provider_id: str):
         "reset": True,
         "message": f"Circuit breaker for {provider_id} reset to CLOSED",
     }
+
+
+@router.get("/current-state", response_model=Dict[str, Any])
+async def provider_current_state():
+    """Return the provider current-state singleton.
+
+    Used by the dashboard to show a live indicator of which provider tier
+    is currently active, whether the system is in fallback mode, and how
+    many fallbacks have occurred in the last 24 hours.
+    """
+    return await get_provider_current_state()

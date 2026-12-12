@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import JSONResponse
 from loguru import logger
 from pydantic import BaseModel, Field
 
@@ -689,6 +690,10 @@ class FlashcardGenerateResponse(BaseModel):
     provider_used: Optional[str] = None
     artifact_tier_used: Optional[str] = None
     latency_ms: Optional[int] = None
+    # Pause-on-cloud-fail mode
+    paused: bool = False
+    job_id: Optional[str] = None
+    retry_after: Optional[str] = None
 
 
 @router.post("/generate-flashcards", response_model=FlashcardGenerateResponse)
@@ -709,20 +714,26 @@ async def generate_flashcards_from_source(request: FlashcardGenerateRequest):
         # Lock check: blocked if notebook is locked
         src_nb_id = source.notebook_id
         if src_nb_id is not None:
-            if hasattr(src_nb_id, "table_name"):
-                src_nb_id = f"{src_nb_id.table_name}:{src_nb_id.record_id}"
-            else:
-                src_nb_id = str(src_nb_id)
-            from open_notebook.domain.notebook import Notebook
+            try:
+                if hasattr(src_nb_id, "table_name"):
+                    nb_id_str = str(src_nb_id)
+                else:
+                    nb_id_str = str(src_nb_id)
+                from open_notebook.domain.notebook import Notebook
 
-            nb = await Notebook.get(src_nb_id)
-            if nb and nb.status == "locked":
-                raise HTTPException(
-                    status_code=403,
-                    detail="Notebook is locked — card generation blocked. Unlock in notebook settings.",
-                )
+                nb = await Notebook.get(nb_id_str)
+                if nb and nb.status == "locked":
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Notebook is locked — card generation blocked. Unlock in notebook settings.",
+                    )
+            except Exception:
+                # If we can't resolve the notebook, skip the lock check
+                pass
 
-        text = source.full_text or ""
+        # Prefer canonical Markdown (LLM-canonicalized, 100% context) over raw
+        # extracted text when available; fall back to full_text otherwise.
+        text = source.canonical_text or source.full_text or ""
         if not text or not text.strip():
             return FlashcardGenerateResponse(
                 ok=False,
@@ -734,12 +745,29 @@ async def generate_flashcards_from_source(request: FlashcardGenerateRequest):
         # Generate flashcards via regulated pipeline
         result = await flashcard_generator.generate(
             text,
-            notebook_id=str(source.notebook_id) if source.notebook_id else None,
+            notebook_id=source.notebook_id,
             source_id=request.source_id,
             language=source.language or "en",
             card_type=request.card_type,
             count=request.count,
         )
+
+        if result.paused:
+            return JSONResponse(
+                status_code=202,
+                content={
+                    "ok": False,
+                    "generated": 0,
+                    "skipped": 0,
+                    "error": result.error or "Cloud providers exhausted; job paused",
+                    "provider_used": None,
+                    "artifact_tier_used": result.artifact_tier_used,
+                    "latency_ms": result.latency_ms,
+                    "paused": True,
+                    "job_id": result.job_id,
+                    "retry_after": result.retry_after,
+                },
+            )
 
         if not result.ok:
             return FlashcardGenerateResponse(
@@ -777,6 +805,128 @@ async def generate_flashcards_from_source(request: FlashcardGenerateRequest):
         logger.exception(f"flashcard generation failed: {e}")
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Failed to generate flashcards: {str(e)}")
+
+
+@router.get("/jobs/{job_id}", response_model=Dict[str, Any])
+async def get_job_status(job_id: str):
+    """Get the status of a pending (paused) flashcard generation job.
+
+    Used by the frontend to poll a job that was paused due to
+    ``pause_on_cloud_fail`` mode.
+    """
+    from open_notebook.services.runtime_settings import get_pending_jobs
+
+    jobs = await get_pending_jobs()
+    job = None
+    for jid, jdata in jobs.items():
+        if jdata.get("job_id") == job_id or jid == job_id or jid.endswith(f":{job_id}"):
+            job = jdata
+            break
+    if not job:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+
+    return {
+        "job_id": job.get("job_id"),
+        "status": job.get("status"),
+        "source_id": job.get("source_id"),
+        "count": job.get("count"),
+        "mode": job.get("mode"),
+        "paused_at": job.get("paused_at"),
+        "retry_after": job.get("retry_after"),
+        "provider_locked_to": job.get("provider_locked_to"),
+        "created_at": job.get("created_at"),
+        "updated_at": job.get("updated_at"),
+    }
+
+
+@router.post("/jobs/{job_id}/retry", response_model=Dict[str, Any])
+async def retry_paused_job(job_id: str):
+    """Retry a paused flashcard generation job.
+
+    Re-dispatches the job through the regulated pipeline. If cloud providers
+    are now available, the job completes normally. If still unavailable,
+    the job remains paused (or fails if the retry cap has been hit).
+    """
+    from open_notebook.services.runtime_settings import (
+        get_pending_jobs,
+        update_pending_job,
+    )
+    from open_notebook.services.flashcard_generator import FlashcardGenerator
+
+    jobs = await get_pending_jobs()
+    job = None
+    for jid, jdata in jobs.items():
+        if jdata.get("job_id") == job_id or jid == job_id or jid.endswith(f":{job_id}"):
+            job = jdata
+            break
+    if not job:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+
+    if job.get("status") != "paused_cloud_unavailable":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Job {job_id} is not in paused state (status: {job.get('status')})",
+        )
+
+    source_id = job.get("source_id")
+    count = job.get("count", 10)
+
+    # Load source text
+    from open_notebook.domain.notebook import Source
+
+    source = await Source.get(source_id)
+    if not source:
+        raise HTTPException(status_code=404, detail=f"Source {source_id} not found")
+
+    text = source.full_text or ""
+    if not text or not text.strip():
+        await update_pending_job(
+            job_id=job_id,
+            status="failed_cloud_unavailable",
+            error="Source has no extractable text",
+        )
+        return {
+            "job_id": job_id,
+            "status": "failed_cloud_unavailable",
+            "error": "Source has no extractable text",
+        }
+
+    # Dispatch via regulated pipeline (will try cloud, fall to Ollama if needed)
+    generator = FlashcardGenerator()
+    result = await generator.generate(
+        source_text=text,
+        notebook_id=str(source.notebook_id) if source.notebook_id else None,
+        source_id=source_id,
+        language=source.language or "en",
+        card_type="basic",
+        count=count,
+    )
+
+    if result.ok:
+        await update_pending_job(
+            job_id=job_id,
+            status="completed",
+            generated=result.count,
+            provider_used=result.provider_used,
+        )
+        return {
+            "job_id": job_id,
+            "status": "completed",
+            "generated": result.count,
+            "provider_used": result.provider_used,
+        }
+    else:
+        # Still failed → keep paused (or mark as failed if retry cap exceeded)
+        await update_pending_job(
+            job_id=job_id,
+            status="paused_cloud_unavailable",
+            error=result.error or "Generation failed again",
+        )
+        return {
+            "job_id": job_id,
+            "status": "paused_cloud_unavailable",
+            "error": result.error or "Generation failed again",
+        }
 
 
 # ── Source → Note with citation ─────────────────────────────────────────

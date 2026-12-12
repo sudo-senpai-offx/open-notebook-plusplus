@@ -19,7 +19,7 @@ from fsrs import Card, Rating, Scheduler, State
 from loguru import logger
 from surrealdb import RecordID
 
-from open_notebook.database.repository import repo_query
+from open_notebook.database.repository import ensure_record_id, repo_query
 from open_notebook.domain.flashcard import Flashcard
 from open_notebook.domain.notebook import Notebook
 from open_notebook.exceptions import NotFoundError
@@ -241,7 +241,7 @@ async def list_due_cards(
     params: Dict[str, Any] = {"limit": limit}
     if notebook_id:
         query += " AND notebook_id = $notebook_id"
-        params["notebook_id"] = notebook_id
+        params["notebook_id"] = ensure_record_id(notebook_id)
     query += " ORDER BY due ASC LIMIT $limit"
 
     rows = await repo_query(query, params) or []

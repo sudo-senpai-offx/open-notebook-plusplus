@@ -26,7 +26,7 @@ vi.mock('@/lib/api/providers', () => ({
   },
 }))
 
-import { useSettings } from '@/lib/hooks/use-settings'
+import { useSettings, useUpdateSettings } from '@/lib/hooks/use-settings'
 import { providersApi } from '@/lib/api/providers'
 
 const queryClient = new QueryClient({
@@ -61,6 +61,15 @@ const settingsData = {
   podcast_tts_priority: ['piper', 'edge-tts', 'browser'],
   source_staleness_threshold_hours: 24,
   inbox_auto_sync_enabled: false,
+  // ── Processing Mode (Commit 2) ──
+  processing_mode: 'cloud_first_immediate',
+  tier_1_order: ['deepseek-web', 'google-ai-mode', 'duck-ai', 'ollama'],
+  tier_2_enabled: true,
+  tier_3_enabled: true,
+  prefer_api_key_providers: false,
+  cloud_retry_interval_seconds: 30,
+  cloud_retry_max_minutes: 5,
+  vault_retention_days: 30,
 }
 
 function mockSettings(data: unknown) {
@@ -90,6 +99,77 @@ describe('SettingsForm 4-section layout', () => {
     expect(screen.getByText('sectionContextPreprocessing')).toBeInTheDocument()
     expect(screen.getByText('sectionLearningGeneration')).toBeInTheDocument()
     expect(screen.getByText('sectionIngestionSync')).toBeInTheDocument()
+  })
+
+  it('renders Processing Mode section prominently at top', () => {
+    renderWithProviders(<SettingsForm />)
+    expect(screen.getByText('catProcessingMode')).toBeInTheDocument()
+    expect(screen.getByText('modeCloudFirstImmediate')).toBeInTheDocument()
+    expect(screen.getByText('modeCloudFirstWait')).toBeInTheDocument()
+    expect(screen.getByText('modeLocalOnly')).toBeInTheDocument()
+    expect(screen.getByText('modePauseOnCloudFail')).toBeInTheDocument()
+  })
+
+  it('renders Provider Tiers, Retry Behavior, and Vault sections', () => {
+    renderWithProviders(<SettingsForm />)
+    expect(screen.getByText('catProviderTiers')).toBeInTheDocument()
+    expect(screen.getByText('labelTier2Enabled')).toBeInTheDocument()
+    expect(screen.getByText('labelTier3Enabled')).toBeInTheDocument()
+    expect(screen.getByText('labelPreferApiKeyProviders')).toBeInTheDocument()
+    expect(screen.getByText('catRetryBehavior')).toBeInTheDocument()
+    expect(screen.getByText('labelCloudRetryIntervalSeconds')).toBeInTheDocument()
+    expect(screen.getByText('labelCloudRetryMaxMinutes')).toBeInTheDocument()
+    expect(screen.getByText('catVaultRetention')).toBeInTheDocument()
+    expect(screen.getByText('labelVaultRetentionDays')).toBeInTheDocument()
+  })
+
+  it('persists processing_mode on save', async () => {
+    const mutateAsync = vi.fn(() => Promise.resolve())
+    ;(useUpdateSettings as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      mutateAsync,
+      isPending: false,
+    })
+    renderWithProviders(<SettingsForm />)
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('mode-local_only'))
+    })
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('settings-form'))
+    })
+
+    const payload = (mutateAsync as any).mock.lastCall![0]
+    expect(payload.processing_mode).toBe('local_only')
+  })
+
+  it('persists tier toggles, retry behavior, and vault on save', async () => {
+    const mutateAsync = vi.fn(() => Promise.resolve())
+    ;(useUpdateSettings as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      mutateAsync,
+      isPending: false,
+    })
+    renderWithProviders(<SettingsForm />)
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('boolean-tier_2_enabled'))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('boolean-tier_3_enabled'))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('boolean-prefer_api_key_providers'))
+    })
+    const vaultInput = screen.getByTestId('number-vault_retention_days')
+    fireEvent.change(vaultInput, { target: { value: '60' } })
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('settings-form'))
+    })
+
+    const payload = (mutateAsync as any).mock.lastCall![0]
+    expect(payload.tier_2_enabled).toBe(false)
+    expect(payload.tier_3_enabled).toBe(false)
+    expect(payload.prefer_api_key_providers).toBe(true)
+    expect(payload.vault_retention_days).toBe('60')
   })
 
   it('renders all 11 categories across the 4 sections', () => {

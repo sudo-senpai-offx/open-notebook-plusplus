@@ -54,15 +54,26 @@ BOILERPLATE_PATTERNS = [
 
 @dataclass
 class SourceArtifacts:
-    """All three artifact tiers for a source."""
+    """All artifact tiers for a source.
+
+    - raw.md:    Full normalized markdown with deterministic chunk anchors
+    - dense_facts.md: Local extractive compression (~25–30% of raw.md char count)
+    - hierarchical_summary.md: Structural outline (~8–10% of raw.md char count)
+    - canonical.md: LLM-canonicalized Markdown preserving 100% context
+      (Stage 4.5 in-between pipeline). Richer formatting (tables, code blocks,
+      callouts, multi-modal descriptions). Single source of truth for all
+      downstream consumers.
+    """
 
     raw: str = ""
     dense_facts: str = ""
     hierarchical_summary: str = ""
+    canonical: str = ""
     chunk_count: int = 0
     raw_char_count: int = 0
     dense_facts_char_count: int = 0
     summary_char_count: int = 0
+    canonical_char_count: int = 0
     generated_at: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -70,10 +81,12 @@ class SourceArtifacts:
             "raw": self.raw,
             "dense_facts": self.dense_facts,
             "hierarchical_summary": self.hierarchical_summary,
+            "canonical": self.canonical,
             "chunk_count": self.chunk_count,
             "raw_char_count": self.raw_char_count,
             "dense_facts_char_count": self.dense_facts_char_count,
             "summary_char_count": self.summary_char_count,
+            "canonical_char_count": self.canonical_char_count,
             "generated_at": self.generated_at,
         }
 

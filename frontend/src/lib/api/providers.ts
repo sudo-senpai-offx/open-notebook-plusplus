@@ -1,5 +1,5 @@
 import apiClient from './client'
-import { ProviderHealth } from '@/lib/types/api'
+import { ProviderHealth, ProviderCurrentState } from '@/lib/types/api'
 
 // Types for providers API
 export interface ProviderInfo {
@@ -8,6 +8,7 @@ export interface ProviderInfo {
   modalities: string[]
   docs_url?: string | null
   env_configured: boolean
+  required_env: string[]
 }
 
 export const providersApi = {
@@ -27,6 +28,15 @@ export const providersApi = {
    */
   health: async (): Promise<ProviderHealth[]> => {
     const response = await apiClient.get<ProviderHealth[]>('/providers/health')
+    return response.data
+  },
+
+  /**
+   * Live provider current-state singleton for the dashboard mode indicator.
+   * Returns mode, current_tier, switch_reason, fallback_count_24h, etc.
+   */
+  currentState: async (): Promise<ProviderCurrentState> => {
+    const response = await apiClient.get<ProviderCurrentState>('/providers/current-state')
     return response.data
   },
 }

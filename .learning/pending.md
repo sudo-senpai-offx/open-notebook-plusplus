@@ -18,5 +18,43 @@
 - Commit 17: Frontend — Style Scorer & Calibration Studio
 - Commit 18: Backend — Unified Runtime Settings & Live Subsystem Overrides
 - Commit 19: Frontend — 4-Section / 11-Category Settings Hub
-# In Progress
-- (none) — Tier 4 #10 complete; ready for Tier 4 #11 (Sync / MCP / CLI parity audit)
+- Commit 20: Backend — Sync Manifest Parity & Full MCP Toolset (22ae73d3)
+- Commit 21: Packaged onpp CLI + End-to-End Parity Verification (928f7241)
+- Backup: onpp backup / restore with verified restore fidelity (20ae4e86)
+- Backup: fix four spot-check issues (FTS5 .backup() API, full-fidelity --verify) (60f53c8a)
+- Smoke test: live provider tests + restore --verify full-fidelity (ad4f9b1d)
+- Cleanup: migration registration test handles baseline special-case (06ecd050)
+- Fix: Flashcard generation pipeline for study loop (065d65e1)
+  - study.py: Source import from domain.notebook, dict field access, result.count/skipped_duplicates
+  - flashcard_generator.py: SurrealDB row normalization, conversational JSON extraction, Ollama fallback
+  - study.py + ingest_study_docs.py: new endpoints and ingestion script
+- Task 8 Commit 1: Backend mode logic + current-state endpoint
+  - runtime_settings.py: ProcessingMode enum, new settings fields, provider_current_state singleton, pending_jobs persistence
+  - regulated_pipeline.py: 4 modes implemented
+  - providers.py: paused/job_id fields on ProviderSendResult, GET /api/providers/current-state
+  - settings.py: new fields in GET/PUT /settings
+  - models.py: new fields in SettingsResponse and SettingsUpdate
+  - study.py: GET/POST job endpoints, handle paused 202 response
+- Task 8 Commit 2: Settings page UI — Processing Mode section, Provider Tiers toggles, Retry Behavior inputs, Vault retention
+  - SettingsForm.tsx: Processing Mode as Section 0 at top (prominent per Q6), tier toggles, retry behavior, vault settings
+  - api.ts: Added 8 new fields to SettingsResponse/SettingsUpdate
+  - en-US locale: Added all new translation keys
+  - SettingsPage.test.tsx + SettingsForm.test.tsx: New acceptance tests (all 18 pass)
+- Task 8 Commit 3: Dashboard page live mode indicator (🟢 cloud / 🟡 fallback / 🔴 local)
+  - dashboard/page.tsx: Live mode indicator at top using GET /api/providers/current-state
+  - providers.ts API client: Added currentState() method
+  - types/api.ts: Added ProviderCurrentState interface
+  - dashboard/page.test.tsx: 6 tests for all 4 mode states (all pass)
+- Task 8 Commit 4: Models page task routing + tier priority reorder (Q4, Q8)
+  - models/page.tsx: TaskRoutingCard (4 tasks: chat, flashcards, transformations, insights) with tier badges; TierOrderInput (reorderable tier_1_order with up/down/remove/reset/save)
+  - en-US locale: Added taskRouting and tierOrder translation keys
+  - models/page.test.tsx: 11 tests (all pass) covering task routing rendering, tier badges, reordering, and save
+- Task 9: Canonical Markdown In-Between Pipeline (Stage 4.5)
+  - open_notebook/preprocess/canonical.py: canonicalize_text() LLM pipeline — rewrites raw extracted text as clean Markdown with 100% context reassemblance, multi-modal support (images/audio/video descriptions), markdown tables/code blocks/callouts, graceful fallback to raw text
+  - open_notebook/domain/notebook.py: canonical_text field on Source model
+  - open_notebook/preprocess/artifacts.py: canonical tier on SourceArtifacts
+  - open_notebook/graphs/source.py: canonicalize_stage + compensate_canonicalize wired between normalize and chunk in the 7-stage pipeline; chunk_stage reads canonical_text as source of truth
+  - open_notebook/services/flashcard_generator.py: canonical tier preferred over dense_facts when auto
+  - open_notebook/utils/context_builder.py: Source Chat prefers canonical_text over full_text
+  - tests/test_canonical.py: 9 tests (all pass)
+# Roadmap Complete — All tiers and pipelines 100% done.

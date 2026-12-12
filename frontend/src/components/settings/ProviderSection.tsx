@@ -41,6 +41,7 @@ export function ProviderSection({
   const displayName = provider.display_name || provider.name
   const modalities = provider.modalities.length > 0 ? provider.modalities : ['language']
   const hasCredentials = credentials.length > 0
+  const isZeroConfig = provider.required_env.length === 0
 
   // Models linked to any credential of this provider
   const providerModels = models.filter(m =>
@@ -68,10 +69,10 @@ export function ProviderSection({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {hasCredentials ? (
+            {hasCredentials || isZeroConfig ? (
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-fern">
                 <Check className="h-3 w-3" />
-                {t('apiKeys.configured')}
+                {isZeroConfig ? t('apiKeys.zeroConfig') : t('apiKeys.configured')}
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">

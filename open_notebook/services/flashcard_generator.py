@@ -27,9 +27,13 @@ from pydantic import BaseModel, Field, ValidationError
 
 from open_notebook.ai.regulated_pipeline import send_via_regulated_pipeline
 from open_notebook.domain.flashcard import CardModel, Flashcard, content_guid
-from open_notebook.domain.notebook import Source
+from open_notebook.domain.notebook import Notebook, Source
 from open_notebook.preprocess.artifacts import generate_artifacts
 from open_notebook.services.ollama_provider import ollama_provider
+
+# Global defaults for per-source card range (used when notebook has no override)
+DEFAULT_CARDS_PER_SOURCE_MIN = 20
+DEFAULT_CARDS_PER_SOURCE_MAX = 50
 
 # ═════════════════════════════════════════════════════════════════════════════
 # Pydantic schema for strict structured output
@@ -115,12 +119,17 @@ class FlashcardGenerationResult:
     error: Optional[str] = None
     # Telemetry from the regulated pipeline
     provider_used: Optional[str] = None
+    escalated: bool = False
     artifact_tier_used: Optional[str] = None
     latency_ms: Optional[int] = None
     input_chars: Optional[int] = None
     output_chars: Optional[int] = None
     # Dedup info
     skipped_duplicates: int = 0
+    # Pause-on-cloud-fail mode
+    paused: bool = False
+    job_id: Optional[str] = None
+    retry_after: Optional[str] = None
 
     def __post_init__(self):
         if self.cards is None:
@@ -158,7 +167,7 @@ If a section of the source is purely administrative, skip it and do not generate
 Source material:
 {source_text}
 
-Generate exactly {count} flashcards. Return ONLY a JSON array of objects with keys "front", "back", "hint" (hint optional). No prose, no explanation, no markdown fences.
+Generate between {cards_min} and {cards_max} flashcards, aiming for approximately {cards_target} cards. Return ONLY a JSON array of objects with keys "front", "back", "hint" (hint optional). No prose, no explanation, no markdown fences.
 """
 
     async def generate(
@@ -170,7 +179,7 @@ Generate exactly {count} flashcards. Return ONLY a JSON array of objects with ke
         language: str = "en",
         card_type: CardModel = "basic",
         count: int = 10,
-        artifact_tier: Literal["auto", "dense_facts", "raw", "hierarchical_summary"] = "dense_facts",
+        artifact_tier: Literal["auto", "canonical", "dense_facts", "raw", "hierarchical_summary"] = "canonical",
         classification: str = "flashcard",
     ) -> FlashcardGenerationResult:
         """Generate flashcards from source text via the regulated pipeline.
@@ -188,7 +197,25 @@ Generate exactly {count} flashcards. Return ONLY a JSON array of objects with ke
                 ok=False, error="no source text to generate from"
             )
 
-        count = max(1, min(count, 50))  # cap at 50
+        # ── Resolve per-notebook card range ──
+        cards_min = DEFAULT_CARDS_PER_SOURCE_MIN
+        cards_max = DEFAULT_CARDS_PER_SOURCE_MAX
+        if notebook_id:
+            try:
+                nb = await Notebook.get(notebook_id)
+                if nb:
+                    if nb.cards_per_source_min is not None:
+                        cards_min = nb.cards_per_source_min
+                    if nb.cards_per_source_max is not None:
+                        cards_max = nb.cards_per_source_max
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    f"Could not load notebook {notebook_id} for card range: {exc}"
+                )
+
+        # Clamp count to [1, cards_max]; cards_min is prompt guidance only
+        count = max(1, min(count, cards_max)) if cards_max else max(1, count)
+        cards_target = count
 
         # ── Resolve artifact text ──
         effective_text = source_text
@@ -200,7 +227,13 @@ Generate exactly {count} flashcards. Return ONLY a JSON array of objects with ke
             source_artifacts = await self._load_source_artifacts([source_id])
             artifact_map = source_artifacts.get(source_id, {})
             if artifact_map:
-                tier_key = artifact_tier if artifact_tier != "auto" else "dense_facts"
+                # Prefer canonical.md (LLM-canonicalized, 100% context) when
+                # available; fall back to dense_facts for free providers.
+                tier_key = (
+                    artifact_tier
+                    if artifact_tier != "auto"
+                    else ("canonical" if artifact_map.get("canonical") else "dense_facts")
+                )
                 effective_text = artifact_map.get(tier_key, source_text)
                 resolved_tier = tier_key
                 logger.info(
@@ -217,7 +250,9 @@ Generate exactly {count} flashcards. Return ONLY a JSON array of objects with ke
             source_text=effective_text,
             language=language,
             card_type=card_type,
-            count=count,
+            cards_min=cards_min,
+            cards_max=cards_max,
+            cards_target=cards_target,
         )
 
         # ── Prompt hash for provenance ──
@@ -233,15 +268,37 @@ Generate exactly {count} flashcards. Return ONLY a JSON array of objects with ke
                 system_prompt="You are a precise flashcard generator.",
                 artifact_tier=resolved_tier if source_id else artifact_tier,
                 chain_ids=None,
+                source_id=source_id,
+                # ── Local-first escalation: verify flashcard quality ──
+                task="flashcard",
+                source_text=effective_text,
+                expected_count=cards_target,
             )
             latency_ms = int((time.time() - start_time) * 1000)
             input_chars = len(prompt)
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"flashcard generation regulated pipeline error: {exc}")
+            logger.exception(f"flashcard generation regulated pipeline error: {exc}")
             return FlashcardGenerationResult(
                 ok=False, error=str(exc),
                 provider_used=None, artifact_tier_used=None,
                 latency_ms=None, input_chars=None, output_chars=None,
+                escalated=False,
+            )
+
+        # ── Handle paused job (pause_on_cloud_fail mode) ──
+        if getattr(result, "paused", False):
+            return FlashcardGenerationResult(
+                ok=False,
+                error=result.error or "Cloud providers exhausted; job paused",
+                provider_used=None,
+                artifact_tier_used=resolved_tier,
+                latency_ms=latency_ms,
+                input_chars=input_chars,
+                output_chars=0,
+                paused=True,
+                job_id=getattr(result, "job_id", None),
+                retry_after=getattr(result, "retry_after", None),
+                escalated=getattr(result, "escalated", False),
             )
 
         if not result.ok:
@@ -253,6 +310,7 @@ Generate exactly {count} flashcards. Return ONLY a JSON array of objects with ke
                 latency_ms=latency_ms,
                 input_chars=input_chars,
                 output_chars=0,
+                escalated=getattr(result, "escalated", False),
             )
 
         response_text = result.response or ""
@@ -265,6 +323,7 @@ Generate exactly {count} flashcards. Return ONLY a JSON array of objects with ke
                 latency_ms=latency_ms,
                 input_chars=input_chars,
                 output_chars=len(response_text),
+                escalated=getattr(result, "escalated", False),
             )
 
         # ── Parse and validate with Pydantic ──
@@ -313,6 +372,7 @@ Generate exactly {count} flashcards. Return ONLY a JSON array of objects with ke
                     latency_ms=latency_ms,
                     input_chars=input_chars,
                     output_chars=len(response_text),
+                    escalated=getattr(result, "escalated", False),
                 )
 
         # ── Save cards as drafts with notebook-scoped dedup ──
@@ -391,7 +451,8 @@ Generate exactly {count} flashcards. Return ONLY a JSON array of objects with ke
             ok=True,
             cards=saved,
             count=len(saved),
-            provider_used=("ollama" if cloud_failed else result.used_provider),
+            provider_used=result.provider_used,
+            escalated=getattr(result, "escalated", False),
             artifact_tier_used=resolved_tier,
             latency_ms=latency_ms,
             input_chars=input_chars,
@@ -417,13 +478,19 @@ Generate exactly {count} flashcards. Return ONLY a JSON array of objects with ke
                         "hierarchical_summary": src.artifacts.get(
                             "hierarchical_summary", ""
                         ),
+                        "canonical": src.artifacts.get("canonical", "")
+                        or src.canonical_text
+                        or "",
                     }
                 elif src and src.full_text:
+                    # Prefer canonical_text if the canonicalize pipeline has run
+                    canonical_text = src.canonical_text or ""
                     art = generate_artifacts(src.full_text, source_id=source_id)
                     source_artifacts[source_id] = {
                         "raw": art.raw,
                         "dense_facts": art.dense_facts,
                         "hierarchical_summary": art.hierarchical_summary,
+                        "canonical": canonical_text,
                     }
                     # Persist artifacts on the source record if the schema
                     # supports it (legacy sources may lack the artifacts field).

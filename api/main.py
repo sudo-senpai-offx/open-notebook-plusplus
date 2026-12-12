@@ -355,6 +355,39 @@ async def lifespan(app: FastAPI):
     app.state.governor = _governor
     # Start background sync scheduler (every 6 hours)
     await start_scheduler()
+    # Start vault prune background task (daily, 30-day retention)
+    async def _vault_prune_loop():
+        """Daily background job: hard-delete tombstoned cards older than 30 days."""
+        await asyncio.sleep(60)  # let the API fully boot first
+        while True:
+            try:
+                from datetime import datetime, timedelta, timezone
+                from open_notebook.database.repository import repo_query
+                cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+                to_prune = await repo_query(
+                    """
+                    SELECT id FROM flashcard
+                    WHERE status = 'tombstoned'
+                    AND deleted_at < <datetime>$cutoff
+                    """,
+                    {"cutoff": cutoff},
+                ) or []
+                if to_prune:
+                    await repo_query(
+                        """
+                        DELETE FROM flashcard
+                        WHERE status = 'tombstoned'
+                        AND deleted_at < <datetime>$cutoff
+                        """,
+                        {"cutoff": cutoff},
+                    )
+                    logger.info(f"Vault auto-prune: hard-deleted {len(to_prune)} cards")
+            except Exception as e:  # noqa: BLE001 - prune must never crash the loop
+                logger.debug(f"Vault auto-prune skipped: {e}")
+            await asyncio.sleep(24 * 60 * 60)  # 24 hours
+
+    _prune_task = asyncio.create_task(_vault_prune_loop())
+    app.state.vault_prune_task = _prune_task
     # Resume-on-reopen: reconcile jobs interrupted by device restart.
     # Any command still in `running` was killed mid-execution; re-queue it
     # as `held` if attempts remain, or mark `failed` with a clear reason

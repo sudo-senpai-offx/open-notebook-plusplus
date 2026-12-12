@@ -118,6 +118,15 @@ def _build_settings_response(
         # ── 4. Ingestion, Sync & System (runtime overrides) ──
         source_staleness_threshold_hours=runtime.source_staleness_threshold_hours,
         inbox_auto_sync_enabled=runtime.inbox_auto_sync_enabled,
+        # ── 5. Processing Mode (cloud-local switch) ──
+        processing_mode=runtime.processing_mode,
+        tier_1_order=runtime.tier_1_order,
+        tier_2_enabled=runtime.tier_2_enabled,
+        tier_3_enabled=runtime.tier_3_enabled,
+        prefer_api_key_providers=runtime.prefer_api_key_providers,
+        cloud_retry_interval_seconds=runtime.cloud_retry_interval_seconds,
+        cloud_retry_max_minutes=runtime.cloud_retry_max_minutes,
+        vault_retention_days=runtime.vault_retention_days,
         # ── Secret configuration flags ──
         deepseek_authorization_token_configured=bool(ds_auth_token),
         deepseek_ds_session_id_configured=bool(ds_session_id),

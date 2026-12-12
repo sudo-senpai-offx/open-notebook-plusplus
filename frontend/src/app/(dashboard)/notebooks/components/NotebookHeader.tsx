@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { NotebookResponse } from '@/lib/types/api'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Archive, ArchiveRestore, Trash2, Search, Play, Zap } from 'lucide-react'
+import { Archive, ArchiveRestore, Trash2, Search, Play, Zap, Lock } from 'lucide-react'
 import { useUpdateNotebook } from '@/lib/hooks/use-notebooks'
 import { NotebookDeleteDialog } from './NotebookDeleteDialog'
 import { formatDistanceToNow } from 'date-fns'
@@ -41,6 +41,14 @@ export function NotebookHeader({ notebook, onSearchHistoryToggle, onStudyClick, 
     await updateNotebook.mutateAsync({
       id: notebook.id,
       data: { description }
+    })
+  }
+
+  const handleLockToggle = async () => {
+    const newStatus = notebook.status === 'locked' ? 'active' : 'locked'
+    await updateNotebook.mutateAsync({
+      id: notebook.id,
+      data: { status: newStatus }
     })
   }
 
@@ -96,6 +104,15 @@ export function NotebookHeader({ notebook, onSearchHistoryToggle, onStudyClick, 
               >
                 <Trash2 className="h-4 w-4 mr-2" />
                 {t('common.delete')}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleLockToggle}
+                className={`flex items-center gap-2 ${notebook.status === 'locked' ? 'text-warning' : ''}`}
+              >
+                <Lock className="h-4 w-4 mr-2" />
+                {notebook.status === 'locked' ? t('notebooks.unlock') : t('notebooks.lock')}
               </Button>
               {onSearchHistoryToggle && (
                 <Button

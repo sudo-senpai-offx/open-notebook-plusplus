@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Controller, useFieldArray, useForm } from 'react-hook-form'
 import type { FieldErrorsImpl } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -41,6 +41,14 @@ const speakerProfileSchema = (t: TFunction) => z.object({
   name: z.string().min(1, t('common.nameRequired') || 'Name is required'),
   description: z.string().optional(),
   voice_model: z.string().min(1, t('podcasts.voiceModelRequired') || 'Voice model is required'),
+  voice_packs: z.array(
+    z.object({
+      name: z.string().min(1),
+      file_path: z.string().min(1),
+      language: z.string().optional(),
+      description: z.string().optional(),
+    })
+  ).optional(),
   speakers: z
     .array(speakerConfigSchema(t))
     .min(1, t('podcasts.speakerCountMin') || 'At least one speaker is required')
@@ -73,6 +81,19 @@ export function SpeakerProfileFormDialog({
   const { t } = useTranslation()
   const createProfile = useCreateSpeakerProfile()
   const updateProfile = useUpdateSpeakerProfile()
+  const [voicePacks, setVoicePacks] = useState<Array<{
+    name: string
+    file_path: string
+    language?: string
+    description?: string
+  }>>([])
+  const [voicePackForm, setVoicePackForm] = useState({
+    name: '',
+    file_path: '',
+    language: '',
+    description: '',
+  })
+  const [addingVoicePack, setAddingVoicePack] = useState(false)
 
   const getDefaults = useCallback((): SpeakerProfileFormValues => {
     if (initialData) {
@@ -80,6 +101,7 @@ export function SpeakerProfileFormDialog({
         name: initialData.name,
         description: initialData.description ?? '',
         voice_model: initialData.voice_model ?? '',
+        voice_packs: initialData.voice_packs ?? [],
         speakers: initialData.speakers?.map((speaker) => ({
           ...speaker,
           voice_model: speaker.voice_model ?? null,
@@ -91,6 +113,7 @@ export function SpeakerProfileFormDialog({
       name: '',
       description: '',
       voice_model: '',
+      voice_packs: [],
       speakers: [{ ...EMPTY_SPEAKER }],
     }
   }, [initialData])
@@ -124,12 +147,14 @@ export function SpeakerProfileFormDialog({
       return
     }
     reset(getDefaults())
-  }, [open, reset, getDefaults])
+    setVoicePacks(initialData?.voice_packs ?? [])
+  }, [open, reset, getDefaults, initialData?.voice_packs])
 
   const onSubmit = async (values: SpeakerProfileFormValues) => {
     const payload = {
       ...values,
       description: values.description ?? '',
+      voice_packs: values.voice_packs ?? [],
       speakers: values.speakers.map((s) => ({
         ...s,
         voice_model: s.voice_model || null,
@@ -146,6 +171,21 @@ export function SpeakerProfileFormDialog({
     }
 
     onOpenChange(false)
+  }
+
+  const addVoicePack = async () => {
+    if (!voicePackForm.name || !voicePackForm.file_path) return
+    setAddingVoicePack(true)
+    try {
+      setVoicePacks(prev => [...prev, { ...voicePackForm }])
+      setVoicePackForm({ name: '', file_path: '', language: '', description: '' })
+    } finally {
+      setAddingVoicePack(false)
+    }
+  }
+
+  const removeVoicePack = (index: number) => {
+    setVoicePacks(prev => prev.filter((_, i) => i !== index))
   }
 
   const isSubmitting = createProfile.isPending || updateProfile.isPending
@@ -212,6 +252,99 @@ export function SpeakerProfileFormDialog({
                 </div>
               )}
             />
+          </div>
+
+          {/* Voice Packs Section */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                  {t('podcasts.voicePacks')}
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  {t('podcasts.voicePacksDesc')}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setVoicePackForm({ name: '', file_path: '', language: '', description: '' })}
+              >
+                <Plus className="mr-2 h-4 w-4" /> {t('podcasts.addVoicePack')}
+              </Button>
+            </div>
+            <Separator />
+
+            {voicePacks.length === 0 ? (
+              <div className="p-4 text-center text-muted-foreground rounded-lg border border-dashed">
+                {t('podcasts.noVoicePacks')}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {voicePacks.map((pack, index) => (
+                  <div key={index} className="flex items-center justify-between p-3 rounded-lg border bg-muted/50">
+                    <div className="flex-1">
+                      <p className="text-sm font-medium">{pack.name}</p>
+                      <p className="text-xs text-muted-foreground truncate max-w-xs">
+                        {pack.file_path}
+                      </p>
+                      {pack.language && (
+                        <span className="text-xs bg-muted/30 rounded px-1.5 py-0.5">
+                          {pack.language}
+                        </span>
+                      )}
+                      {pack.description && (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          {pack.description}
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => removeVoicePack(index)}
+                    >
+                      <Trash2 className="mr-2 h-3 w-3" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Voice pack import form */}
+            <div className="space-y-3 pt-4 border-t">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {t('podcasts.importVoicePack')}
+              </h4>
+              <div className="grid gap-2 md:grid-cols-4">
+                <Input
+                  value={voicePackForm.name}
+                  onChange={e => setVoicePackForm({ ...voicePackForm, name: e.target.value })}
+                  placeholder={t('podcasts.voicePackName')}
+                  className="text-xs"
+                />
+                <Input
+                  value={voicePackForm.file_path}
+                  onChange={e => setVoicePackForm({ ...voicePackForm, file_path: e.target.value })}
+                  placeholder={t('podcasts.voicePackPath')}
+                  className="text-xs"
+                />
+                <Input
+                  value={voicePackForm.language}
+                  onChange={e => setVoicePackForm({ ...voicePackForm, language: e.target.value })}
+                  placeholder="en"
+                  className="text-xs"
+                />
+                <Button
+                  onClick={addVoicePack}
+                  disabled={!voicePackForm.name || !voicePackForm.file_path || addingVoicePack}
+                >
+                  {addingVoicePack ? t('common.saving') : t('podcasts.import')}
+                </Button>
+              </div>
+            </div>
           </div>
 
           <div className="space-y-4">

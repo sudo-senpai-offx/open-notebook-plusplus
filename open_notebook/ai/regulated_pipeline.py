@@ -12,15 +12,34 @@ The pipeline:
 2. Executes the send with automatic failover on
    ProviderRateLimitOrCaptchaError / rate limit → next provider in
    GLOBAL_FALLBACK_CHAIN.
+
+Processing modes (controlled by ``processing_mode`` parameter or runtime
+settings):
+
+- ``cloud_first_immediate``: Try cloud providers; on exhaustion, fall to
+  Ollama immediately (current behavior).
+- ``cloud_first_wait``: Try cloud providers; on exhaustion, wait
+  ``cloud_retry_interval_seconds`` and retry the full cloud chain, up to
+  ``cloud_retry_max_minutes`` total; if still exhausted, fall to Ollama.
+- ``local_only``: Skip all cloud providers; use Ollama directly.
+- ``pause_on_cloud_fail``: Try cloud providers; on exhaustion, persist the
+  job as ``paused_cloud_unavailable`` and return immediately. A background
+  retry loop (or explicit retry) checks every
+  ``cloud_retry_interval_seconds`` for up to ``cloud_retry_max_minutes``;
+  if cloud returns, resume the job; if the cap is hit, mark the job
+  ``failed_cloud_unavailable`` (retryable via POST /api/jobs/{id}/retry).
 """
 
 from __future__ import annotations
 
+import asyncio
+import datetime
 from typing import Dict, List, Optional
 
 from loguru import logger
 
 from open_notebook.ai.context_regulator import ContextRegulator
+from open_notebook.ai.local_verify import get_verifier
 from open_notebook.ai.providers import (
     ProviderRateLimitOrCaptchaError,
     ProviderSendResult,
@@ -28,6 +47,15 @@ from open_notebook.ai.providers import (
 )
 from open_notebook.ai.routing import get_fallback_chain
 from open_notebook.domain.notebook import Source
+from open_notebook.services.runtime_settings import (
+    DEFAULT_CLOUD_RETRY_INTERVAL_SECONDS,
+    DEFAULT_CLOUD_RETRY_MAX_MINUTES,
+    DEFAULT_FALLBACK_CHAIN,
+    DEFAULT_PROCESSING_MODE,
+    get_runtime_settings,
+    save_pending_job,
+    update_provider_current_state,
+)
 from open_notebook.services.session_continuity_service import (
     session_continuity_service,
 )
@@ -114,15 +142,48 @@ async def send_via_regulated_pipeline(
     artifact_tier: Optional[str] = None,
     chain_ids: Optional[List[str]] = None,
     is_chat_context: bool = True,
+    # ── Processing mode parameters ──
+    processing_mode: Optional[str] = None,
+    retry_interval_seconds: Optional[float] = None,
+    retry_max_minutes: Optional[int] = None,
+    job_id: Optional[str] = None,
+    source_id: Optional[str] = None,
+    # ── Local-first escalation parameters ──
+    task: Optional[str] = None,
+    source_text: Optional[str] = None,
+    expected_count: Optional[int] = None,
 ) -> ProviderSendResult:
     """Send a message through the regulated provider pipeline.
 
-    1. Builds provider chain: requested provider first, then GLOBAL_FALLBACK_CHAIN.
-    2. For each provider: calls context_regulator.regulate() to select the
+    1. Reads processing mode from parameter or runtime settings.
+    2. Builds provider chain based on mode and tier enablement.
+    3. For each provider: calls context_regulator.regulate() to select the
        optimal artifact tier, build rolling history or ACK chunks, and pick
        the highest-priority healthy provider via filter_candidates_by_context_fit().
-    3. Executes the send with automatic failover on
+    4. Executes the send with automatic failover on
        ProviderRateLimitOrCaptchaError / rate limit → next provider.
+
+    Mode behaviors:
+
+    - ``cloud_first_immediate``: Try cloud providers; on exhaustion, fall to
+      Ollama immediately (current behavior).
+    - ``cloud_first_wait``: Try cloud providers; on exhaustion, retry the
+      full cloud chain every ``retry_interval_seconds`` for up to
+      ``retry_max_minutes``; if still exhausted, fall to Ollama.
+    - ``local_only``: Skip all cloud providers; use Ollama directly.
+    - ``pause_on_cloud_fail``: Try cloud providers; on exhaustion, persist
+      the job as ``paused_cloud_unavailable`` and return immediately with
+      ``ok=False`` and ``paused=True``. The caller can later retry via
+      ``retry_pending_jobs()``.
+    - ``local_first_escalate``: Try Ollama (local) first. Verify output with
+      task-specific checks. If verification passes, return local result
+      (``escalated=False``). If verification fails, escalate to cloud chain
+      (Tier 1 → 2 → 3) with ``escalated=True``. If cloud also fails, return
+      the local result as best effort (``escalated=False``).
+
+    Verification requires ``task`` (one of: "flashcard", "chat",
+    "transformation", "insight") and optionally ``source_text`` and
+    ``expected_count`` for task-specific checks.
 
     If session_id is provided and is_chat_context is True, the full
     conversation history from the ON++ session continuity service is baked
@@ -130,56 +191,59 @@ async def send_via_regulated_pipeline(
     seamless mid-conversation provider switching — the new provider receives
     the complete context regardless of which provider generated earlier turns.
 
-    Args:
-        message: The user's current query (or full prompt if is_chat_context=False).
-        session_id: ON++ session ID for context continuity.
-        notebook_id: Notebook ID for scoping.
-        source_artifacts: Multi-resolution artifacts for context regulation.
-        system_prompt: System instructions.
-        history_text: Conversation history (used if session_id is None).
-        model_override: Requested provider/model (e.g. "duck-ai:gpt-6-luna").
-        timeout: Request timeout in seconds.
-        pc_fallback: Enable PC browser-use fallback for DeepSeek-web PoW.
-        artifact_tier: Override artifact tier ("raw", "dense_facts", etc.).
-        chain_ids: Transformation chain IDs for input_hash cache separation.
-        is_chat_context: If True, treat message as a chat turn and bake
-            session history into the prompt. If False, use message as-is
-            (for transformations, etc.).
-
     Returns the first successful ProviderSendResult, or a failure result if
-    all providers are exhausted.
+    all providers are exhausted (or the job is paused).
     """
-    # Use the global registry directly
+    # ── Resolve mode and retry params from settings if not provided ──
+    settings = await get_runtime_settings()
+    mode = processing_mode or settings.processing_mode
+    retry_interval = (
+        retry_interval_seconds
+        if retry_interval_seconds is not None
+        else settings.cloud_retry_interval_seconds
+    )
+    retry_max = (
+        retry_max_minutes
+        if retry_max_minutes is not None
+        else settings.cloud_retry_max_minutes
+    )
+
+    # ── Update current-state singleton ──
+    await update_provider_current_state(mode=mode)
+
+    # ── Build provider chain based on mode and tier enablement ──
     provider_registry = registry
 
-    # ── Session continuity: bake full conversation history into prompt ──
-    # Save the RAW user message before context baking, so we record the
-    # user's actual words (not the baked context prompt) in the session history.
-    raw_user_message = message
+    # Start with the full fallback chain from settings
+    full_chain = list(settings.tier_1_order) if settings.tier_1_order else list(DEFAULT_FALLBACK_CHAIN)
 
-    if is_chat_context and session_id:
-        session_ctx = session_continuity_service.build_context_prompt(
-            session_id=session_id,
-            target_provider=model_override.split(":")[0] if model_override and ":" in model_override else "google-ai-mode",
-            user_query=message,
-            system_prompt=system_prompt,
-        )
-        # Override message with the full context prompt
-        message = session_ctx
-        # Clear history_text since it's now baked into message
-        history_text = ""
+    # Apply tier enablement filters
+    chain: List[str] = []
+    for p in full_chain:
+        # Determine tier from provider ID
+        if p in ("ollama",):
+            tier = 4
+        elif p in ("ai-horde", "pollinations", "ovhcloud", "kilo", "blockrun", "meganova"):
+            tier = 1
+        elif p in ("google-ai-mode", "deepseek-web", "duck-ai"):
+            tier = 2
+        else:
+            tier = 3  # nvidia, groq, openrouter, gemini, cloudflare-workers, etc.
 
-        # Record the user turn in session continuity (source of truth)
-        # Use the RAW message, not the baked context prompt, to avoid
-        # recursive duplication of baked context into session history.
-        await session_continuity_service.add_turn(
-            session_id=session_id,
-            role="user",
-            content=raw_user_message,
-            provider=model_override.split(":")[0] if model_override and ":" in model_override else None,
-        )
+        if tier == 2 and not settings.tier_2_enabled:
+            continue
+        if tier == 3 and not settings.tier_3_enabled:
+            continue
+        chain.append(p)
 
-    # Build provider chain: requested provider first, then fallback chain
+    # Apply prefer_api_key_providers: move Tier 3 before Tier 2
+    if settings.prefer_api_key_providers:
+        tier3 = [p for p in chain if p not in ("ollama",) and p not in ("ai-horde", "pollinations", "ovhcloud", "kilo", "blockrun", "meganova", "google-ai-mode", "deepseek-web", "duck-ai")]
+        tier2 = [p for p in chain if p in ("google-ai-mode", "deepseek-web", "duck-ai")]
+        tier1 = [p for p in chain if p in ("ai-horde", "pollinations", "ovhcloud", "kilo", "blockrun", "meganova")]
+        chain = tier1 + tier3 + tier2 + ([p for p in chain if p == "ollama"])
+
+    # Requested provider first (if model_override specifies one)
     requested_provider_id, requested_model = _resolve_provider_and_model(
         model_override
     )
@@ -187,69 +251,171 @@ async def send_via_regulated_pipeline(
     provider_chain: List[str] = []
     if requested_provider_id:
         provider_chain.append(requested_provider_id)
-    for p in get_fallback_chain():
+    for p in chain:
         if p not in provider_chain:
             provider_chain.append(p)
 
+    # For local_only mode, skip everything except ollama
+    if mode == "local_only":
+        provider_chain = [p for p in provider_chain if p == "ollama"]
+
     last_error: Optional[str] = None
     last_result: Optional[ProviderSendResult] = None
+    start_time = datetime.datetime.now(datetime.timezone.utc)
+    max_duration = datetime.timedelta(minutes=retry_max)
 
-    for provider_id in provider_chain:
-        try:
-            # ── Step 1: Regulate context for this provider ──
-            regulator = ContextRegulator(source_artifacts)
-            budget = regulator.regulate(
-                provider_id=provider_id,
-                system_prompt=system_prompt,
-                history_text=history_text,
-                user_query=message,
-                active_source_ids=list(source_artifacts.keys()),
-                requires_single_shot=True,
-            )
-
-            # Get the target provider (may be "nvidia" if escalated)
-            target_provider_id = budget.provider_id
-            provider = provider_registry.get(target_provider_id)
-            if provider is None:
-                last_error = f"Provider '{target_provider_id}' is not registered."
-                continue
-
-            if not await provider.is_available():
-                last_error = (
-                    f"Provider '{target_provider_id}' is not available. "
-                    "Check credentials and configuration in Settings."
+    async def try_cloud_chain() -> Optional[ProviderSendResult]:
+        """Single pass through the cloud chain. Returns result or None if all failed."""
+        nonlocal last_error, last_result
+        for provider_id in provider_chain:
+            if provider_id == "ollama":
+                continue  # Skip Ollama in cloud chain passes
+            try:
+                # ── Step 1: Regulate context for this provider ──
+                regulator = ContextRegulator(source_artifacts)
+                budget = regulator.regulate(
+                    provider_id=provider_id,
+                    system_prompt=system_prompt,
+                    history_text=history_text,
+                    user_query=message,
+                    active_source_ids=list(source_artifacts.keys()),
+                    requires_single_shot=True,
                 )
-                continue
 
-            # ── Step 2: Execute send via regulated budget ──
-            if budget.chunked_ingestion and budget.ack_chunks:
-                # Phase A: Send ACK ingestion turns
-                ack_result = await provider.send_message(
-                    message=budget.payload_text,
-                    session_id=session_id,
-                    thinking_enabled=True,
-                    timeout=timeout,
-                    model=budget.model_id,
-                    pc_fallback=pc_fallback,
-                )
-                if not ack_result.ok:
-                    last_error = ack_result.error or "ACK chunking failed"
-                    last_result = ack_result
-                    if ack_result.rate_limited:
-                        continue
+                # Get the target provider (may be "nvidia" if escalated)
+                target_provider_id = budget.provider_id
+                provider = provider_registry.get(target_provider_id)
+                if provider is None:
+                    last_error = f"Provider '{target_provider_id}' is not registered."
                     continue
 
-                # Phase B: Send actual query on same session
-                result = await provider.send_message(
-                    message=message,
-                    session_id=ack_result.session_id or session_id,
-                    thinking_enabled=True,
-                    timeout=timeout,
-                    model=budget.model_id,
-                    pc_fallback=pc_fallback,
+                if not await provider.is_available():
+                    last_error = (
+                        f"Provider '{target_provider_id}' is not available. "
+                        "Check credentials and configuration in Settings."
+                    )
+                    continue
+
+                # ── Step 2: Execute send via regulated budget ──
+                if budget.chunked_ingestion and budget.ack_chunks:
+                    # Phase A: Send ACK ingestion turns
+                    ack_result = await provider.send_message(
+                        message=budget.payload_text,
+                        session_id=session_id,
+                        thinking_enabled=True,
+                        timeout=timeout,
+                        model=budget.model_id,
+                        pc_fallback=pc_fallback,
+                    )
+                    if not ack_result.ok:
+                        last_error = ack_result.error or "ACK chunking failed"
+                        last_result = ack_result
+                        if ack_result.rate_limited:
+                            continue
+                        continue
+
+                    # Phase B: Send actual query on same session
+                    result = await provider.send_message(
+                        message=message,
+                        session_id=ack_result.session_id or session_id,
+                        thinking_enabled=True,
+                        timeout=timeout,
+                        model=budget.model_id,
+                        pc_fallback=pc_fallback,
+                    )
+                else:
+                    # Normal single-shot send with regulated payload
+                    result = await provider.send_message(
+                        message=budget.payload_text,
+                        session_id=session_id,
+                        thinking_enabled=True,
+                        timeout=timeout,
+                        model=budget.model_id,
+                        pc_fallback=pc_fallback,
+                    )
+
+                if result.ok:
+                    # Record assistant turn in session continuity (source of truth)
+                    if is_chat_context and session_id:
+                        await session_continuity_service.add_turn(
+                            session_id=session_id,
+                            role="assistant",
+                            content=result.response or "",
+                            provider=result.used_provider or target_provider_id,
+                            model=budget.model_id,
+                        )
+                    await update_provider_current_state(
+                        current_provider=result.used_provider or target_provider_id,
+                        current_tier=_tier_for_provider(result.used_provider or target_provider_id),
+                        switch_reason="cloud_success",
+                    )
+                    return result
+
+                last_error = result.error or "Provider returned error"
+                last_result = result
+
+                # Failover on rate limit or CAPTCHA
+                if result.rate_limited:
+                    continue
+
+            except ProviderRateLimitOrCaptchaError as exc:
+                last_error = exc.message
+                logger.warning(
+                    f"Provider {provider_id} CAPTCHA/rate limit: {exc.message}"
                 )
-            else:
-                # Normal single-shot send with regulated payload
+                continue
+            except Exception as exc:  # noqa: BLE001
+                last_error = str(exc)
+                last_result = None
+                logger.warning(
+                    f"Provider {provider_id} error: {type(exc).__name__}: {exc}"
+                )
+                import traceback
+                traceback.print_exc()
+                continue
+
+        return None
+
+    def _tier_for_provider(provider_id: str) -> str:
+        if provider_id in ("ollama",):
+            return "local"
+        elif provider_id in ("ai-horde", "pollinations", "ovhcloud", "kilo", "blockrun", "meganova"):
+            return "tier1"
+        elif provider_id in ("google-ai-mode", "deepseek-web", "duck-ai"):
+            return "tier2"
+        else:
+            return "tier3"
+
+    # ── Mode: local_only ──
+    if mode == "local_only":
+        # Skip directly to Ollama
+        ollama_chain = [p for p in provider_chain if p == "ollama"]
+        if not ollama_chain:
+            # Ollama not in chain; add it
+            ollama_chain = ["ollama"]
+        provider_chain = ollama_chain
+
+        # Execute Ollama directly (reuse the same loop below but only Ollama)
+        for provider_id in provider_chain:
+            try:
+                regulator = ContextRegulator(source_artifacts)
+                budget = regulator.regulate(
+                    provider_id=provider_id,
+                    system_prompt=system_prompt,
+                    history_text=history_text,
+                    user_query=message,
+                    active_source_ids=list(source_artifacts.keys()),
+                    requires_single_shot=True,
+                )
+                target_provider_id = budget.provider_id
+                provider = provider_registry.get(target_provider_id)
+                if provider is None:
+                    last_error = f"Provider '{target_provider_id}' is not registered."
+                    continue
+                if not await provider.is_available():
+                    last_error = f"Provider '{target_provider_id}' is not available."
+                    continue
+
                 result = await provider.send_message(
                     message=budget.payload_text,
                     session_id=session_id,
@@ -258,41 +424,406 @@ async def send_via_regulated_pipeline(
                     model=budget.model_id,
                     pc_fallback=pc_fallback,
                 )
-
-            if result.ok:
-                # Record assistant turn in session continuity (source of truth)
-                if is_chat_context and session_id:
-                    await session_continuity_service.add_turn(
-                        session_id=session_id,
-                        role="assistant",
-                        content=result.response or "",
-                        provider=result.used_provider or target_provider_id,
-                        model=budget.model_id,
+                if result.ok:
+                    if is_chat_context and session_id:
+                        await session_continuity_service.add_turn(
+                            session_id=session_id,
+                            role="assistant",
+                            content=result.response or "",
+                            provider=result.used_provider or target_provider_id,
+                            model=budget.model_id,
+                        )
+                    await update_provider_current_state(
+                        current_provider=result.used_provider or target_provider_id,
+                        current_tier="local",
+                        switch_reason="local_only",
                     )
-                return result
-
-            last_error = result.error or "Provider returned error"
-            last_result = result
-
-            # Failover on rate limit or CAPTCHA
-            if result.rate_limited:
+                    return result
+                last_error = result.error or "Provider returned error"
+                last_result = result
+            except Exception as exc:
+                last_error = str(exc)
+                last_result = None
+                logger.warning(
+                    f"Provider {provider_id} error: {type(exc).__name__}: {exc}"
+                )
+                import traceback
+                traceback.print_exc()
                 continue
 
-        except ProviderRateLimitOrCaptchaError as exc:
-            last_error = exc.message
-            logger.warning(
-                f"Provider {provider_id} CAPTCHA/rate limit: {exc.message}"
-            )
-            continue
-        except Exception as exc:  # noqa: BLE001
-            last_error = str(exc)
-            last_result = None
-            continue
+        # All providers exhausted (just Ollama)
+        await update_provider_current_state(
+            current_provider="ollama",
+            current_tier="local",
+            switch_reason="cloud_exhausted",
+        )
+        return ProviderSendResult(
+            ok=False,
+            error=last_error or "All providers failed",
+            rate_limited=last_result is not None and last_result.rate_limited,
+            used_provider=last_result.used_provider if last_result else None,
+        )
 
-    # All providers exhausted
+    # ── Mode: cloud_first_immediate ──
+    if mode == "cloud_first_immediate":
+        # Try cloud chain first
+        cloud_result = await try_cloud_chain()
+        if cloud_result:
+            return cloud_result
+
+        # All cloud failed → fall to Ollama
+        await update_provider_current_state(
+            current_provider="ollama",
+            current_tier="local",
+            switch_reason="cloud_exhausted",
+        )
+        for provider_id in provider_chain:
+            if provider_id != "ollama":
+                continue
+            try:
+                regulator = ContextRegulator(source_artifacts)
+                budget = regulator.regulate(
+                    provider_id=provider_id,
+                    system_prompt=system_prompt,
+                    history_text=history_text,
+                    user_query=message,
+                    active_source_ids=list(source_artifacts.keys()),
+                    requires_single_shot=True,
+                )
+                target_provider_id = budget.provider_id
+                provider = provider_registry.get(target_provider_id)
+                if provider is None or not await provider.is_available():
+                    continue
+                result = await provider.send_message(
+                    message=budget.payload_text,
+                    session_id=session_id,
+                    thinking_enabled=True,
+                    timeout=timeout,
+                    model=budget.model_id,
+                    pc_fallback=pc_fallback,
+                )
+                if result.ok:
+                    if is_chat_context and session_id:
+                        await session_continuity_service.add_turn(
+                            session_id=session_id,
+                            role="assistant",
+                            content=result.response or "",
+                            provider=result.used_provider or target_provider_id,
+                            model=budget.model_id,
+                        )
+                    await update_provider_current_state(
+                        current_provider=result.used_provider or target_provider_id,
+                        current_tier="local",
+                        switch_reason="cloud_fallback_to_local",
+                    )
+                    return result
+            except Exception as exc:
+                last_error = str(exc)
+                last_result = None
+                logger.warning(
+                    f"Provider {provider_id} error: {type(exc).__name__}: {exc}"
+                )
+                import traceback
+                traceback.print_exc()
+                continue
+
+        return ProviderSendResult(
+            ok=False,
+            error=last_error or "All providers failed including Ollama",
+            rate_limited=last_result is not None and last_result.rate_limited,
+            used_provider=last_result.used_provider if last_result else None,
+        )
+
+    # ── Mode: cloud_first_wait ──
+    if mode == "cloud_first_wait":
+        # Try cloud chain, retrying every retry_interval for retry_max minutes
+        while True:
+            cloud_result = await try_cloud_chain()
+            if cloud_result:
+                return cloud_result
+
+            elapsed = datetime.datetime.now(datetime.timezone.utc) - start_time
+            if elapsed >= max_duration:
+                break
+
+            # Wait before next retry
+            await asyncio.sleep(min(retry_interval, (max_duration - elapsed).total_seconds()))
+
+        # Time cap hit → fall to Ollama
+        await update_provider_current_state(
+            current_provider="ollama",
+            current_tier="local",
+            switch_reason="cloud_wait_cap_hit",
+        )
+        for provider_id in provider_chain:
+            if provider_id != "ollama":
+                continue
+            try:
+                regulator = ContextRegulator(source_artifacts)
+                budget = regulator.regulate(
+                    provider_id=provider_id,
+                    system_prompt=system_prompt,
+                    history_text=history_text,
+                    user_query=message,
+                    active_source_ids=list(source_artifacts.keys()),
+                    requires_single_shot=True,
+                )
+                target_provider_id = budget.provider_id
+                provider = provider_registry.get(target_provider_id)
+                if provider is None or not await provider.is_available():
+                    continue
+                result = await provider.send_message(
+                    message=budget.payload_text,
+                    session_id=session_id,
+                    thinking_enabled=True,
+                    timeout=timeout,
+                    model=budget.model_id,
+                    pc_fallback=pc_fallback,
+                )
+                if result.ok:
+                    if is_chat_context and session_id:
+                        await session_continuity_service.add_turn(
+                            session_id=session_id,
+                            role="assistant",
+                            content=result.response or "",
+                            provider=result.used_provider or target_provider_id,
+                            model=budget.model_id,
+                        )
+                    await update_provider_current_state(
+                        current_provider=result.used_provider or target_provider_id,
+                        current_tier="local",
+                        switch_reason="cloud_wait_fallback_to_local",
+                    )
+                    return result
+            except Exception:
+                continue
+
+        return ProviderSendResult(
+            ok=False,
+            error=last_error or "Cloud wait cap hit; Ollama also failed",
+            rate_limited=last_result is not None and last_result.rate_limited,
+            used_provider=last_result.used_provider if last_result else None,
+        )
+
+    # ── Mode: pause_on_cloud_fail ──
+    if mode == "pause_on_cloud_fail":
+        # Try cloud chain once
+        cloud_result = await try_cloud_chain()
+        if cloud_result:
+            return cloud_result
+
+        # All cloud failed → persist job as paused
+        await update_provider_current_state(
+            current_provider=None,
+            current_tier=None,
+            switch_reason="cloud_exhausted_paused",
+        )
+
+        # Generate job_id if not provided
+        if not job_id:
+            job_id = f"job_{datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d%H%M%S')}"
+
+        # Determine retry_after timestamp
+        retry_after = (
+            datetime.datetime.now(datetime.timezone.utc)
+            + datetime.timedelta(minutes=retry_max)
+        ).isoformat()
+
+        # Save pending job
+        await save_pending_job(
+            job_id=job_id,
+            status="paused_cloud_unavailable",
+            source_id=source_id or "",
+            count=0,
+            mode=mode,
+            paused_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            retry_after=retry_after,
+            provider_locked_to=None,
+        )
+
+        return ProviderSendResult(
+            ok=False,
+            error="Cloud providers exhausted; job paused for cloud retry",
+            paused=True,
+            job_id=job_id,
+            retry_after=retry_after,
+            rate_limited=False,
+            used_provider=None,
+        )
+
+    # ── Mode: local_first_escalate ──
+    if mode == "local_first_escalate":
+        # 1. Try Ollama (local) first
+        ollama_chain = [p for p in provider_chain if p == "ollama"]
+        if not ollama_chain:
+            ollama_chain = ["ollama"]
+
+        local_result: Optional[ProviderSendResult] = None
+        for provider_id in ollama_chain:
+            try:
+                regulator = ContextRegulator(source_artifacts)
+                budget = regulator.regulate(
+                    provider_id=provider_id,
+                    system_prompt=system_prompt,
+                    history_text=history_text,
+                    user_query=message,
+                    active_source_ids=list(source_artifacts.keys()),
+                    requires_single_shot=True,
+                )
+                target_provider_id = budget.provider_id
+                provider = provider_registry.get(target_provider_id)
+                if provider is None:
+                    last_error = f"Provider '{target_provider_id}' is not registered."
+                    continue
+                if not await provider.is_available():
+                    last_error = f"Provider '{target_provider_id}' is not available."
+                    continue
+
+                result = await provider.send_message(
+                    message=budget.payload_text,
+                    session_id=session_id,
+                    thinking_enabled=True,
+                    timeout=timeout,
+                    model=budget.model_id,
+                    pc_fallback=pc_fallback,
+                )
+                if result.ok:
+                    if is_chat_context and session_id:
+                        await session_continuity_service.add_turn(
+                            session_id=session_id,
+                            role="assistant",
+                            content=result.response or "",
+                            provider=result.used_provider or target_provider_id,
+                            model=budget.model_id,
+                        )
+                    local_result = result
+                    await update_provider_current_state(
+                        current_provider=result.used_provider or target_provider_id,
+                        current_tier="local",
+                        switch_reason="local_first_attempt",
+                    )
+                    break
+                last_error = result.error or "Provider returned error"
+                last_result = result
+            except Exception as exc:
+                last_error = str(exc)
+                last_result = None
+                logger.warning(
+                    f"Provider {provider_id} error: {type(exc).__name__}: {exc}"
+                )
+                import traceback
+
+                traceback.print_exc()
+                continue
+
+        # 2. Verify local result if we got one
+        if local_result is not None and local_result.ok:
+            verifier = get_verifier(task) if task else None
+            if verifier is not None:
+                try:
+                    if task == "flashcard":
+                        passes = await verifier(
+                            local_result,
+                            expected_count=expected_count or 1,
+                        )
+                    elif task == "chat":
+                        passes = await verifier(local_result, prompt=message)
+                    elif task == "transformation":
+                        passes = await verifier(
+                            local_result, source_text=source_text or ""
+                        )
+                    elif task == "insight":
+                        passes = await verifier(local_result)
+                    else:
+                        passes = await verifier(local_result)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        f"Local verification raised for task '{task}': {exc}"
+                    )
+                    passes = True  # Lenient — don't block on verifier bugs
+                if passes:
+                    # Local verification passed — return local result
+                    await update_provider_current_state(
+                        switch_reason="local_verified",
+                    )
+                    return ProviderSendResult(
+                        ok=True,
+                        response=local_result.response,
+                        thinking=local_result.thinking,
+                        reasoning_content=local_result.reasoning_content,
+                        used_provider=local_result.used_provider,
+                        provider_used=local_result.provider_used,
+                        escalated=False,
+                        session_id=local_result.session_id,
+                    )
+                logger.debug(
+                    f"Local-first escalation: local verification failed for task '{task}', escalating to cloud"
+                )
+            else:
+                # No verifier for this task — accept local result
+                await update_provider_current_state(
+                    switch_reason="local_accepted_no_verifier",
+                )
+                return ProviderSendResult(
+                    ok=True,
+                    response=local_result.response,
+                    thinking=local_result.thinking,
+                    reasoning_content=local_result.reasoning_content,
+                    used_provider=local_result.used_provider,
+                    provider_used=local_result.provider_used,
+                    escalated=False,
+                    session_id=local_result.session_id,
+                )
+
+        # 3. Escalate to cloud chain
+        cloud_result = await try_cloud_chain()
+        if cloud_result:
+            await update_provider_current_state(
+                current_provider=cloud_result.used_provider,
+                current_tier=_tier_for_provider(cloud_result.used_provider),
+                switch_reason="local_escalated_to_cloud",
+            )
+            return ProviderSendResult(
+                ok=True,
+                response=cloud_result.response,
+                thinking=cloud_result.thinking,
+                reasoning_content=cloud_result.reasoning_content,
+                used_provider=cloud_result.used_provider,
+                provider_used=cloud_result.provider_used,
+                escalated=True,
+                session_id=cloud_result.session_id,
+            )
+
+        # 4. Cloud also failed — return local result as best effort
+        if local_result is not None and local_result.ok:
+            await update_provider_current_state(
+                current_provider=local_result.used_provider,
+                current_tier="local",
+                switch_reason="cloud_failed_local_best_effort",
+            )
+            return ProviderSendResult(
+                ok=True,
+                response=local_result.response,
+                thinking=local_result.thinking,
+                reasoning_content=local_result.reasoning_content,
+                used_provider=local_result.used_provider,
+                provider_used=local_result.provider_used,
+                escalated=False,
+                session_id=local_result.session_id,
+            )
+
+        # Everything failed
+        return ProviderSendResult(
+            ok=False,
+            error=last_error or "Local and cloud providers all failed",
+            rate_limited=last_result is not None and last_result.rate_limited,
+            used_provider=None,
+        )
+
+    # Unknown mode → fall back to immediate
     return ProviderSendResult(
         ok=False,
-        error=last_error or "All providers failed",
-        rate_limited=last_result is not None and last_result.rate_limited,
-        used_provider=last_result.used_provider if last_result else None,
+        error=f"Unknown processing mode: {mode}",
+        rate_limited=False,
+        used_provider=None,
     )

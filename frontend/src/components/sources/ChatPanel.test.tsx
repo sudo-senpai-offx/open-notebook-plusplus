@@ -40,7 +40,7 @@ describe('ChatPanel composer', () => {
     fireEvent.click(sendButton)
 
     expect(onSendMessage).toHaveBeenCalledTimes(1)
-    expect(onSendMessage).toHaveBeenCalledWith('hello world', undefined, undefined)
+    expect(onSendMessage).toHaveBeenCalledWith('hello world', undefined, undefined, undefined)
     expect(textarea.value).toBe('')
   })
 
@@ -62,7 +62,7 @@ describe('ChatPanel composer', () => {
     fireEvent.change(textarea, { target: { value: 'via cmd' } })
     fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true, ctrlKey: false })
 
-    expect(onSendMessage).toHaveBeenCalledWith('via cmd', undefined, undefined)
+    expect(onSendMessage).toHaveBeenCalledWith('via cmd', undefined, undefined, undefined)
     expect(textarea.value).toBe('')
     uaSpy.mockRestore()
   })
@@ -85,7 +85,7 @@ describe('ChatPanel composer', () => {
     fireEvent.change(textarea, { target: { value: 'via ctrl' } })
     fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true, metaKey: false })
 
-    expect(onSendMessage).toHaveBeenCalledWith('via ctrl', undefined, undefined)
+    expect(onSendMessage).toHaveBeenCalledWith('via ctrl', undefined, undefined, undefined)
     expect(textarea.value).toBe('')
     uaSpy.mockRestore()
   })
@@ -157,7 +157,7 @@ describe('ChatPanel history window', () => {
     fireEvent.change(textarea, { target: { value: 'q' } })
     fireEvent.click(screen.getByRole('button', { name: 'send' }))
 
-    expect(onSendMessage).toHaveBeenCalledWith('q', undefined, '24h')
+    expect(onSendMessage).toHaveBeenCalledWith('q', undefined, '24h', undefined)
   })
 
   it('defaults to the whole history', () => {
@@ -168,6 +168,6 @@ describe('ChatPanel history window', () => {
     fireEvent.change(textarea, { target: { value: 'q' } })
     fireEvent.click(screen.getByRole('button', { name: 'send' }))
 
-    expect(onSendMessage).toHaveBeenCalledWith('q', undefined, undefined)
+    expect(onSendMessage).toHaveBeenCalledWith('q', undefined, undefined, undefined)
   })
 })

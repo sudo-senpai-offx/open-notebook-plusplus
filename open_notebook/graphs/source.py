@@ -57,6 +57,7 @@ from open_notebook.preprocess.capabilities import (
     has_capability,
     require_capability,
 )
+from open_notebook.preprocess.canonical import canonicalize_text, canonical_artifact_entry
 from open_notebook.utils.chunking import chunk_text_with_coords, detect_content_type
 
 # content-core >= 2.1 disables its own Loguru logging for library consumers.
@@ -161,6 +162,7 @@ class Source7StageState(TypedDict, total=False):
     classification_confidence: float | None  # confidence in page-type classification
     extraction: ExtractionOutput          # content-core result (stage 3: extract)
     normalized_text: str                  # cleaned text (stage 4: normalize)
+    canonical_text: str                   # canonical Markdown (stage 4.5: canonicalize)
     chunks: List[str]                     # text chunks (stage 5: chunk)
     chunk_infos: List[Dict[str, Any]]     # chunk coordinates/meta (stage 5: chunk)
     embeddings: List[List[float]]         # embedding vectors (stage 6: embed)
@@ -2350,6 +2352,76 @@ async def normalize_stage(state: Source7StageState) -> dict:
     }
 
 
+async def canonicalize_stage(state: Source7StageState) -> dict:
+    """Stage 4.5: Canonicalize — rewrite normalized text as clean Markdown.
+
+    Takes ``normalized_text`` from stage 4 and rewrites it as a single,
+    well-structured Markdown document using an LLM.  The result is stored in
+    ``canonical_text`` and becomes the input for stage 5 (chunk).
+
+    If the LLM is unavailable, falls back to raw normalized text so ingestion
+    never blocks.
+
+    On failure, adds the error to state.errors and returns so the graph's
+    compensation edge can route to compensate_canonicalize.
+    """
+    cmd_id = get_current_command_id()
+    await report_progress_record(cmd_id, progress=50, stage="canonicalize")
+    await raise_if_cancelled(cmd_id)
+
+    errors = list(state.get("errors", []))
+    warnings = list(state.get("warnings", []))
+    timed_out_pages = list(state.get("timed_out_pages", []))
+
+    normalized_text = state.get("normalized_text") or ""
+    source = state.get("source")
+    source_id = source.id if source else None
+
+    if not normalized_text.strip():
+        return {
+            "canonical_text": "",
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "canonicalize",
+        }
+
+    try:
+        result = await canonicalize_text(
+            raw_text=normalized_text,
+            source_id=source_id,
+            source_metadata={
+                "content_type": state.get("content_type"),
+                "language": getattr(source, "language", None) if source else None,
+                "page_type": state.get("page_type"),
+            },
+        )
+        canonical_text = result.canonical_text
+        if result.warnings:
+            warnings.extend(result.warnings)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"canonicalize_stage: {exc}")
+        errors.append(f"canonicalize: {exc}")
+        canonical_text = normalized_text  # fall back to raw
+
+    # Persist canonical_text on the Source record for downstream consumers
+    try:
+        if source and canonical_text:
+            source.canonical_text = canonical_text
+            await source.save()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"canonicalize_stage: failed to persist canonical_text: {exc}")
+        warnings.append(f"canonicalize: could not persist canonical.md ({exc})")
+
+    return {
+        "canonical_text": canonical_text,
+        "errors": errors,
+        "warnings": warnings,
+        "timed_out_pages": timed_out_pages,
+        "stage": "canonicalize",
+    }
+
+
 async def chunk_stage(state: Source7StageState) -> dict:
     """Stage 5: Chunk — split normalized text into embedding-ready chunks.
 
@@ -2377,7 +2449,7 @@ async def chunk_stage(state: Source7StageState) -> dict:
             f"low_extraction_quality: {eq:.2f} — candidate for LLM fallback"
         )
 
-    normalized_text = state.get("normalized_text") or ""
+    normalized_text = state.get("canonical_text") or state.get("normalized_text") or ""
     if not normalized_text.strip():
         return {
             "chunks": [],
@@ -2801,6 +2873,24 @@ async def compensate_normalize(state: Source7StageState) -> dict:
     }
 
 
+async def compensate_canonicalize(state: Source7StageState) -> dict:
+    """Compensate for a failed canonicalization.
+
+    Falls back to raw normalized text so chunking can proceed without
+    canonical Markdown.  The source is still ingested — just without the
+    enriched canonical.md tier.
+    """
+    cmd_id = get_current_command_id()
+    await report_progress_record(cmd_id, progress=50, stage="canonicalize_compensate")
+    await raise_if_cancelled(cmd_id)
+
+    return {
+        "canonical_text": state.get("normalized_text") or "",
+        "errors": state.get("errors", [])
+        + ["canonicalization failed, compensated with raw normalized text"],
+    }
+
+
 async def compensate_chunk(state: Source7StageState) -> dict:
     """Compensate for a failed chunking.
 
@@ -2889,12 +2979,14 @@ workflow_7stage.add_node("route", route_stage)
 workflow_7stage.add_node("extract_instant", extract_stage)
 workflow_7stage.add_node("extract_heavy", extract_stage)
 workflow_7stage.add_node("normalize", normalize_stage)
+workflow_7stage.add_node("canonicalize", canonicalize_stage)
 workflow_7stage.add_node("chunk", chunk_stage)
 workflow_7stage.add_node("embed", embed_stage)
 workflow_7stage.add_node("index", index_stage)
 # Compensation handlers
 workflow_7stage.add_node("compensate_extract", compensate_extract)
 workflow_7stage.add_node("compensate_normalize", compensate_normalize)
+workflow_7stage.add_node("compensate_canonicalize", compensate_canonicalize)
 workflow_7stage.add_node("compensate_chunk", compensate_chunk)
 workflow_7stage.add_node("compensate_embed", compensate_embed)
 workflow_7stage.add_node("compensate_index", compensate_index)
@@ -2950,8 +3042,15 @@ workflow_7stage.add_conditional_edges(
     "normalize",
     lambda state: "compensate"
     if not (state.get("normalized_text") or "").strip()
+    else "canonicalize",
+    {"compensate": "compensate_normalize", "canonicalize": "canonicalize"},
+)
+workflow_7stage.add_conditional_edges(
+    "canonicalize",
+    lambda state: "compensate"
+    if not (state.get("canonical_text") or "").strip()
     else "chunk",
-    {"compensate": "compensate_normalize", "chunk": "chunk"},
+    {"compensate": "compensate_canonicalize", "chunk": "chunk"},
 )
 workflow_7stage.add_conditional_edges(
     "chunk",

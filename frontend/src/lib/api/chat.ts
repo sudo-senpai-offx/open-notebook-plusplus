@@ -56,6 +56,7 @@ export const chatApi = {
     return response.data
   },
 
+
   buildContext: async (data: BuildContextRequest) => {
     const response = await apiClient.post<BuildContextResponse>(
       `/chat/context`,

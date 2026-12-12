@@ -40,7 +40,7 @@ def test_read_sse_snapshot_only() -> None:
         "",
         'data: {"p":"response/status","o":"SET","v":"FINISHED"}',
     ]
-    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == "OK"
+    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == ("OK", "")
 
 
 def test_read_sse_appends_streaming_patches() -> None:
@@ -49,7 +49,7 @@ def test_read_sse_appends_streaming_patches() -> None:
         'data: {"p":"response/fragments/-1/content","o":"APPEND","v":"lo"}',
         'data: {"p":"response/fragments/-1/content","o":"APPEND","v":" world"}',
     ]
-    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == "Hello world"
+    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == ("Hello world", "")
 
 
 def test_read_sse_appends_p_less_continuations() -> None:
@@ -73,7 +73,7 @@ def test_read_sse_appends_p_less_continuations() -> None:
     ]
     assert (
         DeepSeekDirectService._read_sse(_StubResponse(lines))
-        == "one two three four five"
+        == ("one two three four five", "")
     )
 
 
@@ -84,7 +84,7 @@ def test_read_sse_p_less_continuation_targets_snapshot_fragment() -> None:
         '{"id":2,"type":"RESPONSE","content":"Hel"}]}}}',
         'data: {"v":"lo"}',
     ]
-    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == "Hello"
+    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == ("Hello", "")
 
 
 def test_read_sse_p_less_continuation_without_fragment_is_ignored() -> None:
@@ -93,7 +93,7 @@ def test_read_sse_p_less_continuation_without_fragment_is_ignored() -> None:
         'data: {"v":"orphan"}',
         'data: {"p":"response/status","o":"SET","v":"FINISHED"}',
     ]
-    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == ""
+    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == ("", "")
 
 
 def test_read_sse_non_fragment_patch_does_not_repoint_continuation() -> None:
@@ -104,7 +104,7 @@ def test_read_sse_non_fragment_patch_does_not_repoint_continuation() -> None:
         'data: {"p":"response/accumulated_token_usage","o":"SET","v":12}',
         'data: {"v":"b"}',
     ]
-    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == "ab"
+    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == ("ab", "")
 
 
 def test_read_sse_skips_thinking_fragments() -> None:
@@ -113,7 +113,10 @@ def test_read_sse_skips_thinking_fragments() -> None:
         '{"id":1,"type":"THINK","content":"secret reasoning"},'
         '{"id":2,"type":"RESPONSE","content":"answer"}]}}}',
     ]
-    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == "answer"
+    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == (
+        "answer",
+        "secret reasoning",
+    )
 
 
 def test_read_sse_appends_whole_fragment_after_thinking_snapshot() -> None:
@@ -131,7 +134,8 @@ def test_read_sse_appends_whole_fragment_after_thinking_snapshot() -> None:
         'data: {"p":"response/status","o":"SET","v":"FINISHED"}',
     ]
     assert (
-        DeepSeekDirectService._read_sse(_StubResponse(lines)) == "the answer plus more"
+        DeepSeekDirectService._read_sse(_StubResponse(lines))
+        == ("the answer plus more", "weighing options")
     )
 
 
@@ -143,14 +147,14 @@ def test_read_sse_fragment_append_without_id_is_ignored() -> None:
         'data: {"p":"response/fragments","o":"APPEND","v":['
         '{"type":"RESPONSE","content":"dropped"}]}',
     ]
-    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == "kept"
+    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == ("kept", "")
 
 
 def test_read_sse_untyped_fragments_are_kept() -> None:
     lines = [
         'data: {"v":{"response":{"fragments":[{"id":1,"content":"plain"}]}}}',
     ]
-    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == "plain"
+    assert DeepSeekDirectService._read_sse(_StubResponse(lines)) == ("plain", "")
 
 
 def test_describe_json_error_reads_code_and_biz_msg() -> None:

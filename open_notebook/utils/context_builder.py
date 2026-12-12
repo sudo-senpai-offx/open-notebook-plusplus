@@ -49,9 +49,13 @@ def format_source_context(context_data: Dict[str, Any]) -> str:
             if isinstance(source, dict):
                 context_parts.append(f"**Source ID:** {source.get('id', 'Unknown')}")
                 context_parts.append(f"**Title:** {source.get('title', 'No title')}")
+                canonical_text = source.get("canonical_text")
                 full_text = source.get("full_text")
-                if isinstance(full_text, str) and full_text.strip():
-                    context_parts.append(f"**Content:**\n{full_text}")
+                # Prefer canonical.md (LLM-canonicalized, 100% context) over raw
+                # extracted text for Source Chat.
+                source_text = canonical_text if isinstance(canonical_text, str) and canonical_text.strip() else full_text
+                if isinstance(source_text, str) and source_text.strip():
+                    context_parts.append(f"**Content:**\n{source_text}")
                 else:
                     context_parts.append(
                         "**Content:**\n[Source text is unavailable in this context.]"
@@ -140,7 +144,13 @@ def _truncate_source_to_token_budget(
         return source_context, False
 
     full_text = source_context.get("full_text")
-    if not isinstance(full_text, str) or not full_text.strip():
+    canonical_text = source_context.get("canonical_text")
+    source_text = (
+        canonical_text
+        if isinstance(canonical_text, str) and canonical_text.strip()
+        else full_text
+    )
+    if not isinstance(source_text, str) or not source_text.strip():
         return None, False
 
     def candidate(prefix: str) -> Dict[str, Any]:

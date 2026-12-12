@@ -1,9 +1,11 @@
 import axios, { AxiosResponse } from 'axios'
-import { getApiUrl } from '@/lib/config'
 import { getAuthToken } from '@/lib/auth-token'
 
-// API client with runtime-configurable base URL
-// The base URL is fetched from the API config endpoint on first request
+// API client with same-origin base URL.
+// All requests go to /api/* on the same origin as the frontend (Next.js on
+// port 8502). Next.js rewrites proxy /api/* to the FastAPI backend
+// (http://localhost:5055/api/*) server-side, eliminating CORS and
+// cross-origin port mismatch.
 //
 // Request timeout defaults to 10 minutes (600000ms) to accommodate slow LLM
 // operations (transformations, insights, synchronous chat) on slower hardware
@@ -24,6 +26,7 @@ const apiTimeout = Number.isFinite(parsedTimeout) && parsedTimeout >= 0
 export const API_TIMEOUT_MS = apiTimeout
 
 export const apiClient = axios.create({
+  baseURL: '/api',
   timeout: apiTimeout,
   headers: {
     'Content-Type': 'application/json',
@@ -31,14 +34,8 @@ export const apiClient = axios.create({
   withCredentials: false,
 })
 
-// Request interceptor to add base URL and auth header
-apiClient.interceptors.request.use(async (config) => {
-  // Set the base URL dynamically from runtime config
-  if (!config.baseURL) {
-    const apiUrl = await getApiUrl()
-    config.baseURL = `${apiUrl}/api`
-  }
-
+// Request interceptor to add auth header and content-type handling.
+apiClient.interceptors.request.use((config) => {
   const token = getAuthToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`

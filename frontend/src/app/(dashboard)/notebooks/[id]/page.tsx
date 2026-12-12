@@ -6,7 +6,9 @@ import { AppShell } from '@/components/layout/AppShell'
 import { NotebookHeader } from '../components/NotebookHeader'
 import { SourcesColumn } from '../components/SourcesColumn'
 import { NotesColumn } from '../components/NotesColumn'
+import { ReviewQueue } from '@/components/review/ReviewQueue'
 import { FlashcardColumn } from '../components/FlashcardColumn'
+import { GenerateCardsDialog } from '@/components/flashcards/GenerateCardsDialog'
 import { ChatColumn } from '../components/ChatColumn'
 import { GraphVisualization } from '../components/GraphVisualization'
 import { SearchHistorySidebar } from '../../../../components/notebooks/SearchHistorySidebar'
@@ -18,8 +20,8 @@ import { useNotebookColumnsStore } from '@/lib/stores/notebook-columns-store'
 import { useIsDesktop } from '@/lib/hooks/use-media-query'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { cn } from '@/lib/utils'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { FileText, StickyNote, MessageSquare, Link, BookOpen } from 'lucide-react'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { FileText, StickyNote, MessageSquare, Link, Edit, Timer } from 'lucide-react'
 import {
   applyBulkSourceContext,
   applyBulkNoteContext,
@@ -54,7 +56,8 @@ export default function NotebookPage() {
   const { sourcesCollapsed, notesCollapsed, flashcardsCollapsed } = useNotebookColumnsStore()
   const isDesktop = useIsDesktop()
 
-  const [mobileActiveTab, setMobileActiveTab] = useState<'sources' | 'notes' | 'chat' | 'graph' | 'flashcards' | 'search-history'>('chat')
+  const [mobileActiveTab, setMobileActiveTab] = useState<'sources' | 'notes' | 'chat' | 'learn' | 'focus'>('chat')
+  const [mobileLearnTab, setMobileLearnTab] = useState<'cards' | 'review' | 'analytics'>('cards')
 
   const [contextSelections, setContextSelections] = useState<ContextSelections>({
     sources: {},
@@ -64,6 +67,8 @@ export default function NotebookPage() {
   const [sourceContextDefault, setSourceContextDefault] = useState<SourceContextDefault>('include')
   const [noteContextDefault, setNoteContextDefault] = useState<NoteContextDefault>('include')
   const [searchHistoryOpen, setSearchHistoryOpen] = useState(false)
+  const [generateDialogOpen, setGenerateDialogOpen] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
 
   useEffect(() => {
     if (sources && sources.length > 0) {
@@ -142,17 +147,25 @@ export default function NotebookPage() {
               router.push(`/study/today?notebook_id=${encodeURIComponent(notebookId)}`)
             }}
             onGenerateCardsClick={() => {
-              // Navigate to review page to generate cards
-              router.push(`/review?notebook_id=${encodeURIComponent(notebookId)}`)
+              setGenerateDialogOpen(true)
             }}
           />
         </div>
+
+        <GenerateCardsDialog
+          open={generateDialogOpen}
+          onOpenChange={setGenerateDialogOpen}
+          notebookId={notebookId}
+          onSuccess={() => {
+            setRefreshKey((k) => k + 1)
+          }}
+        />
 
         <div className="flex-1 p-6 pt-6 overflow-x-auto flex flex-col min-h-0">
           {!isDesktop && (
             <>
               <div className="lg:hidden mb-4">
-                <Tabs value={mobileActiveTab} onValueChange={(value) => setMobileActiveTab(value as "graph" | "sources" | "notes" | "chat" | "flashcards" | "search-history")}>
+                <Tabs value={mobileActiveTab} onValueChange={(value) => setMobileActiveTab(value as "sources" | "notes" | "chat" | "learn" | "focus")}>
                   <TabsList className="grid w-full grid-cols-5">
                     <TabsTrigger value="sources" className="gap-2">
                       <FileText className="h-4 w-4" />
@@ -166,17 +179,13 @@ export default function NotebookPage() {
                       <MessageSquare className="h-4 w-4" />
                       {t('common.chat')}
                     </TabsTrigger>
-                    <TabsTrigger value="graph" className="gap-2">
-                      <Link className="h-4 w-4" />
-                      {t('notebooks.graphView') || 'Graph'}
+                    <TabsTrigger value="learn" className="gap-2">
+                      <Edit className="h-4 w-4" />
+                      {t('notebooks.learn') || 'Learn'}
                     </TabsTrigger>
-                    <TabsTrigger value="flashcards" className="gap-2">
-                      <BookOpen className="h-4 w-4" />
-                      {t('flashcards.flashcards')}
-                    </TabsTrigger>
-                    <TabsTrigger value="search-history" className="gap-2">
-                      <Link className="h-4 w-4" />
-                      {t('common.searchHistory') || 'History'}
+                    <TabsTrigger value="focus" className="gap-2">
+                      <Timer className="h-4 w-4" />
+                      {t('navigation.focus') || 'Focus'}
                     </TabsTrigger>
                   </TabsList>
                 </Tabs>
@@ -216,29 +225,18 @@ export default function NotebookPage() {
                     sourcesLoading={sourcesLoading}
                   />
                 )}
-                {mobileActiveTab === 'graph' && (
-                  <GraphVisualization notebookId={notebookId} />
-                )}
-                {mobileActiveTab === 'flashcards' && (
-                  <FlashcardColumn
+                {mobileActiveTab === 'learn' && (
+                  <LearnTab
                     notebookId={notebookId}
-                    isLoading={sourcesLoading}
+                    notebook={notebook}
+                    activeSubTab={mobileLearnTab}
+                    onChange={setMobileLearnTab}
+                    onGenerateCards={() => setGenerateDialogOpen(true)}
+                    refreshKey={refreshKey}
                   />
                 )}
-                {mobileActiveTab === 'search-history' && (
-                  <SearchHistorySidebar
-                    open={true}
-                    onOpenChange={() => setMobileActiveTab('chat')}
-                    notebookId={notebookId}
-                    onRunSearch={(query) => {
-                      setMobileActiveTab('chat')
-                      router.push(`/search?notebook_id=${encodeURIComponent(notebookId)}&q=${encodeURIComponent(query)}`)
-                    }}
-                    onRunAsk={(question) => {
-                      setMobileActiveTab('chat')
-                      router.push(`/search?notebook_id=${encodeURIComponent(notebookId)}&q=${encodeURIComponent(question)}&mode=ask`)
-                    }}
-                  />
+                {mobileActiveTab === 'focus' && (
+                  <FocusTimerInline notebookId={notebookId} />
                 )}
               </div>
             </>
@@ -248,58 +246,28 @@ export default function NotebookPage() {
             'hidden lg:flex h-full min-h-0 gap-6 transition-all duration-150',
             'flex-row'
           )}>
-            <div className={cn(
-              'transition-all duration-150',
-              sourcesCollapsed ? 'w-12 flex-shrink-0' : 'flex-none basis-1/4'
-            )}>
-              <SourcesColumn
-                sources={sources}
-                isLoading={sourcesLoading}
-                notebookId={notebookId}
-                notebookName={notebook.name}
-                onRefresh={refetchSources}
-                contextSelections={contextSelections.sources}
-                onContextModeChange={handleSourceContextModeChange}
-                onBulkContextModeChange={handleBulkSourceContext}
-                hasNextPage={hasNextPage}
-                isFetchingNextPage={isFetchingNextPage}
-                fetchNextPage={fetchNextPage}
-              />
-            </div>
-
-            <div className={cn(
-              'transition-all duration-150',
-              notesCollapsed ? 'w-12 flex-shrink-0' : 'flex-none basis-1/4'
-            )}>
-              <NotesColumn
-                notes={notes}
-                isLoading={notesLoading}
-                notebookId={notebookId}
-                contextSelections={contextSelections.notes}
-                onContextModeChange={handleNoteContextModeChange}
-                onBulkContextModeChange={handleBulkNoteContext}
-              />
-            </div>
-
-            <div className={cn(
-              'transition-all duration-150',
-              flashcardsCollapsed ? 'w-12 flex-shrink-0' : 'flex-none basis-1/4'
-            )}>
-              <FlashcardColumn
-                notebookId={notebookId}
-                isLoading={sourcesLoading}
-              />
-            </div>
-
-            <div className="transition-all duration-150 flex-1 min-w-0 lg:pr-6 lg:-mr-6">
-              <ChatColumn
-                notebookId={notebookId}
-                contextSelections={contextSelections}
-                sources={sources}
-                sourcesLoading={sourcesLoading}
-              />
-            </div>
+          <div className="hidden lg:flex h-full min-h-0 flex-col">
+            <DesktopNotebookTabs
+              notebookId={notebookId}
+              sources={sources}
+              isLoading={sourcesLoading}
+              notes={notes}
+              notesLoading={notesLoading}
+              refetchSources={refetchSources}
+              hasNextPage={hasNextPage}
+              isFetchingNextPage={isFetchingNextPage}
+              fetchNextPage={fetchNextPage}
+              contextSelections={contextSelections}
+              onContextModeChange={handleSourceContextModeChange}
+              onBulkContextModeChange={handleBulkSourceContext}
+              handleNoteContextModeChange={handleNoteContextModeChange}
+              onBulkNoteContext={handleBulkNoteContext}
+              notebook={notebook}
+              onGenerateCards={() => setGenerateDialogOpen(true)}
+              refreshKey={refreshKey}
+            />
           </div>
+        </div>
         </div>
 
         <SearchHistorySidebar
@@ -317,5 +285,210 @@ export default function NotebookPage() {
         />
       </div>
     </AppShell>
+  )
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// DesktopNotebookTabs — 5-tab notebook interface (Sources | Notes | Chat | Learn | Focus)
+// ════════════════════════════════════════════════════════════════════════════
+
+interface DesktopNotebookTabsProps {
+  notebookId: string
+  sources: any
+  isLoading: boolean
+  notes: any
+  notesLoading: boolean
+  refetchSources: () => void
+  hasNextPage: boolean
+  isFetchingNextPage: boolean
+  fetchNextPage: (() => void) | undefined
+  contextSelections: any
+  onContextModeChange: any
+  onBulkContextModeChange: any
+  handleNoteContextModeChange: any
+  onBulkNoteContext: any
+  notebook?: any
+  onGenerateCards?: () => void
+  refreshKey?: number
+}
+
+function DesktopNotebookTabs({
+  notebookId,
+  sources,
+  isLoading,
+  notes,
+  notesLoading,
+  refetchSources,
+  hasNextPage,
+  isFetchingNextPage,
+  fetchNextPage,
+  contextSelections,
+  onContextModeChange,
+  onBulkContextModeChange,
+  handleNoteContextModeChange,
+  onBulkNoteContext,
+  notebook,
+  onGenerateCards,
+  refreshKey = 0,
+}: DesktopNotebookTabsProps) {
+  const { t } = useTranslation()
+  const [tab, setTab] = useState<'sources' | 'notes' | 'chat' | 'learn' | 'focus'>('sources')
+  const [learnTab, setLearnTab] = useState<'cards' | 'review' | 'analytics'>('cards')
+
+  return (
+    <div className="flex-1 min-w-0">
+      <Tabs value={tab} onValueChange={(v) => setTab(v as any)}>
+        <TabsList className="grid w-full grid-cols-5 border-b">
+          <TabsTrigger value="sources" className="gap-2 px-4 py-3">
+            <FileText className="h-4 w-4 mr-2" />
+            {t('navigation.sources')}
+          </TabsTrigger>
+          <TabsTrigger value="notes" className="gap-2 px-4 py-3">
+            <StickyNote className="h-4 w-4 mr-2" />
+            {t('common.notes')}
+          </TabsTrigger>
+          <TabsTrigger value="chat" className="gap-2 px-4 py-3">
+            <MessageSquare className="h-4 w-4 mr-2" />
+            {t('common.chat')}
+          </TabsTrigger>
+          <TabsTrigger value="learn" className="gap-2 px-4 py-3">
+            <Edit className="h-4 w-4 mr-2" />
+            {t('notebooks.learn') || 'Learn'}
+          </TabsTrigger>
+          <TabsTrigger value="focus" className="gap-2 px-4 py-3">
+            <Timer className="h-4 w-4 mr-2" />
+            {t('navigation.focus') || 'Focus'}
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="sources" className="p-4">
+          <SourcesColumn
+            sources={sources}
+            isLoading={isLoading}
+            notebookId={notebookId}
+            notebookName=""
+            onRefresh={refetchSources}
+            contextSelections={contextSelections.sources}
+            onContextModeChange={onContextModeChange}
+            onBulkContextModeChange={onBulkContextModeChange}
+            hasNextPage={hasNextPage}
+            isFetchingNextPage={isFetchingNextPage}
+            fetchNextPage={fetchNextPage}
+          />
+        </TabsContent>
+
+        <TabsContent value="notes" className="p-4">
+          <NotesColumn
+            notes={notes}
+            isLoading={notesLoading}
+            notebookId={notebookId}
+            contextSelections={contextSelections.notes}
+            onContextModeChange={handleNoteContextModeChange}
+            onBulkContextModeChange={onBulkNoteContext}
+          />
+        </TabsContent>
+
+        <TabsContent value="chat" className="p-4">
+          <ChatColumn
+            notebookId={notebookId}
+            contextSelections={contextSelections}
+            sources={sources}
+            sourcesLoading={isLoading}
+          />
+        </TabsContent>
+
+        <TabsContent value="learn" className="p-4">
+          <LearnTab
+            notebookId={notebookId}
+            notebook={notebook}
+            activeSubTab={learnTab}
+            onChange={setLearnTab}
+            onGenerateCards={onGenerateCards}
+            refreshKey={refreshKey}
+          />
+        </TabsContent>
+
+        <TabsContent value="focus" className="p-4">
+          <FocusTimerInline notebookId={notebookId} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  )
+}
+
+function LearnTab({
+  notebookId,
+  notebook,
+  activeSubTab,
+  onChange,
+  onGenerateCards,
+  refreshKey = 0,
+}: {
+  notebookId: string
+  notebook?: any
+  activeSubTab: 'cards' | 'review' | 'analytics'
+  onChange: (v: 'cards' | 'review' | 'analytics') => void
+  onGenerateCards?: () => void
+  refreshKey?: number
+}) {
+  const { t } = useTranslation()
+
+  return (
+    <div className="flex-1 min-w-0">
+      <div className="flex items-center gap-2 mb-4 border-b pb-2">
+        <Tabs value={activeSubTab} onValueChange={(v) => onChange(v as any)}>
+          <TabsList className="grid w-full grid-cols-3 border-b">
+            <TabsTrigger value="cards" className="px-4 py-2 text-sm">
+              {t('flashcards.flashcards') || 'Cards'}
+            </TabsTrigger>
+            <TabsTrigger value="review" className="px-4 py-2 text-sm">
+              {t('review.queue') || 'Review'}
+            </TabsTrigger>
+            <TabsTrigger value="analytics" className="px-4 py-2 text-sm">
+              {t('flashcards.analyticsTab') || 'Analytics'}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
+
+      {activeSubTab === 'cards' && (
+        <div className="p-4">
+          <FlashcardColumn
+            notebookId={notebookId}
+            notebook={notebook}
+            isLoading={false}
+            onGenerateCards={onGenerateCards}
+            refreshKey={refreshKey}
+          />
+        </div>
+      )}
+      {activeSubTab === 'review' && (
+        <div className="p-4 max-w-3xl">
+          <ReviewQueue notebookId={notebookId} />
+        </div>
+      )}
+      {activeSubTab === 'analytics' && (
+        <div className="p-4 max-w-3xl">
+          <p className="text-muted-foreground text-sm">
+            {t('flashcards.analyticsTab') || 'Analytics'} — due breakdown, retention, forecast.
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function FocusTimerInline({ notebookId }: { notebookId: string }) {
+  const { t } = useTranslation()
+  return (
+    <div className="p-4 max-w-md">
+      <h2 className="text-sm font-medium mb-4">{t('navigation.focus') || 'Focus'}</h2>
+      <p className="text-muted-foreground text-sm">
+        Pomodoro timer for focused review sessions. Start a session before grading cards.
+      </p>
+      <div className="pt-4">
+        <p className="text-xs text-muted-foreground">{t('focus.enterFocusMode') || 'Enter Focus Mode'}</p>
+      </div>
+    </div>
   )
 }

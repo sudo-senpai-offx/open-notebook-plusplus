@@ -26,15 +26,11 @@ import { LanguageToggle } from '@/components/common/LanguageToggle'
 import type { TFunction } from 'i18next'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { Separator } from '@/components/ui/separator'
+import { Badge } from '@/components/ui/badge'
 import {
   Book,
   Search,
-  Mic,
   Bot,
-  Brain,
-  Timer,
-  GraduationCap,
-  BarChart3,
   Shuffle,
   Settings,
   LogOut,
@@ -43,54 +39,52 @@ import {
   FileText,
   Plus,
   Command,
-  Edit,
-  Zap,
   Share2,
-  Speaker,
-  BookOpen,
-  Inbox,
-  PenTool,
 } from 'lucide-react'
 
-const getNavigation = (t: TFunction) => [
+interface NavItem {
+  name: string
+  href: string
+  icon?: React.ComponentType<any>
+  iconClass?: string
+  disabled?: boolean
+  badge?: string
+}
+
+interface NavSection {
+  title: string
+  items: NavItem[]
+}
+
+const getNavigation = (t: TFunction): NavSection[] => [
   {
-    title: t('navigation.collect'),
-    items: [
-      { name: t('navigation.sources'), href: '/sources', icon: FileText, iconClass: 'text-sage' },
-    ],
-  },
-  {
-    title: t('navigation.process'),
+    title: t('navigation.workspace'),
     items: [
       { name: t('navigation.notebooks'), href: '/notebooks', icon: Book, iconClass: 'text-teal' },
-      { name: t('navigation.askAndSearch'), href: '/search', icon: Search, iconClass: undefined },
+      { name: t('navigation.search'), href: '/search', icon: Search, iconClass: undefined },
     ],
   },
   {
-    title: t('navigation.create'),
+    title: t('navigation.creation'),
     items: [
-      { name: t('navigation.flashcards'), href: '/flashcards', icon: Edit, iconClass: undefined },
-      { name: t('navigation.podcasts'), href: '/podcasts', icon: Mic, iconClass: 'text-mauve' },
-      { name: t('navigation.training'), href: '/training', icon: Brain, iconClass: undefined },
-      { name: t('navigation.focus'), href: '/focus', icon: Timer, iconClass: undefined },
-      { name: t('navigation.review'), href: '/review', icon: GraduationCap, iconClass: undefined },
-      { name: t('navigation.study'), href: '/study', icon: BarChart3, iconClass: undefined },
-      { name: t('navigation.social'), href: '/social', icon: Share2, iconClass: undefined },
-      { name: t('navigation.inbox'), href: '/inbox', icon: Inbox, iconClass: undefined },
-      { name: t('navigation.voicePacks'), href: '/voice-packs', icon: Speaker, iconClass: undefined },
-      { name: t('navigation.storytelling'), href: '/storytelling', icon: BookOpen, iconClass: undefined },
-      { name: t('navigation.styleScorer'), href: '/style-scorer', icon: PenTool, iconClass: undefined },
-    ],
-  },
-  {
-    title: t('navigation.manage'),
-    items: [
-      { name: t('navigation.models'), href: '/settings/models', icon: Bot, iconClass: undefined },
+      { name: t('navigation.dashboard'), href: '/dashboard', icon: Share2, iconClass: undefined, badge: 'New' },
       { name: t('navigation.transformations'), href: '/transformations', icon: Shuffle, iconClass: undefined },
-      { name: t('navigation.settings'), href: '/settings', icon: Settings, iconClass: undefined },
+      { name: t('navigation.podcasts'), href: '/podcasts', disabled: true, badge: 'Coming soon' },
+
+      { name: t('navigation.storytelling'), href: '/storytelling', disabled: true, badge: 'Coming soon' },
+      { name: t('navigation.styleScorer'), href: '/style-scorer', disabled: true, badge: 'Coming soon' },
+      { name: t('navigation.training'), href: '/training', disabled: true, badge: 'Coming soon' },
+      { name: t('navigation.socials'), href: '/socials', disabled: true, badge: 'Coming soon' },
     ],
   },
-] as const
+  {
+    title: t('navigation.settings'),
+    items: [
+      { name: t('navigation.settings'), href: '/settings', icon: Settings, iconClass: undefined },
+      { name: t('navigation.models'), href: '/settings/models', icon: Bot, iconClass: undefined },
+    ],
+  },
+]
 
 // The tri-hue mark recomposed in the owned palette: fern / gold / teal.
 function LogoPebbles({ className }: { className?: string }) {
@@ -275,7 +269,7 @@ export function AppSidebar({ alwaysExpanded = false, onNavigate }: AppSidebarPro
                   }}
                   className="gap-2"
                 >
-                   <Mic className="h-4 w-4" />
+                   <Share2 className="h-4 w-4" />
                   {t('common.podcast')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -296,18 +290,49 @@ export function AppSidebar({ alwaysExpanded = false, onNavigate }: AppSidebarPro
 
                 {section.items.map((item) => {
                   const isActive = item.href === activeHref
+                  const isDisabled = !!item.disabled
+                  const Icon = item.icon
+                  const buttonContent = (
+                    <>
+                      {Icon && (
+                        <Icon
+                          className={cn(
+                            'h-4 w-4 opacity-85',
+                            item.iconClass,
+                            isDisabled && 'opacity-50'
+                          )}
+                        />
+                      )}
+                      {!isCollapsed && (
+                        <>
+                          <span className={isDisabled ? 'opacity-50' : ''}>
+                            {item.name}
+                          </span>
+                          {item.badge && (
+                            <Badge
+                              variant="secondary"
+                              className="ml-auto text-[10px]"
+                            >
+                              {item.badge}
+                            </Badge>
+                          )}
+                        </>
+                      )}
+                    </>
+                  )
                   const button = (
                     <Button
                       variant="ghost"
                       className={cn(
                         'w-full gap-2.5 text-[13px] font-medium text-sidebar-foreground/80 sidebar-menu-item relative',
+                        isDisabled && 'opacity-50 cursor-not-allowed',
                         isActive &&
                           'bg-popover font-semibold text-sidebar-foreground ring-1 ring-inset ring-border before:absolute before:-left-1.5 before:top-[7px] before:bottom-[7px] before:w-[3px] before:rounded-[2px] before:bg-fern',
                         isCollapsed ? 'justify-center px-2' : 'justify-start'
                       )}
+                      disabled={isDisabled}
                     >
-                      <item.icon className={cn('h-4 w-4 opacity-85', item.iconClass)} />
-                      {!isCollapsed && <span>{item.name}</span>}
+                      {buttonContent}
                     </Button>
                   )
 
@@ -315,9 +340,13 @@ export function AppSidebar({ alwaysExpanded = false, onNavigate }: AppSidebarPro
                     return (
                       <Tooltip key={item.name}>
                         <TooltipTrigger asChild>
-                          <Link href={item.href} onClick={onNavigate}>
-                            {button}
-                          </Link>
+                          {isDisabled ? (
+                            <span>{button}</span>
+                          ) : (
+                            <Link href={item.href} onClick={onNavigate}>
+                              {button}
+                            </Link>
+                          )}
                         </TooltipTrigger>
                         <TooltipContent side="right">{item.name}</TooltipContent>
                       </Tooltip>
@@ -326,7 +355,7 @@ export function AppSidebar({ alwaysExpanded = false, onNavigate }: AppSidebarPro
 
                   return (
                     <Link key={item.name} href={item.href} onClick={onNavigate}>
-                      {button}
+                      {isDisabled ? <span>{button}</span> : button}
                     </Link>
                   )
                 })}

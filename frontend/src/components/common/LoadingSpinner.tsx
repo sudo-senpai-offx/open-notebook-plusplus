@@ -17,6 +17,7 @@ export function LoadingSpinner({ className, size = 'md' }: LoadingSpinnerProps) 
     <Loader2 
       data-testid="loading-spinner"
       className={cn('animate-spin', sizeClasses[size], className)} 
+      suppressHydrationWarning
     />
   )
 }

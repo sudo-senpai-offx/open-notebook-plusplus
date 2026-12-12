@@ -171,6 +171,12 @@ class AsyncMigrationManager:
             AsyncMigration.from_file(
                 "open_notebook/database/migrations/5.bulk_operations.surrealql"
             ),  # index 4 -> version 5 (bulk_operation table for undo support)
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/6.notebook_card_range.surrealql"
+            ),  # index 5 -> version 6 (notebook card generation range)
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/7.vault_deleted_reason.surrealql"
+            ),  # index 6 -> version 7 (vault deleted_reason field)
         ]
         self.down_migrations = [
             # Down migrations for the baseline are not supported (baseline is
@@ -187,6 +193,12 @@ class AsyncMigrationManager:
             AsyncMigration.from_file(
                 "open_notebook/database/migrations/5.bulk_operations_down.surrealql"
             ),  # index 4 -> version 5 down
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/6.notebook_card_range_down.surrealql"
+            ),  # index 5 -> version 6 down
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/7.vault_deleted_reason_down.surrealql"
+            ),  # index 6 -> version 7 down
         ]
         self.runner = AsyncMigrationRunner(
             up_migrations=self.up_migrations,

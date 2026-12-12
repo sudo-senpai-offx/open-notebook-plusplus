@@ -695,9 +695,14 @@ async def export_apkg(deck: str = Query(default="OpenNotebook")):
 
 
 @router.post("/flashcards/{card_id}/tombstone")
-async def tombstone_card(card_id: str):
-    """Exclude an approved card from reviews/exports. Anki-side copies must
-    be deleted manually (stated in the UI copy, not enforced here)."""
+async def tombstone_card(card_id: str, reason: Optional[str] = None):
+    """Exclude an approved card from reviews/exports and move to the vault.
+
+    Sets status='tombstoned' and deleted_at=now() so the card appears in
+    /api/vault. Anki-side copies must be deleted manually (stated in the
+    UI copy, not enforced here). The card can be restored within 30 days
+    via POST /api/vault/{card_id}/restore before hard pruning.
+    """
     card = await _load_or_404(card_id)
     if card.status != "approved":
         raise HTTPException(status_code=409, detail="Only approved cards tombstone")
@@ -717,6 +722,8 @@ async def tombstone_card(card_id: str):
             )
     try:
         card.status = "tombstoned"
+        card.deleted_at = datetime.now(timezone.utc)
+        card.deleted_reason = reason
         await card.save()
         return _response(card)
     except InvalidInputError as e:
@@ -1047,3 +1054,174 @@ async def generate_cards(request: FlashcardGenerateRequest):
             count=0,
             error=f"Flashcard generation failed: {e}",
         )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Vault — soft-deleted cards with 30-day auto-prune
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+class VaultCardResponse(BaseModel):
+    id: str
+    source_id: Optional[str]
+    notebook_id: Optional[str]
+    front: Optional[str]
+    back: Optional[str]
+    cloze_text: Optional[str]
+    status: str
+    deleted_at: Optional[str]
+    deleted_reason: Optional[str]
+    updated: str
+
+
+class RestoreCardRequest(BaseModel):
+    reason: Optional[str] = Field(
+        None, description="Optional reason for restoring the card"
+    )
+
+
+@router.get("/vault", response_model=List[VaultCardResponse])
+async def list_vault(
+    notebook_id: Optional[str] = Query(
+        None, description="Filter vault cards by notebook ID"
+    ),
+    limit: int = Query(default=100, le=500, description="Max vault cards to return"),
+):
+    """List soft-deleted (tombstoned) cards in the vault.
+
+    Returns cards where status='tombstoned' AND deleted_at IS NOT NULL.
+    These cards are hidden from review queues and exports but can be
+    restored within 30 days before hard pruning.
+    """
+    try:
+        clauses = ["status = 'tombstoned'", "deleted_at IS NOT NONE"]
+        params: Dict[str, Any] = {}
+
+        if notebook_id:
+            nb_rid = ensure_record_id(notebook_id)
+            clauses.append("notebook_id = $nid")
+            params["nid"] = nb_rid
+
+        where_clause = " AND ".join(clauses)
+        query = f"""
+            SELECT id, source_id, notebook_id, front, back, cloze_text,
+                   status, deleted_at, deleted_reason, updated
+            FROM flashcard
+            WHERE {where_clause}
+            ORDER BY deleted_at DESC
+            LIMIT $limit
+        """
+        params["limit"] = limit
+
+        rows = await repo_query(query, params) or []
+
+        return [
+            VaultCardResponse(
+                id=str(r.get("id", "")),
+                source_id=r.get("source_id"),
+                notebook_id=str(r.get("notebook_id")) if r.get("notebook_id") else None,
+                front=r.get("front"),
+                back=r.get("back"),
+                cloze_text=r.get("cloze_text"),
+                status=r.get("status"),
+                deleted_at=str(r.get("deleted_at")) if r.get("deleted_at") else None,
+                deleted_reason=r.get("deleted_reason"),
+                updated=str(r.get("updated", "")),
+            )
+            for r in rows
+        ]
+    except OpenNotebookError:
+        raise
+    except Exception as e:
+        logger.warning(f"vault list failed: {e}")
+        raise HTTPException(status_code=500, detail="Failed to list vault cards")
+
+
+@router.post("/vault/{card_id}/restore", response_model=VaultCardResponse)
+async def restore_card(card_id: str, request: RestoreCardRequest = RestoreCardRequest()):
+    """Restore a soft-deleted card from the vault.
+
+    Sets deleted_at=NULL, cleared deleted_reason, and returns status to
+    'approved' so the card re-enters the review queue.
+    """
+    card = await _load_or_404(card_id)
+    if card.status != "tombstoned":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Only tombstoned cards can be restored (current status: {card.status})",
+        )
+    # Lock check
+    notebook_id = getattr(card, "notebook_id", None)
+    if notebook_id is not None:
+        if hasattr(notebook_id, "table_name"):
+            notebook_id = f"{notebook_id.table_name}:{notebook_id.record_id}"
+        else:
+            notebook_id = str(notebook_id)
+        nb = await Notebook.get(notebook_id)
+        if nb and nb.status == "locked":
+            raise HTTPException(
+                status_code=403,
+                detail="Notebook is locked — card edits blocked. Unlock in notebook settings.",
+            )
+    try:
+        card.deleted_at = None
+        card.deleted_reason = None
+        card.status = "approved"
+        await card.save()
+        return VaultCardResponse(
+            id=str(card.id),
+            source_id=card.source_id,
+            notebook_id=str(card.notebook_id) if card.notebook_id else None,
+            front=card.front,
+            back=card.back,
+            cloze_text=card.cloze_text,
+            status=card.status,
+            deleted_at=None,
+            deleted_reason=None,
+            updated=str(card.updated),
+        )
+    except InvalidInputError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except OpenNotebookError:
+        raise
+    except Exception as e:
+        logger.warning(f"flashcard restore failed: {e}")
+        raise HTTPException(status_code=500, detail="Failed to restore card")
+
+
+@router.post("/vault/prune")
+async def prune_vault(days: int = Query(default=30, ge=1, le=365)):
+    """Hard-delete vault cards older than N days.
+
+    Cards with status='tombstoned' AND deleted_at < now() - N days are
+    permanently removed. Returns the count of pruned cards.
+    """
+    try:
+        from datetime import datetime, timedelta, timezone
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        # Count cards to prune first
+        to_prune = await repo_query(
+            """
+            SELECT id FROM flashcard
+            WHERE status = 'tombstoned'
+            AND deleted_at < <datetime>$cutoff
+            """,
+            {"cutoff": cutoff},
+        ) or []
+        count = len(to_prune)
+        if count:
+            await repo_query(
+                """
+                DELETE FROM flashcard
+                WHERE status = 'tombstoned'
+                AND deleted_at < <datetime>$cutoff
+                """,
+                {"cutoff": cutoff},
+            )
+        logger.info(f"Vault prune: hard-deleted {count} cards older than {days} days")
+        return {"pruned": count, "days": days}
+    except OpenNotebookError:
+        raise
+    except Exception as e:
+        logger.warning(f"vault prune failed: {e}")
+        raise HTTPException(status_code=500, detail="Failed to prune vault")

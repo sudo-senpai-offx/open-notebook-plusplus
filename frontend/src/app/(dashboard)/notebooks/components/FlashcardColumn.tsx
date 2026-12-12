@@ -7,19 +7,29 @@ import { reviewApi } from '@/lib/api/review'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { BookOpen, Play } from 'lucide-react'
+import { BookOpen, Play, Zap } from 'lucide-react'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { EmptyState } from '@/components/common/EmptyState'
 import { CollapsibleColumn, createCollapseButton } from '@/components/notebooks/CollapsibleColumn'
 import { useNotebookColumnsStore } from '@/lib/stores/notebook-columns-store'
 import { useTranslation } from '@/lib/hooks/use-translation'
+import type { NotebookResponse } from '@/lib/types/api'
 
 interface FlashcardColumnProps {
   notebookId: string
+  notebook?: NotebookResponse
   isLoading?: boolean
+  onGenerateCards?: () => void
+  refreshKey?: number
 }
 
-export function FlashcardColumn({ notebookId, isLoading = false }: FlashcardColumnProps) {
+export function FlashcardColumn({
+  notebookId,
+  notebook,
+  isLoading = false,
+  onGenerateCards,
+  refreshKey = 0,
+}: FlashcardColumnProps) {
   const { t } = useTranslation()
   const router = useRouter()
   const [cards, setCards] = useState<DueCard[]>([])
@@ -47,12 +57,17 @@ export function FlashcardColumn({ notebookId, isLoading = false }: FlashcardColu
 
   useEffect(() => {
     void fetchCards()
-  }, [fetchCards])
+  }, [fetchCards, refreshKey])
 
   const dueCount = cards.length
+  const hasSources = notebook ? (notebook.source_count ?? 0) > 0 : false
 
   const handleStudyClick = () => {
     router.push(`/review?notebook_id=${encodeURIComponent(notebookId)}`)
+  }
+
+  const handleGenerateCardsClick = () => {
+    onGenerateCards?.()
   }
 
   return (
@@ -80,15 +95,28 @@ export function FlashcardColumn({ notebookId, isLoading = false }: FlashcardColu
                   {t('flashcards.due', { count: dueCount })}
                 </Badge>
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleStudyClick}
-                disabled={dueCount === 0}
-              >
-                <Play className="h-3.5 w-3.5 mr-1.5" />
-                {t('flashcards.studyNow') || 'Study Now'}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleStudyClick}
+                  disabled={dueCount === 0}
+                >
+                  <Play className="h-3.5 w-3.5 mr-1.5" />
+                  {t('flashcards.studyNow') || 'Study Now'}
+                </Button>
+                {hasSources && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleGenerateCardsClick}
+                    className="hidden sm:block"
+                  >
+                    <Zap className="h-3.5 w-3.5 mr-1.5" />
+                    {t('flashcards.generateCards') || 'Generate Cards'}
+                  </Button>
+                )}
+              </div>
             </div>
           </CardHeader>
 

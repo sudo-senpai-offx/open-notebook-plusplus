@@ -21,6 +21,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ChevronUp, ChevronDown, RefreshCw, Key, ShieldAlert, AlertCircle } from 'lucide-react'
 import { useTranslation } from '@/lib/hooks/use-translation'
 
+const SECTION_0 = 'section0'
 const SECTION_1 = 'section1'
 const SECTION_2 = 'section2'
 const SECTION_3 = 'section3'
@@ -41,6 +42,7 @@ export function SettingsForm() {
   const updateSettings = useUpdateSettings()
 
   const [health, setHealth] = useState<ProviderHealth[]>([])
+  const [providerInfo, setProviderInfo] = useState<{ name: string; required_env: string[] }[]>([])
   const [healthLoading, setHealthLoading] = useState(false)
   const [activeSection, setActiveSection] = useState(SECTION_1)
   const [formData, setFormData] = useState<Record<string, unknown>>({})
@@ -50,10 +52,19 @@ export function SettingsForm() {
     const loadHealth = async () => {
       setHealthLoading(true)
       try {
-        const data = await providersApi.health()
-        if (mounted) setHealth(data)
+        const healthData = await providersApi.health()
+        if (mounted) setHealth(healthData)
       } catch {
         if (mounted) setHealth([])
+      }
+      try {
+        const infoData = await providersApi.list()
+        if (mounted)
+          setProviderInfo(
+            infoData.map((p) => ({ name: p.name, required_env: p.required_env ?? [] }))
+          )
+      } catch {
+        if (mounted) setProviderInfo([])
       } finally {
         if (mounted) setHealthLoading(false)
       }
@@ -109,6 +120,7 @@ export function SettingsForm() {
   }
 
   const sectionLabels: Record<string, string> = {
+    [SECTION_0]: t('sectionProcessingMode'),
     [SECTION_1]: t('sectionProvidersRouting'),
     [SECTION_2]: t('sectionContextPreprocessing'),
     [SECTION_3]: t('sectionLearningGeneration'),
@@ -121,6 +133,9 @@ export function SettingsForm() {
       className="space-y-6"
       data-testid="settings-form"
     >
+      {/* Processing Mode — always visible at top (prominent per Q6) */}
+      <ProcessingModeSection settings={settings} registerChange={registerChange} />
+
       <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
         {[SECTION_1, SECTION_2, SECTION_3, SECTION_4].map((key) => (
           <Button
@@ -137,7 +152,7 @@ export function SettingsForm() {
       </div>
 
       {activeSection === SECTION_1 && (
-        <Section1 settings={settings} health={health} healthLoading={healthLoading} registerChange={registerChange} />
+        <Section1 settings={settings} health={health} providerInfo={providerInfo} healthLoading={healthLoading} registerChange={registerChange} />
       )}
       {activeSection === SECTION_2 && <Section2 settings={settings} registerChange={registerChange} />}
       {activeSection === SECTION_3 && <Section3 settings={settings} registerChange={registerChange} />}
@@ -156,9 +171,10 @@ export function SettingsForm() {
    Section 1 — Providers & Routing
    ═════════════════════════════════════════════════════════════════════ */
 
-function Section1({ settings, health, healthLoading, registerChange }: {
+function Section1({ settings, health, providerInfo, healthLoading, registerChange }: {
   settings: SettingsResponse | undefined
   health: ProviderHealth[]
+  providerInfo: { name: string; required_env: string[] }[]
   healthLoading: boolean
   registerChange: (field: string, value: unknown) => void
 }) {
@@ -209,20 +225,32 @@ function Section1({ settings, health, healthLoading, registerChange }: {
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-            {health.map((p) => (
-              <div key={p.provider_id} className="border rounded-lg p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium capitalize">{p.provider_id}</span>
-                  <Badge variant={p.available ? 'default' : 'destructive'} className="text-xs">
-                    {p.available ? t('healthStripAvailable') : t('healthStripUnavailable')}
-                  </Badge>
-                </div>
-                <div className="flex items-center justify-between text-xs text-muted-foreground mb-1">
-                  <span>{t('healthStripCredentials')}</span>
-                  <Badge variant={p.credentials_configured ? 'default' : 'secondary'} className="text-xs">
-                    {p.credentials_configured ? t('labelConfigured') : t('labelNotConfigured')}
-                  </Badge>
-                </div>
+            {health.map((p) => {
+              const info = providerInfo.find((i) => i.name === p.provider_id)
+              const requiredEnv = info?.required_env
+              const isKnownZeroConfig = requiredEnv !== undefined && requiredEnv.length === 0
+              const credentialsOk = p.available && (isKnownZeroConfig || p.credentials_configured)
+              return (
+                <div key={p.provider_id} className="border rounded-lg p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium capitalize">{p.provider_id}</span>
+                    <Badge variant={p.available ? 'default' : 'destructive'} className="text-xs">
+                      {p.available ? t('healthStripAvailable') : t('healthStripUnavailable')}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-muted-foreground mb-1">
+                    <span>{t('healthStripCredentials')}</span>
+                    <Badge
+                      variant={credentialsOk ? 'default' : 'secondary'}
+                      className="text-xs"
+                    >
+                      {isKnownZeroConfig
+                        ? t('healthStripZeroConfig') || 'Zero-config (active)'
+                        : credentialsOk
+                        ? t('labelConfigured')
+                        : t('labelNotConfigured')}
+                    </Badge>
+                  </div>
                 <div className="flex items-center justify-between text-xs text-muted-foreground mb-1">
                   <span>{t('healthStripCircuitBreaker')}</span>
                   <span className="font-mono">{p.circuit_breaker}</span>
@@ -232,8 +260,8 @@ function Section1({ settings, health, healthLoading, registerChange }: {
                   <span className="font-mono">{p.rpm_remaining} / {p.rpm_limit}</span>
                 </div>
               </div>
-            ))}
-            {health.length === 0 && (
+              )})}
+              {health.length === 0 && (
               <div className="col-span-full text-sm text-muted-foreground text-center py-4">
                 {healthLoading ? t('common.loading') : t('common.error')}
               </div>
@@ -344,9 +372,183 @@ function Section1({ settings, health, healthLoading, registerChange }: {
           <RateLimitInputs health={health} settings={settings} registerChange={registerChange} />
         </CardContent>
       </Card>
+
+      {/* Category 3b — Provider Tiers */}
+      <Card className="space-y-4">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ShieldAlert className="h-5 w-5" />
+            {t('catProviderTiers')}
+          </CardTitle>
+          <CardDescription>{t('catProviderTiersDesc')}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <BooleanRow
+            label={t('labelTier2Enabled')}
+            field="tier_2_enabled"
+            defaultValue={true}
+            settings={s}
+            registerChange={registerChange}
+          />
+          <p className="text-xs text-muted-foreground">{t('labelTier2EnabledHelp')}</p>
+          <BooleanRow
+            label={t('labelTier3Enabled')}
+            field="tier_3_enabled"
+            defaultValue={true}
+            settings={s}
+            registerChange={registerChange}
+          />
+          <p className="text-xs text-muted-foreground">{t('labelTier3EnabledHelp')}</p>
+          <BooleanRow
+            label={t('labelPreferApiKeyProviders')}
+            field="prefer_api_key_providers"
+            defaultValue={false}
+            settings={s}
+            registerChange={registerChange}
+          />
+          <p className="text-xs text-muted-foreground">{t('labelPreferApiKeyProvidersHelp')}</p>
+        </CardContent>
+      </Card>
+
+      {/* Category 3c — Retry Behavior */}
+      <Card className="space-y-4">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <RefreshCw className="h-5 w-5" />
+            {t('catRetryBehavior')}
+          </CardTitle>
+          <CardDescription>{t('catRetryBehaviorDesc')}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <NumberInput
+            label={t('labelCloudRetryIntervalSeconds')}
+            field="cloud_retry_interval_seconds"
+            value={s['cloud_retry_interval_seconds'] as number | undefined}
+            registerChange={registerChange}
+          />
+          <p className="text-xs text-muted-foreground">{t('labelCloudRetryIntervalSecondsHelp')}</p>
+          <NumberInput
+            label={t('labelCloudRetryMaxMinutes')}
+            field="cloud_retry_max_minutes"
+            value={s['cloud_retry_max_minutes'] as number | undefined}
+            registerChange={registerChange}
+          />
+          <p className="text-xs text-muted-foreground">{t('labelCloudRetryMaxMinutesHelp')}</p>
+        </CardContent>
+      </Card>
+
+      {/* Category 3d — Vault Retention */}
+      <Card className="space-y-4">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ShieldAlert className="h-5 w-5" />
+            {t('catVaultRetention')}
+          </CardTitle>
+          <CardDescription>{t('catVaultRetentionDesc')}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <NumberInput
+            label={t('labelVaultRetentionDays')}
+            field="vault_retention_days"
+            value={s['vault_retention_days'] as number | undefined}
+            registerChange={registerChange}
+          />
+          <p className="text-xs text-muted-foreground">{t('labelVaultRetentionDaysHelp')}</p>
+        </CardContent>
+      </Card>
     </div>
   )
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   Processing Mode Section — standalone, always visible at top
+   ══════════════════════════════════════════════════════════════════════ */
+
+function ProcessingModeSection({ settings, registerChange }: {
+  settings: SettingsResponse | undefined
+  registerChange: (field: string, value: unknown) => void
+}) {
+  const { t } = useTranslation()
+  const s = settings as unknown as Record<string, unknown>
+
+  const currentMode = String(s['processing_mode'] ?? 'local_first_escalate')
+
+  const modes: { value: string; label: string; help: string }[] = [
+    {
+      value: 'cloud_first_immediate',
+      label: t('modeCloudFirstImmediate'),
+      help: t('modeCloudFirstImmediateHelp'),
+    },
+    {
+      value: 'cloud_first_wait',
+      label: t('modeCloudFirstWait'),
+      help: t('modeCloudFirstWaitHelp'),
+    },
+    {
+      value: 'local_only',
+      label: t('modeLocalOnly'),
+      help: t('modeLocalOnlyHelp'),
+    },
+    {
+      value: 'pause_on_cloud_fail',
+      label: t('modePauseOnCloudFail'),
+      help: t('modePauseOnCloudFailHelp'),
+    },
+    {
+      value: 'local_first_escalate',
+      label: t('modeLocalFirstEscalate'),
+      help: t('modeLocalFirstEscalateHelp'),
+    },
+  ]
+
+  return (
+    <Card className="space-y-4">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <AlertCircle className="h-5 w-5" />
+          {t('catProcessingMode')}
+        </CardTitle>
+        <CardDescription>{t('catProcessingModeDesc')}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="space-y-1">
+          <Label className="text-sm font-medium">{t('labelProcessingMode')}</Label>
+          <p className="text-xs text-muted-foreground">{t('labelProcessingModeHelp')}</p>
+        </div>
+        <div className="grid gap-2 md:grid-cols-2">
+          {modes.map((m) => (
+            <div
+              key={m.value}
+              className={`flex items-center gap-3 rounded-lg border p-3 transition-all ${
+                currentMode === m.value
+                  ? 'ring-2 ring-primary bg-primary/5'
+                  : 'bg-muted hover:bg-muted/50'
+              }`}
+            >
+              <input
+                type="radio"
+                name="processing_mode"
+                value={m.value}
+                data-testid={`mode-${m.value}`}
+                checked={currentMode === m.value}
+                onChange={() => registerChange('processing_mode', m.value)}
+                className="h-4 w-4 shrink-0 text-primary"
+              />
+              <div className="flex-1">
+                <span className="text-sm font-medium">{m.label}</span>
+                <p className="text-xs text-muted-foreground">{m.help}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   Section 2 — Context & Preprocessing
+   ═══════════════════════════════════════════════════════════════════════ */
 
 /* ══════════════════════════════════════════════════════════════════════
    Section 2 — Context & Preprocessing
@@ -826,6 +1028,7 @@ function NumberInput({ label, field, value, registerChange }: {
       <Label htmlFor={field} className="text-sm font-medium">{label}</Label>
       <Input
         id={field}
+        data-testid={`number-${field}`}
         type="number"
         value={inputValue}
         onChange={(e) => {
@@ -886,6 +1089,7 @@ function BooleanRow({ label, field, defaultValue, settings, registerChange }: {
       <Label htmlFor={field} className="text-sm font-medium">{label}</Label>
       <Checkbox
         id={field}
+        data-testid={`boolean-${field}`}
         checked={checked}
         onCheckedChange={(val) => {
           setChecked(Boolean(val))

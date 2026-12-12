@@ -67,6 +67,15 @@ class Notebook(ObjectModel):
     fsrs_new_cards_per_day: Optional[int] = Field(
         None, description="Per-notebook new cards per day cap (None = inherit global)"
     )
+    # Per-source card generation range. None = inherit global defaults (min=20, max=50).
+    cards_per_source_min: Optional[int] = Field(
+        None,
+        description="Minimum flashcards to generate per source (None = inherit global default 20)",
+    )
+    cards_per_source_max: Optional[int] = Field(
+        None,
+        description="Maximum flashcards to generate per source (None = inherit global default 50)",
+    )
 
     @field_validator("name")
     @classmethod
@@ -530,6 +539,11 @@ class Source(ObjectModel):
     language: Optional[str] = None
     topics: Optional[List[str]] = Field(default_factory=list)
     full_text: Optional[str] = None
+    #: Canonical Markdown produced by the in-between canonicalization pipeline
+    #: (Stage 4.5).  Single source of truth for flashcards, transformations,
+    #: source chat, insights, and session context.  Populated by
+    #: ``canonicalize_stage``; falls back to ``full_text`` when LLM is unavailable.
+    canonical_text: Optional[str] = None
     status: Optional[str] = None
     page_type: Optional[str] = None
     extraction_quality: Optional[float] = None
