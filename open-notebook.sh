@@ -180,10 +180,11 @@ while [ $# -gt 0 ]; do
 done
 
 # ── Start SurrealDB ─────────────────────────────────────────────────────
-# CRITICAL: SURREAL_SYNC_DATA=true makes SurrealDB crash-safe.
+# CRITICAL: SURREAL_DATASTORE_SYNC_DATA=every makes SurrealDB 4.x crash-safe.
 # Without it, the WAL is not fsynced on every commit and any kill mid-write
 # leaves a torn manifest. SurrealKV's Drop for Tree skips store close on
 # SIGTERM, so every kill-during-startup corrupts.
+export SURREAL_DATASTORE_SYNC_DATA="${SURREAL_DATASTORE_SYNC_DATA:-every}"
 export SURREAL_SYNC_DATA="${SURREAL_SYNC_DATA:-true}"
 export SURREAL_STARTUP_OPERATION_TIMEOUT="${SURREAL_STARTUP_OPERATION_TIMEOUT:-120s}"
 
