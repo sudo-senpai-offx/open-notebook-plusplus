@@ -804,6 +804,17 @@ class SourceResponse(BaseModel):
     classification_confidence: Optional[float] = Field(
         None, description="Page-type classification confidence 0.0-1.0"
     )
+    # Phase 1 extraction observability
+    extraction_method: Optional[str] = Field(
+        None, description="Extraction method used for this source"
+    )
+    raw_char_count: Optional[int] = Field(
+        None, description="Raw character count of extracted text"
+    )
+    extraction_warnings: Optional[List[str]] = Field(
+        default_factory=list,
+        description="Extraction warnings (partial timeouts, low confidence, etc.)",
+    )
 
 
 class SourceListResponse(BaseModel):
@@ -846,6 +857,17 @@ class SourceListResponse(BaseModel):
     )
     classification_confidence: Optional[float] = Field(
         None, description="Page-type classification confidence 0.0-1.0"
+    )
+    # Phase 1 extraction observability
+    extraction_method: Optional[str] = Field(
+        None, description="Extraction method used for this source"
+    )
+    raw_char_count: Optional[int] = Field(
+        None, description="Raw character count of extracted text"
+    )
+    extraction_warnings: Optional[List[str]] = Field(
+        default_factory=list,
+        description="Extraction warnings (partial timeouts, low confidence, etc.)",
     )
 
 

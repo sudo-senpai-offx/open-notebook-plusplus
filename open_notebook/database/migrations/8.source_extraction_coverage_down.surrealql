@@ -1,0 +1,4 @@
+-- Migration 8 rollback: Remove source extraction observability fields
+REMOVE FIELD IF EXISTS extraction_method ON TABLE source;
+REMOVE FIELD IF EXISTS raw_char_count ON TABLE source;
+REMOVE FIELD IF EXISTS extraction_warnings ON TABLE source;

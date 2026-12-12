@@ -37,7 +37,9 @@ from open_notebook.utils.runtime_capabilities import (
 )
 from open_notebook.utils.retry_classification import should_retry
 from open_notebook.preprocess.tools.pdf import extract_pdf
+from open_notebook.preprocess.tools.pdf_native import extract_pdf_native
 from open_notebook.preprocess.tools.pandoc import convert_document
+from open_notebook.preprocess.tools.text_native import extract_text_native
 from open_notebook.preprocess.tools.trafilatura import (
     EXTRACTION_QUALITY_THRESHOLD,
     extract_html,
@@ -49,6 +51,9 @@ from open_notebook.preprocess.tools.ssconvert import (
     read_csv_native,
 )
 from open_notebook.preprocess.tools.tesseract import extract_ocr
+from open_notebook.preprocess.tools.docx import extract_docx
+from open_notebook.preprocess.tools.pptx import extract_pptx
+from open_notebook.preprocess.tools.epub import extract_epub
 from open_notebook.preprocess.tools.paddleocr import extract_paddleocr
 from open_notebook.preprocess.tools.stt import resolve_model_path, transcribe_audio
 from open_notebook.preprocess.capabilities import (
@@ -1303,6 +1308,17 @@ async def route_stage(state: Source7StageState) -> dict:
             "stage": "route",
         }
 
+    # Text files (.md, .py, .txt, .text, .log, .rst) → native text reader
+    if file_path:
+        ext = os.path.splitext(file_path)[1].lower()
+        if ext in (".md", ".py", ".txt", ".text", ".log", ".rst"):
+            return {
+                "content_type": "text",
+                "lane": "instant",
+                "route_reason": "text file detected by extension",
+                "stage": "route",
+            }
+
     # URL input
     if url and not file_path and not content:
         return {
@@ -1471,25 +1487,25 @@ async def _dispatch_extract(
     ``warnings`` and ``timed_out_pages`` are accumulated across helpers and
     returned so index_stage can persist them on the Source record.
     """
-    # ── PDF → pdftotext (Day 1); scanned PDF → tesseract OCR (Day 4) ──
+    # ── PDF → PyMuPDF (Phase 1, primary); pdftotext fallback; scanned PDF → tesseract OCR ──
     if content_type == "pdf" and file_path:
-        if not has_capability("pdftotext"):
-            if has_capability("content_core"):
-                return await _extract_content_core_stage(
-                    state, cmd_id, errors, warnings, timed_out_pages, content_state, url
-                )
-            raise ValueError(
-                "pdftotext is not installed. Install poppler (pdftotext) to "
-                "extract text from PDFs, or upload a text-based source."
-            )
-        result = await _extract_pdf_stage(
+        # Try PyMuPDF first (Phase 1 native extractor).
+        result = await _extract_pdf_native_stage(
             state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state
         )
         extraction = result.get("extraction")
         if extraction and extraction.content and len(extraction.content.strip()) >= 50:
             return result
-        # pdftotext returned little/no text → scanned PDF, use tesseract OCR.
+        # PyMuPDF returned little/no text → scanned PDF, use tesseract OCR.
         if not has_capability("tesseract") or not has_capability("pdftoppm"):
+            # Fall back to pdftotext if PyMuPDF produced nothing useful.
+            if has_capability("pdftotext"):
+                result = await _extract_pdf_stage(
+                    state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state
+                )
+                extraction = result.get("extraction")
+                if extraction and extraction.content and len(extraction.content.strip()) >= 50:
+                    return result
             raise ValueError(
                 "OCR is not installed. Install tesseract (and poppler for "
                 "pdftoppm) to extract text from scanned PDFs, or upload a "
@@ -1728,8 +1744,22 @@ async def _dispatch_extract(
             )
         return result
 
-    # ── Document conversion via pandoc wrapper (docx, odt, epub, rtf). ──
+    # ── Document conversion → Phase 1 native extractors ──
     if content_type == "document" and file_path:
+        ext = os.path.splitext(file_path)[1].lower()
+        if ext == ".docx":
+            return await _extract_docx_stage(
+                state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state
+            )
+        if ext == ".pptx":
+            return await _extract_pptx_stage(
+                state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state
+            )
+        if ext == ".epub":
+            return await _extract_epub_stage(
+                state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state
+            )
+        # Other document types (odt, rtf, ...) → pandoc fallback
         if not has_capability("pandoc"):
             if has_capability("content_core"):
                 return await _extract_content_core_stage(
@@ -1737,11 +1767,19 @@ async def _dispatch_extract(
                 )
             raise ValueError(
                 "pandoc is not installed. Install pandoc to convert rich "
-                "documents (docx/odt/epub/rtf), or upload plain text instead."
+                "documents (odt/rtf), or upload plain text instead."
             )
         return await _extract_pandoc_stage(
             state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state
         )
+
+    # ── Native text reader (.md, .py, .txt, .text, .log) ──
+    if content_type == "text" and file_path:
+        ext = os.path.splitext(file_path)[1].lower()
+        if ext in (".md", ".py", ".txt", ".text", ".log", ".rst"):
+            return await _extract_text_native_stage(
+                state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state
+            )
 
     # Fall back to content-core for URLs, text, media, and unknown types.
     return await _extract_content_core_stage(
@@ -1884,6 +1922,352 @@ async def _extract_pdf_stage(
         "warnings": warnings,
         "timed_out_pages": timed_out_pages,
         "stage": "extract",
+    }
+
+
+async def _extract_pdf_native_stage(
+    state: Source7StageState,
+    cmd_id: Optional[str],
+    errors: List[str],
+    warnings: List[str],
+    timed_out_pages: List[int],
+    file_path: str,
+    content_state: Dict[str, Any],
+) -> dict:
+    """PDF extraction via PyMuPDF (Phase 1 primary) with pdfplumber fallback.
+
+    Warnings, extraction_method, and raw_char_count are accumulated into the
+    passed-in lists/state so index_stage can persist them on the Source record.
+    """
+    from open_notebook.preprocess.tools.pdf_native import extract_pdf_native
+
+    page_count = content_state.get("page_count") or 1
+    language = content_state.get("language") or ""
+
+    try:
+        result = await extract_pdf_native(
+            command_id=cmd_id or "",
+            file_path=file_path,
+            page_count=int(page_count),
+            language=language,
+        )
+    except asyncio.TimeoutError:
+        errors.append(f"extract: pdf-native timeout after {STAGE_TIMEOUT_EXTRACT}s")
+        return {
+            "extraction": None,
+            "normalized_text": "",
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "extract",
+        }
+    except Exception as exc:  # noqa: BLE001 - capture for compensation
+        errors.append(f"extract: pdf-native wrapper error: {exc}")
+        return {
+            "extraction": None,
+            "normalized_text": "",
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "extract",
+        }
+
+    # Propagate PyMuPDF warnings to the shared warnings list.
+    for w in result.get("warnings", []):
+        warnings.append(w)
+
+    extraction = _ExtractionOutput(
+        content=result.get("text", ""),
+        title=content_state.get("title", ""),
+    )
+
+    if not extraction.content.strip():
+        errors.append("extract: pdf-native returned no text content")
+        return {
+            "extraction": None,
+            "normalized_text": "",
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "extract",
+        }
+
+    return {
+        "extraction": extraction,
+        "errors": errors,
+        "warnings": warnings,
+        "timed_out_pages": timed_out_pages,
+        "stage": "extract",
+        "extraction_method": result.get("extraction_method", "pymupdf"),
+        "raw_char_count": result.get("raw_char_count", 0),
+    }
+
+
+async def _extract_docx_stage(
+    state: Source7StageState,
+    cmd_id: Optional[str],
+    errors: List[str],
+    warnings: List[str],
+    timed_out_pages: List[int],
+    file_path: str,
+    content_state: Dict[str, Any],
+) -> dict:
+    """DOCX extraction via python-docx (Phase 1 native extractor)."""
+    from open_notebook.preprocess.tools.docx import extract_docx
+
+    page_count = content_state.get("page_count") or 1
+    language = content_state.get("language") or ""
+
+    try:
+        result = await extract_docx(
+            command_id=cmd_id or "",
+            file_path=file_path,
+            page_count=int(page_count),
+            language=language,
+        )
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"extract: docx wrapper error: {exc}")
+        return {
+            "extraction": None,
+            "normalized_text": "",
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "extract",
+        }
+
+    for w in result.get("warnings", []):
+        warnings.append(w)
+
+    extraction = _ExtractionOutput(
+        content=result.get("text", ""),
+        title=content_state.get("title", ""),
+    )
+    state["extraction_method"] = result.get("extraction_method", "python-docx")
+    state["raw_char_count"] = result.get("raw_char_count", 0)
+
+    if not extraction.content.strip():
+        errors.append("extract: docx returned no text content")
+        return {
+            "extraction": None,
+            "normalized_text": "",
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "extract",
+        }
+
+    return {
+        "extraction": extraction,
+        "errors": errors,
+        "warnings": warnings,
+        "timed_out_pages": timed_out_pages,
+        "stage": "extract",
+        "extraction_method": result.get("extraction_method", "python-docx"),
+        "raw_char_count": result.get("raw_char_count", 0),
+    }
+
+
+async def _extract_pptx_stage(
+    state: Source7StageState,
+    cmd_id: Optional[str],
+    errors: List[str],
+    warnings: List[str],
+    timed_out_pages: List[int],
+    file_path: str,
+    content_state: Dict[str, Any],
+) -> dict:
+    """PPTX extraction via python-pptx (Phase 1 native extractor)."""
+    from open_notebook.preprocess.tools.pptx import extract_pptx
+
+    page_count = content_state.get("page_count") or 1
+    language = content_state.get("language") or ""
+
+    try:
+        result = await extract_pptx(
+            command_id=cmd_id or "",
+            file_path=file_path,
+            page_count=int(page_count),
+            language=language,
+        )
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"extract: pptx wrapper error: {exc}")
+        return {
+            "extraction": None,
+            "normalized_text": "",
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "extract",
+        }
+
+    for w in result.get("warnings", []):
+        warnings.append(w)
+
+    extraction = _ExtractionOutput(
+        content=result.get("text", ""),
+        title=content_state.get("title", ""),
+    )
+    state["extraction_method"] = result.get("extraction_method", "python-pptx")
+    state["raw_char_count"] = result.get("raw_char_count", 0)
+
+    if not extraction.content.strip():
+        errors.append("extract: pptx returned no text content")
+        return {
+            "extraction": None,
+            "normalized_text": "",
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "extract",
+        }
+
+    return {
+        "extraction": extraction,
+        "errors": errors,
+        "warnings": warnings,
+        "timed_out_pages": timed_out_pages,
+        "stage": "extract",
+        "extraction_method": result.get("extraction_method", "python-pptx"),
+        "raw_char_count": result.get("raw_char_count", 0),
+    }
+
+
+async def _extract_epub_stage(
+    state: Source7StageState,
+    cmd_id: Optional[str],
+    errors: List[str],
+    warnings: List[str],
+    timed_out_pages: List[int],
+    file_path: str,
+    content_state: Dict[str, Any],
+) -> dict:
+    """EPUB extraction via ebooklib (Phase 1 native extractor)."""
+    from open_notebook.preprocess.tools.epub import extract_epub
+
+    page_count = content_state.get("page_count") or 1
+    language = content_state.get("language") or ""
+
+    try:
+        result = await extract_epub(
+            command_id=cmd_id or "",
+            file_path=file_path,
+            page_count=int(page_count),
+            language=language,
+        )
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"extract: epub wrapper error: {exc}")
+        return {
+            "extraction": None,
+            "normalized_text": "",
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "extract",
+        }
+
+    for w in result.get("warnings", []):
+        warnings.append(w)
+
+    extraction = _ExtractionOutput(
+        content=result.get("text", ""),
+        title=content_state.get("title", ""),
+    )
+    state["extraction_method"] = result.get("extraction_method", "ebooklib")
+    state["raw_char_count"] = result.get("raw_char_count", 0)
+
+    if not extraction.content.strip():
+        errors.append("extract: epub returned no text content")
+        return {
+            "extraction": None,
+            "normalized_text": "",
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "extract",
+        }
+
+    return {
+        "extraction": extraction,
+        "errors": errors,
+        "warnings": warnings,
+        "timed_out_pages": timed_out_pages,
+        "stage": "extract",
+        "extraction_method": result.get("extraction_method", "ebooklib"),
+        "raw_char_count": result.get("raw_char_count", 0),
+    }
+
+
+async def _extract_text_native_stage(
+    state: Source7StageState,
+    cmd_id: Optional[str],
+    errors: List[str],
+    warnings: List[str],
+    timed_out_pages: List[int],
+    file_path: str,
+    content_state: Dict[str, Any],
+) -> dict:
+    """Native text extraction for .md/.py/.txt/.text/.log files."""
+    from open_notebook.preprocess.tools.text_native import extract_text_native
+
+    page_count = content_state.get("page_count") or 1
+    language = content_state.get("language") or ""
+
+    try:
+        result = await extract_text_native(
+            command_id=cmd_id or "",
+            file_path=file_path,
+            page_count=int(page_count),
+            language=language,
+        )
+    except asyncio.TimeoutError:
+        errors.append(f"extract: text-native timeout after {STAGE_TIMEOUT_EXTRACT}s")
+        return {
+            "extraction": None,
+            "normalized_text": "",
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "extract",
+        }
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"extract: text-native wrapper error: {exc}")
+        return {
+            "extraction": None,
+            "normalized_text": "",
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "extract",
+        }
+
+    for w in result.get("warnings", []):
+        warnings.append(w)
+
+    extraction = _ExtractionOutput(
+        content=result.get("text", ""),
+        title=content_state.get("title", ""),
+    )
+
+    if not extraction.content.strip():
+        errors.append("extract: text-native returned no text content")
+        return {
+            "extraction": None,
+            "normalized_text": "",
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "extract",
+        }
+
+    return {
+        "extraction": extraction,
+        "errors": errors,
+        "warnings": warnings,
+        "timed_out_pages": timed_out_pages,
+        "stage": "extract",
+        "extraction_method": result.get("extraction_method", "native"),
+        "raw_char_count": result.get("raw_char_count", 0),
     }
 
 
@@ -2671,6 +3055,38 @@ async def index_stage(state: Source7StageState) -> dict:
     source.page_type = state.get("page_type")
     source.extraction_quality = state.get("extraction_quality")
     source.classification_confidence = state.get("classification_confidence")
+    # Phase 1 extraction observability: persist extraction_method,
+    # raw_char_count, and extraction_warnings so the UI can render coverage
+    # badges and warnings without parsing error strings.
+    source.extraction_method = state.get("extraction_method")
+    source.raw_char_count = state.get("raw_char_count")
+    source.extraction_warnings = state.get("extraction_warnings") or warnings
+    # Fallback: if extraction_method wasn't set by the extractor stage,
+    # derive it from the file extension.
+    if not source.extraction_method:
+        file_path = state.get("content_state", {}).get("file_path", "")
+        if file_path:
+            ext = os.path.splitext(file_path)[1].lower()
+            if ext in (".md", ".py", ".txt", ".text", ".log", ".rst"):
+                source.extraction_method = "native"
+            elif ext == ".html":
+                source.extraction_method = "trafilatura"
+            elif ext == ".pdf":
+                source.extraction_method = "pymupdf"
+            elif ext == ".docx":
+                source.extraction_method = "python-docx"
+            elif ext == ".pptx":
+                source.extraction_method = "python-pptx"
+            elif ext == ".epub":
+                source.extraction_method = "ebooklib"
+    # Fallback: derive raw_char_count from full_text if not set by extractor.
+    if source.raw_char_count is None and source.full_text:
+        source.raw_char_count = len(source.full_text)
+    logger.info(
+        f"index_stage: extraction_method={source.extraction_method}, "
+        f"raw_char_count={source.raw_char_count}, "
+        f"extraction_warnings={source.extraction_warnings}"
+    )
     if timed_out_pages:
         source.status = "extracting_partial"
     else:

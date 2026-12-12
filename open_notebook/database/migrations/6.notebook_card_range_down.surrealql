@@ -1,0 +1,3 @@
+-- Migration 6 rollback: Remove notebook card range fields
+REMOVE FIELD IF EXISTS cards_per_source_min ON TABLE notebook;
+REMOVE FIELD IF EXISTS cards_per_source_max ON TABLE notebook;

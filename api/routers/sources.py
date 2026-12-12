@@ -65,10 +65,21 @@ async def _assert_file_supported(file_path: str) -> None:
     header-only routing, which is the same logic real extraction uses, so the
     verdict can't disagree with what would happen downstream.
 
+    Image types (PNG, JPG, TIFF, ...) are allowed through even when
+    content-core reports them as unsupported, because ON++ has its own
+    Tesseract OCR extractor for images (Phase 1 Universal Extraction Engine).
+
     Unexpected errors (e.g. the file no longer exists on a retry) are swallowed
     so this never turns a transient problem into a hard rejection — real
     extraction will surface those.
     """
+    IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp", ".gif"}
+    import os as _os
+
+    ext = _os.path.splitext(file_path)[1].lower()
+    if ext in IMAGE_EXTENSIONS:
+        return  # Image OCR handled by ON++'s own Tesseract extractor
+
     try:
         support = await check_file_support(file_path)
     except Exception as e:  # pragma: no cover - defensive
@@ -580,6 +591,10 @@ def _source_to_response(
         "page_type": source.page_type,
         "extraction_quality": source.extraction_quality,
         "classification_confidence": source.classification_confidence,
+        # Phase 1 extraction observability
+        "extraction_method": source.extraction_method,
+        "raw_char_count": source.raw_char_count,
+        "extraction_warnings": source.extraction_warnings or [],
         "created": str(source.created),
         "updated": str(source.updated),
     }
@@ -683,6 +698,8 @@ async def _create_source_async_path(
         title=source_data.title or "Processing...",
         topics=source_data.topics or [],
         asset=source_asset,
+        notebook_id=source_data.notebook_id
+        or (source_data.notebooks or [None])[0],
         # For text-type sources, content IS the full text. Set it immediately
         # so full_text is available without waiting for the graph pipeline.
         # The ingestion script (scripts/ingest_study_docs.py) does the same.

@@ -1,0 +1,2 @@
+-- Migration 7: Vault - add deleted_reason to flashcard
+DEFINE FIELD IF NOT EXISTS deleted_reason ON flashcard TYPE option<string>;

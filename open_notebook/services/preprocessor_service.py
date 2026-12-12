@@ -41,7 +41,7 @@ class PreprocessSettings(BaseModel):
     group. This prevents unexpected preprocessing on upload.
     """
 
-    documents: bool = Field(default=False, description="Preprocess document files (PDF, DOCX, etc.)")
+    documents: bool = Field(default=True, description="Preprocess document files (PDF, DOCX, etc.)")
     audio: bool = Field(default=False, description="Preprocess audio files (transcription)")
     image: bool = Field(default=False, description="Preprocess image files (OCR + caption)")
     video: bool = Field(default=False, description="Preprocess video files (audio extraction + transcription)")
@@ -144,8 +144,8 @@ class PreprocessorService:
         """
         if group not in FILE_GROUPS:
             return False
-        key = f"preprocess_{group}"
-        return bool(settings.get(key, False))
+        key = group
+        return bool(getattr(settings, key, False))
 
     # ------------------------------------------------------------------
     # Single file

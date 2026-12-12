@@ -11,21 +11,45 @@ from surrealdb.data.types.table import Table  # type: ignore
 from open_notebook.utils.proxy import ensure_internal_no_proxy
 
 
+def _serialize_datetime_strings(obj: Any) -> Any:
+    """Convert ISO 8601 datetime strings to SurrealDB <datetime>'...' cast expressions.
+
+    SurrealDB 4.0.2's SCHEMAFULL tables with typed `option<datetime>` fields
+    reject ISO-8601 strings (e.g. '2026-12-12T14:53:58.293862+00:00') with
+    "Couldn't coerce value ... Expected 'none | datetime' but found '...'".
+    Wrapping the string in a <datetime>'...' cast expression lets SurrealDB
+    parse it natively as a datetime value.
+    """
+    if isinstance(obj, dict):
+        return {k: _serialize_datetime_strings(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_serialize_datetime_strings(v) for v in obj]
+    if isinstance(obj, str):
+        try:
+            datetime.fromisoformat(obj.replace("Z", "+00:00"))
+            return f"<datetime>'{obj}'"
+        except ValueError:
+            return obj
+    return obj
+
+
 def _serialize_vars(vars: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Recursively convert datetime objects in query vars.
+    """Recursively convert datetime objects and ISO strings in query vars.
 
     SurrealDB 4.0.2 rejects the surrealdb Python client's native datetime
-    wire format (CBOR tag 0, datetime-as-text) and expects CBOR tag 12
-    (epoch seconds/nanos). Converting to ISO-8601 strings works because the
-    client encodes plain strings as regular CBOR text (no special tag),
-    which SurrealDB 4.0.2 accepts as datetime strings.
+    wire format (CBOR tag 0, datetime-as-text). Converting to ISO-8601
+    strings alone is insufficient — SurrealDB rejects plain strings for typed
+    `option<datetime>` fields. We therefore wrap ISO strings in
+    <datetime>'...' cast expressions so SurrealDB parses them natively.
     """
     if vars is None:
         return None
 
     def _convert(val: Any) -> Any:
         if isinstance(val, datetime):
-            return val.isoformat()
+            return f"<datetime>'{val.isoformat()}'"
+        if isinstance(val, str):
+            return _serialize_datetime_strings(val)
         if isinstance(val, dict):
             return {k: _convert(v) for k, v in val.items()}
         if isinstance(val, list):

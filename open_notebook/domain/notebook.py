@@ -653,6 +653,27 @@ class Source(ObjectModel):
         description="Multi-resolution artifacts: {raw, dense_facts, hierarchical_summary, ...}",
     )
 
+    # ── Extraction observability (Phase 1 Universal Extraction Engine) ──
+    #: Method used to extract the source content: "native" | "trafilatura" |
+    #: "pymupdf" | "pdfplumber" | "tesseract" | "python-docx" | "python-pptx" |
+    #: "ebooklib" | "rapidocr_fallback". Populated by extract_stage.
+    extraction_method: Optional[str] = Field(
+        default=None,
+        description="Extraction method used for this source",
+    )
+    #: Number of characters in the raw extracted text (before normalization).
+    #: Populated by extract_stage.
+    raw_char_count: Optional[int] = Field(
+        default=None,
+        description="Raw character count of extracted text",
+    )
+    #: Human-readable warnings from extraction (e.g. "Pages 47-50 failed OCR",
+    #: "low OCR confidence"). Populated by extract_stage, persisted by index_stage.
+    extraction_warnings: Optional[List[str]] = Field(
+        default_factory=list,
+        description="Extraction warnings (partial timeouts, low confidence, etc.)",
+    )
+
     @field_validator("command", mode="before")
     @classmethod
     def parse_command(cls, value):

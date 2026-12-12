@@ -1,0 +1,2 @@
+-- Migration 7 rollback: Remove vault deleted_reason field
+REMOVE FIELD IF EXISTS deleted_reason ON TABLE flashcard;

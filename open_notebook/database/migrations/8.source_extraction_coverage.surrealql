@@ -1,0 +1,4 @@
+-- Migration 8: Source - extraction observability fields (Phase 1)
+DEFINE FIELD IF NOT EXISTS extraction_method ON source TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS raw_char_count ON source TYPE option<int>;
+DEFINE FIELD IF NOT EXISTS extraction_warnings ON source TYPE option<array<string>>;

@@ -177,6 +177,9 @@ class AsyncMigrationManager:
             AsyncMigration.from_file(
                 "open_notebook/database/migrations/7.vault_deleted_reason.surrealql"
             ),  # index 6 -> version 7 (vault deleted_reason field)
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/8.source_extraction_coverage.surrealql"
+            ),  # index 7 -> version 8 (source extraction observability fields)
         ]
         self.down_migrations = [
             # Down migrations for the baseline are not supported (baseline is
@@ -199,6 +202,9 @@ class AsyncMigrationManager:
             AsyncMigration.from_file(
                 "open_notebook/database/migrations/7.vault_deleted_reason_down.surrealql"
             ),  # index 6 -> version 7 down
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/8.source_extraction_coverage_down.surrealql"
+            ),  # index 7 -> version 8 down
         ]
         self.runner = AsyncMigrationRunner(
             up_migrations=self.up_migrations,
