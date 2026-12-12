@@ -1,22 +1,13 @@
-import { defineConfig, devices } from '@playwright/test'
+import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
-  testDir: './e2e',
-  fullyParallel: true,
-  forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 2 : 1,
-  reporter: 'html',
+  testDir: './tests/e2e',
+  timeout: 60000,
   use: {
     baseURL: 'http://localhost:8502',
-    trace: 'on-first-retry',
+    trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
-  ],
-
-})
+  // Services (frontend + backend) are managed by open-notebook.sh.
+  // Start them separately, then run: npx playwright test
+});
