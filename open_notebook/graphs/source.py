@@ -114,9 +114,17 @@ class _ExtractionOutput:
     interface without importing content-core ExtractionOutput.
     """
 
-    def __init__(self, content: str, title: str = "") -> None:
+    def __init__(
+        self,
+        content: str,
+        title: str = "",
+        extraction_method: Optional[str] = None,
+        raw_char_count: Optional[int] = None,
+    ) -> None:
         self.content = content
         self.title = title
+        self.extraction_method = extraction_method
+        self.raw_char_count = raw_char_count
 
 
 class SourceState(TypedDict):
@@ -1979,6 +1987,8 @@ async def _extract_pdf_native_stage(
     extraction = _ExtractionOutput(
         content=result.get("text", ""),
         title=content_state.get("title", ""),
+        extraction_method=result.get("extraction_method"),
+        raw_char_count=result.get("raw_char_count"),
     )
 
     if not extraction.content.strip():
