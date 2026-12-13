@@ -1,0 +1,25 @@
+-- ===== MIGRATION 10 =====
+-- Migration 10: Add missing fields to command table
+--
+-- The command table is SCHEMAFULL. Migration 7 created it with zero fields,
+-- migration 84 added app/name/args/context/status/lane/created/heartbeat_at/
+-- error_message/ttl_expires_at, but several fields that surreal_commands
+-- 0.0.x writes are still missing:
+--
+--   submit_command() writes: app, name, args, context, status   (all present)
+--   update_command_result() merges: status, result, error_message
+--     -> 'result' is NOT declared -> "Found field 'result', but no such field
+--        exists for table 'command'" on every command completion
+--
+--   surreal_commands client.py and backend command_service.py read 'updated'.
+--
+--   report_progress() writes: heartbeat_at, progress, stage
+--     -> 'progress' and 'stage' are NOT declared -> similar ValidationError
+--
+-- Add all missing fields in one migration to stop the one-field-per-round
+-- whack-a-mole pattern.
+
+DEFINE FIELD IF NOT EXISTS result ON command TYPE any;
+DEFINE FIELD IF NOT EXISTS updated ON command TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS progress ON command TYPE option<int>;
+DEFINE FIELD IF NOT EXISTS stage ON command TYPE option<string>;

@@ -1,0 +1,5 @@
+-- ===== MIGRATION 11 DOWN =====
+-- Migration 11 down: Remove progress and stage fields from command table
+
+REMOVE FIELD IF EXISTS progress ON command;
+REMOVE FIELD IF EXISTS stage ON command;

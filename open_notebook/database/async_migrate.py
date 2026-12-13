@@ -183,6 +183,12 @@ class AsyncMigrationManager:
             AsyncMigration.from_file(
                 "open_notebook/database/migrations/9.canonical_text.surrealql"
             ),  # index 8 -> version 9 (canonical_text field)
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/10.command_missing_fields.surrealql"
+            ),  # index 9 -> version 10 (command missing fields)
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/11.command_progress_stage.surrealql"
+            ),  # index 10 -> version 11 (command progress and stage fields)
         ]
         self.down_migrations = [
             # Down migrations for the baseline are not supported (baseline is
@@ -208,6 +214,12 @@ class AsyncMigrationManager:
             AsyncMigration.from_file(
                 "open_notebook/database/migrations/8.source_extraction_coverage_down.surrealql"
             ),  # index 7 -> version 8 down
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/10.command_missing_fields_down.surrealql"
+            ),  # index 9 -> version 10 down
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/11.command_progress_stage_down.surrealql"
+            ),  # index 10 -> version 11 down
         ]
         self.runner = AsyncMigrationRunner(
             up_migrations=self.up_migrations,

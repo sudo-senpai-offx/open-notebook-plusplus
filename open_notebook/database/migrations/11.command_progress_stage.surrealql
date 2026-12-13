@@ -1,0 +1,16 @@
+-- ===== MIGRATION 11 =====
+-- Migration 11: Add progress and stage fields to command table
+--
+-- The command table is SCHEMAFULL. Migration 84 added app/name/args/context/
+-- status/lane/created/heartbeat_at/error_message/ttl_expires_at. Migration 10
+-- added result and updated. But report_progress() in job_control.py also writes
+-- progress and stage, which were never added to the schema:
+--
+--   report_progress() merges: heartbeat_at, progress, stage
+--     -> 'progress' and 'stage' are NOT declared -> "Found field 'progress',
+--        but no such field exists for table 'command'"
+--
+-- Add both fields in one migration.
+
+DEFINE FIELD IF NOT EXISTS progress ON command TYPE option<int>;
+DEFINE FIELD IF NOT EXISTS stage ON command TYPE option<string>;

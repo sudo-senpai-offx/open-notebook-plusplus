@@ -682,9 +682,10 @@ class JobCheckpoint:
     async def get_for_command(cls, command_id: str) -> Optional["JobCheckpoint"]:
         """Fetch the checkpoint for a specific command id."""
         try:
+            _ckpt_id = command_id[len("command:"):] if command_id.startswith("command:") else command_id
             rows = await repo_query(
                 "SELECT * FROM $id",
-                {"id": ensure_record_id(f"job_checkpoint:{command_id}")},
+                {"id": ensure_record_id(f"job_checkpoint:{_ckpt_id}")},
             )
         except Exception:
             return None
@@ -745,9 +746,10 @@ class JobCheckpoint:
                 "updated_at": now,
             }
 
+        _ckpt_id = command_id[len("command:"):] if command_id.startswith("command:") else command_id
         await repo_upsert(
             "job_checkpoint",
-            f"job_checkpoint:{command_id}",
+            f"job_checkpoint:{_ckpt_id}",
             data,
             add_timestamp=True,
         )
@@ -775,9 +777,10 @@ class JobCheckpoint:
         """Record that no attempts remain."""
         self.attempt_count += 1
         self.updated_at = datetime.now(timezone.utc).isoformat()
+        _ckpt_id = self.command_id[len("command:"):] if self.command_id.startswith("command:") else self.command_id
         await repo_upsert(
             "job_checkpoint",
-            f"job_checkpoint:{self.command_id}",
+            f"job_checkpoint:{_ckpt_id}",
             {
                 "command_id": self.command_id,
                 "checkpoint": self.checkpoint,

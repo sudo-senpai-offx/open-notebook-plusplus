@@ -1,0 +1,7 @@
+-- ===== MIGRATION 10 DOWN =====
+-- Migration 10 down: Remove missing fields from command table
+
+REMOVE FIELD IF EXISTS result ON command;
+REMOVE FIELD IF EXISTS updated ON command;
+REMOVE FIELD IF EXISTS progress ON command;
+REMOVE FIELD IF EXISTS stage ON command;

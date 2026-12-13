@@ -257,6 +257,30 @@ async def _ocr_single_image(
     except OSError:
         pass
 
+    # When tesseract is invoked with the `tsv` config, it writes structured
+    # output to the .tsv sidecar but may leave the .txt sidecar empty.
+    # Reconstruct text from TSV word-level entries (level == 5) when needed.
+    if not text.strip():
+        try:
+            with open(tsv_path, "r", encoding="utf-8", errors="replace") as f:
+                tsv_text = f.read()
+            words: List[str] = []
+            for line in tsv_text.splitlines():
+                parts = line.split("\t")
+                if len(parts) < 12:
+                    continue
+                try:
+                    level = int(parts[0])
+                    word_text = parts[11]
+                except (ValueError, IndexError):
+                    continue
+                if level == 5 and word_text.strip():
+                    words.append(word_text)
+            if words:
+                text = " ".join(words)
+        except OSError:
+            pass
+
     # Read TSV for confidence.
     mean_conf = None
     try:
@@ -305,13 +329,13 @@ async def extract_ocr(
     resume_from = 0
     if command_id:
         cp = await JobCheckpoint.get_for_command(command_id)
-        if cp and cp.get("stage") == "extract":
-            resume_from = int(cp.get("position", 0))
-            result.pages_processed = int(cp.get("pages_processed", 0))
-            result.timed_out_pages = list(cp.get("timed_out_pages", []))
+        if cp and cp.checkpoint.get("stage") == "extract":
+            resume_from = int(cp.checkpoint.get("position", 0))
+            result.pages_processed = int(cp.checkpoint.get("pages_processed", 0))
+            result.timed_out_pages = list(cp.checkpoint.get("timed_out_pages", []))
             result.checkpoint_position = resume_from
-            result.low_confidence = bool(cp.get("low_confidence", False))
-            result.warnings = list(cp.get("warnings", []))
+            result.low_confidence = bool(cp.checkpoint.get("low_confidence", False))
+            result.warnings = list(cp.checkpoint.get("warnings", []))
             logger.info(
                 f"Resuming OCR extraction for {command_id} from page {resume_from}"
             )

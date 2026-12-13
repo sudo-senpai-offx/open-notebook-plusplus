@@ -45,7 +45,16 @@ async def report_progress(
         return
 
     now = datetime.now(timezone.utc).isoformat()
-    patch: Dict[str, Any] = {"heartbeat_at": now}
+    heartbeat_at_expr = f"<datetime>'{now}'"
+
+    merge_parts: list[str] = [f"heartbeat_at: {heartbeat_at_expr}"]
+    vars: Dict[str, Any] = {
+        "id": ensure_record_id(
+            f"command:{command_id}"
+            if not str(command_id).startswith("command:")
+            else command_id
+        )
+    }
     if progress is not None:
         # clamp 0-100
         try:
@@ -57,22 +66,16 @@ async def report_progress(
                 p = 0
             if p > 100:
                 p = 100
-            patch["progress"] = p
+            merge_parts.append(f"progress: $progress")
+            vars["progress"] = p
     if stage is not None:
-        patch["stage"] = str(stage)
+        merge_parts.append(f"stage: $stage")
+        vars["stage"] = str(stage)
+
+    merge_sql = "{" + ", ".join(merge_parts) + "}"
 
     try:
-        await repo_query(
-            "UPDATE $id MERGE $patch",
-            {
-                "id": ensure_record_id(
-                    f"command:{command_id}"
-                    if not str(command_id).startswith("command:")
-                    else command_id
-                ),
-                "patch": patch,
-            },
-        )
+        await repo_query(f"UPDATE $id MERGE {merge_sql}", vars)
     except Exception as e:
         logger.debug(f"Failed to report progress for {command_id}: {e}")
 

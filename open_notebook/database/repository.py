@@ -33,6 +33,15 @@ def _serialize_datetime_strings(obj: Any) -> Any:
     return obj
 
 
+def _is_iso_datetime(val: str) -> bool:
+    """Check if a string is an ISO 8601 datetime."""
+    try:
+        datetime.fromisoformat(val.replace("Z", "+00:00"))
+        return True
+    except ValueError:
+        return False
+
+
 def _serialize_vars(vars: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """Recursively convert datetime objects and ISO strings in query vars.
 
@@ -350,8 +359,38 @@ async def repo_upsert(
         data["updated"] = datetime.now(timezone.utc)
     _ensure_safe_identifier(table, "table")
     target: Union[RecordID, Table] = ensure_record_id(id) if id else Table(table)
-    query = "UPSERT $target MERGE $data;"
-    return await repo_query(query, {"target": target, "data": data})
+
+    # Build MERGE clauses inline so datetime fields use time::now() directly
+    # instead of being serialized as vars. SurrealDB rejects datetime objects
+    # passed as vars for typed option<datetime> fields ("Couldn't coerce value
+    # ... Expected 'none | datetime' but found '...'"). Embedding time::now()
+    # in the SQL string bypasses the driver's CBOR serialization entirely.
+    merge_parts: list[str] = []
+    vars_dict: Dict[str, Any] = {}
+    var_idx = 0
+    for key, value in data.items():
+        if isinstance(value, datetime):
+            merge_parts.append(f"{key}: time::now()")
+        elif isinstance(value, str) and _is_iso_datetime(value):
+            # ISO datetime strings for typed datetime fields must be embedded
+            # as <datetime>'...' expressions inline in the SQL, not passed as
+            # vars (SurrealDB rejects them as literal strings for typed fields).
+            merge_parts.append(f"{key}: <datetime>'{value}'")
+        elif value is None:
+            merge_parts.append(f"{key}: NONE")
+        elif isinstance(value, bool):
+            merge_parts.append(f"{key}: {'true' if value else 'false'}")
+        elif isinstance(value, (int, float)):
+            merge_parts.append(f"{key}: {value}")
+        else:
+            var_name = f"v{var_idx}"
+            merge_parts.append(f"{key}: ${var_name}")
+            vars_dict[var_name] = value
+            var_idx += 1
+
+    merge_content = "{" + ", ".join(merge_parts) + "}"
+    query = f"UPSERT $target MERGE {merge_content};"
+    return await repo_query(query, {"target": target, **vars_dict})
 
 
 async def repo_update(

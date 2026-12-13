@@ -1160,6 +1160,7 @@ async def transform_content(state: TransformationState) -> Optional[dict]:
 async def ingest_stage(state: Source7StageState) -> dict:
     """Stage 1: Ingest — validate input, load the Source record.
 
+
     Reads content_state (url / file_path / content / delete_source)
     and source_id from the input. Loads the existing Source record.
     Does NOT touch the file system or network — pure validation + DB read.
@@ -1816,6 +1817,8 @@ def _ocr_result_to_extract_dict(
     extraction = _ExtractionOutput(
         content=ocr_result.get("text", ""),
         title=content_state.get("title", ""),
+        extraction_method="tesseract",
+        raw_char_count=len(ocr_result.get("text", "")),
     )
 
     # Propagate OCR warnings (low confidence, timed-out pages).
@@ -3068,7 +3071,9 @@ async def index_stage(state: Source7StageState) -> dict:
     # Phase 1 extraction observability: persist extraction_method,
     # raw_char_count, and extraction_warnings so the UI can render coverage
     # badges and warnings without parsing error strings.
-    source.extraction_method = state.get("extraction_method")
+    source.extraction_method = state.get("extraction_method") or (
+        state.get("extraction").extraction_method if state.get("extraction") else None
+    )
     source.raw_char_count = state.get("raw_char_count")
     source.extraction_warnings = state.get("extraction_warnings") or warnings
     # Fallback: if extraction_method wasn't set by the extractor stage,
