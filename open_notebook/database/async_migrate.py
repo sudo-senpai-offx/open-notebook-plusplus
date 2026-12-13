@@ -180,6 +180,9 @@ class AsyncMigrationManager:
             AsyncMigration.from_file(
                 "open_notebook/database/migrations/8.source_extraction_coverage.surrealql"
             ),  # index 7 -> version 8 (source extraction observability fields)
+            AsyncMigration.from_file(
+                "open_notebook/database/migrations/9.canonical_text.surrealql"
+            ),  # index 8 -> version 9 (canonical_text field)
         ]
         self.down_migrations = [
             # Down migrations for the baseline are not supported (baseline is
