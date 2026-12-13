@@ -189,3 +189,6 @@ history.txt
 
 # T5 prototype scratch (throwaway branch + corpora stay out of main)
 prototypes/
+frontend/test-results/
+frontend/playwright-report/
+.learning/
