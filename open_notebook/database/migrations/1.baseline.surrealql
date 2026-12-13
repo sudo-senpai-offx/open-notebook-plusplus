@@ -2883,8 +2883,7 @@ DEFINE FIELD IF NOT EXISTS objective_id ON flashcard TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS template_id ON flashcard TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS needs_review ON flashcard TYPE bool DEFAULT false;
 
-DEFINE INDEX idx_flashcard_fts_front ON flashcard FIELDS front FULLTEXT ANALYZER onpp_en BM25 HIGHLIGHTS;
-DEFINE INDEX idx_flashcard_fts_back ON flashcard FIELDS back FULLTEXT ANALYZER onpp_en BM25 HIGHLIGHTS;
+DEFINE INDEX idx_flashcard_fts ON flashcard FIELDS front, back FULLTEXT ANALYZER onpp_en BM25 HIGHLIGHTS;
 
 -- ===== MIGRATION 80 =====
 -- Migration 80: CJK analyzer + phrase/boolean FTS support (Batch A).
