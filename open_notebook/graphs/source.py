@@ -31,6 +31,7 @@ from open_notebook.utils.job_control import (
 from open_notebook.database.repository import ensure_record_id, repo_insert, repo_query
 from open_notebook.retrieval.fts5_index import FTS5Index
 from open_notebook.scheduler.dispatcher import _ollama_blocked
+from open_notebook.scheduler.residency import HttpOllamaResidency
 from open_notebook.utils.runtime_capabilities import (
     docling_available,
     engine_runtime_missing,
@@ -1719,6 +1720,15 @@ async def _dispatch_extract(
             stt_model = None
         model_path = resolve_model_path(stt_model)
 
+        # Ollama unload/reload around whisper.cpp transcription to prevent
+        # OOM on 3GB devices where base.en (287 MB) + Ollama (~2 GB) would
+        # exceed RAM. Unload before transcription, reload after.
+        ollama = HttpOllamaResidency()
+        try:
+            await ollama.unload()
+        except Exception:  # noqa: BLE001 - unload failure is non-fatal
+            logger.debug("Ollama unload failed before STT; proceeding")
+
         try:
             stt_result = await transcribe_audio(
                 command_id=cmd_id or "",
@@ -1729,6 +1739,10 @@ async def _dispatch_extract(
             )
         except ValueError as exc:
             # Short-audio language rule or missing model → loud failure.
+            try:
+                await ollama.reload()
+            except Exception:  # noqa: BLE001 - reload failure is non-fatal
+                logger.debug("Ollama reload failed after STT error")
             errors.append(f"extract: {exc}")
             return {
                 "extraction": None,
@@ -1738,6 +1752,11 @@ async def _dispatch_extract(
                 "timed_out_pages": timed_out_pages,
                 "stage": "extract",
             }
+
+        try:
+            await ollama.reload()
+        except Exception:  # noqa: BLE001 - reload failure is non-fatal
+            logger.debug("Ollama reload failed after STT")
 
         extraction = _ExtractionOutput(
             content=stt_result.get("text", ""),
@@ -1892,6 +1911,15 @@ async def _dispatch_extract(
             f"content_state.extract_frames={content_state.get('extract_frames')}"
         )
 
+        # Ollama unload/reload around whisper.cpp transcription to prevent
+        # OOM on 3GB devices where base.en (287 MB) + Ollama (~2 GB) would
+        # exceed RAM. Unload before transcription, reload after.
+        ollama_vid = HttpOllamaResidency()
+        try:
+            await ollama_vid.unload()
+        except Exception:  # noqa: BLE001 - unload failure is non-fatal
+            logger.debug("Ollama unload failed before video STT; proceeding")
+
         try:
             video_result = await extract_video(
                 command_id=cmd_id or "",
@@ -1901,6 +1929,10 @@ async def _dispatch_extract(
             )
             print(f"DEBUG_VIDEO_RESULT: source_status={video_result.get('source_status')!r}, text_len={len(video_result.get('text',''))}, webvtt={video_result.get('webvtt')!r}", flush=True)
         except ValueError as exc:
+            try:
+                await ollama_vid.reload()
+            except Exception:  # noqa: BLE001 - reload failure is non-fatal
+                logger.debug("Ollama reload failed after video STT error")
             errors.append(f"extract: {exc}")
             return {
                 "extraction": None,
@@ -1910,6 +1942,11 @@ async def _dispatch_extract(
                 "timed_out_pages": timed_out_pages,
                 "stage": "extract",
             }
+
+        try:
+            await ollama_vid.reload()
+        except Exception:  # noqa: BLE001 - reload failure is non-fatal
+            logger.debug("Ollama reload failed after video STT")
 
         extraction = _ExtractionOutput(
             content=video_result.get("text", ""),
