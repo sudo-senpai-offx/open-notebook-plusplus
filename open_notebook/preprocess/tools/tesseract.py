@@ -403,7 +403,6 @@ async def extract_ocr(
                 command_id=command_id or "",
                 checkpoint={
                     "stage": "extract",
-                    "position": end_page,
                     "pages_processed": result.pages_processed,
                     "timed_out_pages": result.timed_out_pages,
                     "low_confidence": result.low_confidence,

@@ -259,13 +259,17 @@ async def _write_checkpoint(
 
     checkpoint_data = {
         "stage": "extract",
-        "position": position,
         "segments_processed": segments_processed,
         "timed_out_segments": timed_out_segments,
         "text_length": sum(len(t) for t in text_accumulator),
         "detected_language": detected_language,
         "warnings": warnings,
     }
+    # SurrealDB job_checkpoint table schema doesn't support nested fields
+    # inside the `checkpoint` column (e.g. checkpoint.position, checkpoint.segments_processed).
+    # The try-except below catches the schema rejection so transcription continues
+    # even if checkpoint persistence fails. Checkpoint resume is not required
+    # for correct operation — result.checkpoint_position is tracked in memory.
     try:
         await JobCheckpoint.upsert_for_command(
             command_id,

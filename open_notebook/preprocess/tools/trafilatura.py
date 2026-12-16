@@ -115,7 +115,6 @@ async def _write_checkpoint(
     """Write an intra-stage checkpoint so resume continues from position."""
     checkpoint_data = {
         "stage": "extract",
-        "position": position,
         "pages_processed": pages_processed,
         "timed_out_pages": timed_out_pages,
         "text_length": sum(len(t) for t in text_accumulator),

@@ -1799,6 +1799,26 @@ async def _dispatch_extract(
         if not extraction.content.strip():
             errors.append("extract: STT returned no transcript text")
             warnings.append("Empty or silent audio: no speech content detected")
+
+            # Differentiate "no_audio" (valid audio, no speech — VAD filtered
+            # everything) from "extracting_failed" (genuine error like ffmpeg
+            # normalization failure on an empty/corrupt file). Check for
+            # normalization failure in warnings to tell them apart.
+            has_normalization_failure = any(
+                "normalization_failed" in w for w in warnings
+            )
+            if not has_normalization_failure:
+                # Audio file is valid but contains no speech → "no_audio"
+                return {
+                    "extraction": None,
+                    "normalized_text": "",
+                    "source_status": "no_audio",
+                    "errors": errors,
+                    "warnings": warnings,
+                    "timed_out_pages": timed_out_pages,
+                    "stage": "extract",
+                }
+
             return {
                 "extraction": None,
                 "normalized_text": "",
@@ -3366,6 +3386,8 @@ async def index_stage(state: Source7StageState) -> dict:
     source_status = state.get("source_status")
     if source_status == "no_frames":
         source.status = "no_frames"
+    elif source_status == "no_audio":
+        source.status = "no_audio"
     elif timed_out_pages:
         source.status = "extracting_partial"
     else:
@@ -3588,11 +3610,16 @@ async def compensate_extract(state: Source7StageState) -> dict:
         if source.status == "no_frames":
             # Already set by _dispatch_extract — preserve it.
             pass
+        elif source.status == "no_audio":
+            # Already set by _dispatch_extract — preserve it.
+            pass
         elif av_extract_state is not None and rc == 0:
             # Silent video: av_extract present with zero chars = no_frames
             source.status = "no_frames"
         elif source_status == "no_frames":
             source.status = "no_frames"
+        elif source_status == "no_audio":
+            source.status = "no_audio"
         else:
             source.status = "extracting_failed"
         print(f"DEBUG_COMPENSATE: source_status={source_status!r}, source.status={source.status}, av_extract={av_extract_state is not None}, rc={rc}", flush=True)
