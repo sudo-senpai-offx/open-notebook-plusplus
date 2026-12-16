@@ -4,7 +4,7 @@
 
 Phase 3 adds flashcard generation from source transcripts. For AV sources, cards are generated from `source.full_text` (whisper transcript + optional OCR text). For text sources, cards are generated from `source.canonical_text`.
 
-**Key finding from Phase 2 research**: `canonical_text` is null for AV sources even though `full_text` has whisper transcript content. Canonicalization runs on AV sources through the same pipeline (`extract_heavy` → `normalize` → `canonicalize`) but `canonicalize_stage` produces null `canonical_text` for AV sources. Phase 3 reads from `full_text` for AV sources and `canonical_text` for text sources.
+**Key finding from Phase 2 research (R0/R4 — root cause diagnosed)**: `canonical_text` is null for AV sources even though `full_text` has whisper transcript content. Root cause: no LLM model is configured for `type=transform`, so `canonicalize_text` falls back to raw text and returns empty `canonical_text`; the persist guard `if source and canonical_text` (empty string is falsy) never writes it to the Source record. Worker log confirms: `canonicalize: no model configured for type=transform`. Phase 3 reads from `full_text` for AV sources and `canonical_text` for text sources.
 
 ## 2. Pipeline Stage
 
@@ -26,7 +26,7 @@ Phase 3 adds flashcard generation from source transcripts. For AV sources, cards
 **Outputs:**
 - `flashcards` — list of generated flashcards with front/back/source_span
 - `cards_generated` — count of cards created
-- `cards_skipped` — count of cards skipped due to quality or confidence filters
+- `cards_skipped` — count of cards skipped due to quality filters
 - `generation_source` — "av_transcript" or "text_canonical"
 
 ## 3. ASR Artifact Handling
@@ -42,7 +42,7 @@ Whisper transcripts contain specific degradation patterns that must be cleaned b
 | Repeated words | "the PCR PCR reaction involves" | Deduplicate consecutive repeats |
 | Fragmented sentences | Speech doesn't break at sentence boundaries | Use whisper timestamps for sentence splitting |
 
-**Implementation:** Pre-process `full_text` before sending to LLM for card generation. The canonicalize stage (`canonicalize_stage`) already runs on AV sources but produces null `canonical_text`. Phase 3 reads `full_text` directly and applies ASR-specific cleaning inline.
+**Implementation:** Pre-process `full_text` before sending to LLM for card generation. The canonicalize stage (`canonicalize_stage`) already runs on AV sources but produces null `canonical_text` because no transform model is configured (see R0/R4 root cause in §1). Phase 3 reads `full_text` directly and applies ASR-specific cleaning inline.
 
 ## 4. Confidence-Weighted Generation
 
@@ -62,25 +62,25 @@ whisper.cpp `--output-json-full` provides per-token `p` confidence values (0.0�
 ## 5. Fixture Composition
 
 **Phase 2 fixtures (reuse):**
-| Fixture | Type | Duration | Expected cards |
-|---------|------|----------|----------------|
-| clear-speech.mp3 | audio | 18.6s | 5–10 |
-| noisy-speech.mp3 | audio | 18.6s | 3–8 |
-| video-with-audio.mp4 | video | 18.6s | 5–10 |
-| silent-slides.mp4 (extract_frames=true) | video | 30s | 3–6 |
+| Fixture | Type | Duration | Expected cards | Measured basis |
+|---------|------|----------|----------------|----------------|
+| clear-speech.mp3 | audio | 18.6s | 12–20 | Measured: 433 chars full_text → 16 cards (~27 chars/card) |
+| noisy-speech.mp3 | audio | 18.6s | 12–20 | Same length as clear-speech → extrapolated |
+| video-with-audio.mp4 | video | 18.6s | 12–20 | Same length as clear-speech → extrapolated |
+| silent-slides.mp4 (extract_frames=true) | video | 30s | 6–10 | OCR dependent; floor matches expected min |
 
 **New fixtures needed:**
 | Fixture | Type | Duration | Expected cards | Reason |
 |---------|------|----------|----------------|--------|
-| long-speech.mp3 | audio | 60s+ | 15–25 | Test "20+ cards" floor for longer content |
+| long-speech.mp3 | audio | 60s+ | 25–40 | Extrapolated: ~900 chars / 27 chars-per-card ≈ 33 cards |
 | long-text.md | text | ~2KB | 15–25 | Test text-source card generation |
 
 **Card count floor by source type:**
 | Source type | Duration | Cards floor |
 |-------------|----------|-------------|
-| Short audio | <30s | 5 |
-| Medium audio | 30s–2min | 10 |
-| Long audio | >2min | 20 |
+| Short audio | <30s | 12 |
+| Medium audio | 30s–2min | 20 |
+| Long audio | >2min | 25 |
 | Short text | <1KB | 5 |
 | Medium text | 1–10KB | 10 |
 | Long text | >10KB | 20 |
@@ -102,12 +102,14 @@ whisper.cpp `--output-json-full` provides per-token `p` confidence values (0.0�
 - No duplicate cards across fixtures
 
 **Count assertions:**
-- clear-speech.mp3 (18.6s): 5–10 cards, measured 16 → floor 12
-- noisy-speech.mp3 (18.6s): 3–8 cards → similar length → floor 12
-- video-with-audio.mp4 (18.6s): 5–10 cards → similar length → floor 12
-- short-clip.mp4 (<30s): 3–8 cards → ~20 cards → floor 15
-- silent-slides.mp4 with extract_frames=true (30s): 3–6 cards → OCR dependent → floor 8
-- long-speech.mp3 (60s+): 15–25 cards → ~43 cards extrapolated → floor 30
+- clear-speech.mp3 (18.6s): expected 12–20, measured 16 cards from 433 chars full_text → floor 12
+- noisy-speech.mp3 (18.6s): expected 12–20 (same length as clear-speech) → floor 12
+- video-with-audio.mp4 (18.6s): expected 12–20 (same length as clear-speech) → floor 12
+- short-clip.mp4 (<30s): expected ~12–18 cards (~400 chars / 27 chars-per-card) → floor 12
+- silent-slides.mp4 with extract_frames=true (30s): expected 6–10 cards, OCR dependent → floor 6
+- long-speech.mp3 (60s+): expected 25–40 cards (~900 chars / 27 chars-per-card ≈ 33 cards) → floor 25
+
+**Extrapolation math:** measured rate is 433 chars → 16 cards (≈27 chars/card). For 60s audio at ~900 chars: 900 ÷ 27 ≈ 33 cards. Floor = 75% of expected ≈ 25 cards.
 
 
 **Source type discrimination:**
@@ -134,7 +136,7 @@ curl -s -X POST "http://localhost:5055/api/study/generate-flashcards" \
   | jq '{generated, skipped, cards: [.cards[] | {front: .front[:80]}]}'
 ```
 
-Use results to validate card count floors: if 422 chars (sample.md) yields N cards, then 18.6s audio (~280 chars) should yield ~N×280/422 cards.
+Use results to validate card count floors: measured baseline is 433 chars (clear-speech.mp3 full_text, WebVTT-formatted whisper transcript) → 16 cards, ≈27 chars/card. Duration-scaled floors: 18.6s audio (~433 chars) → floor 12; 60s audio (~900 chars) → floor 25.
 
 ## 8. Scope (frozen)
 
@@ -181,7 +183,7 @@ Use results to validate card count floors: if 422 chars (sample.md) yields N car
 | Card quality vs. ASR artifacts | Partial | Depends on canonicalization quality |
 
 **Known gaps:**
-- Canonicalization produces null `canonical_text` for AV sources — Phase 3 reads `full_text` instead
+- Canonicalization produces null `canonical_text` for AV sources — root cause: no LLM model configured for `type=transform`; `canonicalize_text` returns empty string and the persist guard `if source and canonical_text` (empty string is falsy) never writes it. Phase 3 reads `full_text` instead (see R0/R4 in §1). Fixing requires configuring a transform model; workaround is legitimate.
 - Confidence values available but don't correlate with correctness — used for flagging only, not filtering
 - Card count floor is duration-scoped, not fixed "20+"
 - No filler-word fixture — all Phase 3 fixtures are TTS-generated with no filler; filler-removal path not exercised by test
@@ -204,7 +206,7 @@ Use results to validate card count floors: if 422 chars (sample.md) yields N car
 
 **R6 — Fixtures:** Reuse Phase 2 fixtures + new long-audio fixture (60s+).
 
-**R7 — Card counts:** Can't measure yet (no flashcard API). Floor is duration-scoped, not fixed "20+".
+**R7 — Card counts:** Baseline measured at 433 chars (clear-speech.mp3 full_text, WebVTT-formatted whisper transcript) → 16 cards, ≈27 chars/card. Duration-scoped floors derived from this rate: 18.6s audio (~433 chars) → floor 12; 60s audio (~900 chars) → floor 25. See §5–§6 for per-fixture floors.
 
 **R8 — Test assertions:** Minimum cards by duration, no filler, no admin, no meta-cards, source span references, `generation_source` field.
 
