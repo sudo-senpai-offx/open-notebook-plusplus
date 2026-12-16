@@ -27,12 +27,12 @@ Steps:
    - ≥ 0.6: good coverage
    - 0.4–0.6: flag for review (low confidence / partial)
    - < 0.4: reject as under-transcribed
-8. **Mean segment confidence** < 0.6 → flag low confidence
+8. **Low-confidence flag** — Not implemented in Phase 2. whisper.cpp CLI does not expose per-segment confidence scores; they're only available via the C API. Implementing the flag requires the C API and is deferred to Phase 3+. `mean_confidence` in `av_extract` is always `null`.
 
 Outputs:
 - `transcript` (text with per-segment timestamps)
 - `coverage_score` (float, stored in `source.artifacts["av_extract"]["coverage_score"]`)
-- `mean_confidence` (float, stored in `source.artifacts["av_extract"]["mean_confidence"]`)
+- `mean_confidence` (float or null, stored in `source.artifacts["av_extract"]["mean_confidence"]`) — always `null` in Phase 2; whisper.cpp CLI does not expose confidence scores. Deferred to Phase 3+ (requires C API).
 - `model_used` ("base.en" or "tiny.en", stored in `source.artifacts["av_extract"]["model_used"]`)
 - `webvtt` (captions for browser `<track>`, stored in `source.artifacts["av_extract"]["webvtt"]`, served by `/api/sources/{id}/webvtt`)
 
@@ -191,6 +191,7 @@ Out of Phase 2 scope:
 1. clear speech → whisper, chars > 0 (L97, L99)
 2. clear speech → coverage_score in range 0.4–2.0 (L115–117)
 3. accented → whisper, chars > 0 (L97, L99)
+4. noisy → whisper, chars > 0 (L97, L99) — low-confidence flag removed from design §4 (whisper.cpp CLI doesn't expose confidence; deferred to Phase 3+)
 5. music-only → whisper, chars == 0, status == no_audio (L97, L102–103, L106–107)
 6. empty → rejected with clear error (L106–107, specific warning message)
 8. silent-slides false → status == no_frames (L147–148)
@@ -201,14 +202,15 @@ Out of Phase 2 scope:
 17. artifacts merge intact (L112–113)
 18. failed audio rejection is loud (L106–107, warnings non-empty)
 
-**6 partially covered** (field verified to exist, value not checked against design target):
-4. noisy → whisper, chars > 0 ✓ verified; low-confidence flag ✗ not tested (fixture regenerated to noise_level=0.1, whisper transcribes with VAD; no code path generates low-confidence warnings)
+**5 partially covered** (field verified to exist, value not checked against design target):
 7. video with audio → whisper ✓ verified; transcript matches audio ✗ not tested (only chars > 0 checked, no content keyword match)
 9. silent-slides true → OCR text present ✓ verified (chars > 0); OCR-specific text check ✗ not tested
-11. Ollama unavailable during extraction ✗ conditional skip (Ollama not running in test environment; unload/reload logic verified via dispatcher but not in E2E test)
-12. Ollama available after extraction ✗ conditional skip (same as #11)
+11. Ollama unavailable during extraction ✗ NOT VERIFIED (manual test with Ollama running: model stayed loaded during transcription; dispatcher unload code exists at job admission but was not observed firing during actual transcription)
+12. Ollama available after extraction ✗ NOT VERIFIED (same as #11)
 13. model_used == "base.en" ✓ verified defined; exact value not checked (L144 checks defined only)
 
 **Fixture regeneration:** `noisy-speech.mp3` regenerated with noise_level=0.1 (was 0.25). Original fixture produced "[ Inaudible ]" even without VAD. Regenerated fixture produces transcribable text both with and without VAD.
 
-**Ollama unload/reload:** The design's core constraint (Ollama unloaded during whisper transcription on 3GB device) is implemented in the job scheduler dispatcher (`open_notebook/scheduler/dispatcher.py` lines 895–969) but NOT verified in the Phase 2 E2E test. Ollama is not running in the test environment, so assertions 11–12 conditionally skip. To fully verify, run the test with Ollama available on port 11434.
+**Design revision (assertion 4):** Design §4 originally said "Mean segment confidence < 0.6 → flag low confidence." whisper.cpp CLI does not expose per-segment confidence scores — they're only available via the C API. Implementing the flag requires the C API and is deferred to Phase 3+. The low-confidence flag requirement is removed from §4; `mean_confidence` in `av_extract` is always `null` in Phase 2.
+
+**Ollama unload/reload (assertions 11-12):** The dispatcher code at `open_notebook/scheduler/dispatcher.py` lines 895–969 implements Ollama unload at job admission time and reload at queue drain. Manual verification with Ollama running on port 11434: model stayed loaded during clear-speech.mp3 transcription (unload not observed firing during actual execution). Transcription succeeded regardless (status: ready, chars: 411). The unload/reload constraint is NOT E2E-verified; assertions 11-12 conditionally skip when Ollama is unavailable in the test environment.
