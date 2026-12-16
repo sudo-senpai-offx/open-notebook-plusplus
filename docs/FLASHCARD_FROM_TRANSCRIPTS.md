@@ -12,18 +12,16 @@ Phase 3 adds flashcard generation from source transcripts. For AV sources, cards
 
 **Inputs:**
 - `source_id` — source to generate flashcards for
-- `source_text` — text to generate cards from (full_text for AV, canonical_text for text)
+- `source_text` — text to generate cards from: `source.full_text` if `source.artifacts.get("av_extract")`, else `source.canonical_text`
 - `card_count` — target number of cards (default: 20)
-- `confidence_threshold` — segments below this confidence are skipped (default: 0.6)
 - `apply_transformations` — transformation IDs to apply after card generation
 
 **Steps:**
 1. **Read source text** — `full_text` for AV sources, `canonical_text` for text sources
 2. **ASR artifact cleanup** — remove filler words ("um", "uh", "you know", "like"), repeated words, normalize punctuation
-3. **Confidence-weighted filtering** — if `--output-json-full` data available, skip segments with mean `p` below threshold
-4. **LLM card generation** — prompt LLM to generate flashcards from cleaned text
-5. **Card quality validation** — reject cards with filler words, meta-cards, ambiguous fronts, length violations
-6. **Persist cards** — store as `flashcard` records linked to source
+3. **LLM card generation** — prompt LLM to generate flashcards from cleaned text
+4. **Card quality validation** — reject cards with filler words, meta-cards, ambiguous fronts, length violations
+5. **Persist cards** — store as `flashcard` records linked to source
 
 **Outputs:**
 - `flashcards` — list of generated flashcards with front/back/source_span
@@ -104,12 +102,13 @@ whisper.cpp `--output-json-full` provides per-token `p` confidence values (0.0�
 - No duplicate cards across fixtures
 
 **Count assertions:**
-- clear-speech.mp3 (18.6s): 5–10 cards
-- noisy-speech.mp3 (18.6s): 3–8 cards
-- video-with-audio.mp4 (18.6s): 5–10 cards
-- short-clip.mp4 (<30s): 3–8 cards
-- silent-slides.mp4 with extract_frames=true (30s): 3–6 cards
-- long-speech.mp3 (60s+): 15–25 cards
+- clear-speech.mp3 (18.6s): 5–10 cards, measured 16 → floor 12
+- noisy-speech.mp3 (18.6s): 3–8 cards → similar length → floor 12
+- video-with-audio.mp4 (18.6s): 5–10 cards → similar length → floor 12
+- short-clip.mp4 (<30s): 3–8 cards → ~20 cards → floor 15
+- silent-slides.mp4 with extract_frames=true (30s): 3–6 cards → OCR dependent → floor 8
+- long-speech.mp3 (60s+): 15–25 cards → ~43 cards extrapolated → floor 30
+
 
 **Source type discrimination:**
 - AV sources: `generation_source == "av_transcript"`
@@ -121,6 +120,21 @@ Run whisper-cli `--output-json-full` on clear-speech.mp3 and noisy-speech.mp3:
 - Record per-token `p` distributions
 - Verify confidence doesn't bimodally separate correct/incorrect transcription
 - Set confidence-weighted filtering threshold (recommend: do not filter by confidence; use for flagging only)
+
+Measure card generation on at least one text source to establish baseline:
+```bash
+SOURCE_ID=$(curl -s "http://localhost:5055/api/sources?limit=100" \
+  -H "Authorization: Bearer eeUf2oJkuQBT1ma9ngtNUfny1k6N" \
+  | jq -r '.[] | select(.type == "text" or .title | test("sample\\.md")) | .id' | head -1)
+
+curl -s -X POST "http://localhost:5055/api/study/generate-flashcards" \
+  -H "Authorization: Bearer eeUf2oJkuQBT1ma9ngtNUfny1k6N" \
+  -H "Content-Type: application/json" \
+  -d "{\"source_id\":\"$SOURCE_ID\",\"count\":20}" \
+  | jq '{generated, skipped, cards: [.cards[] | {front: .front[:80]}]}'
+```
+
+Use results to validate card count floors: if 422 chars (sample.md) yields N cards, then 18.6s audio (~280 chars) should yield ~N×280/422 cards.
 
 ## 8. Scope (frozen)
 
@@ -157,7 +171,7 @@ Run whisper-cli `--output-json-full` on clear-speech.mp3 and noisy-speech.mp3:
 |-----------|----------|-------|
 | Card count meets floor | Full | Measured against fixture duration |
 | Card front/back length limits | Full | ≤200/≤500 chars |
-| No filler words | Full | "um", "uh", "you know", "like", "so" |
+| No filler words | Partial | "um", "uh", "you know", "like", "so" — fixtures are TTS-generated with no filler; removal path not exercised |
 | No admin text | Full | No "Processing...", timestamps |
 | No meta-cards | Full | No "what did the speaker say" |
 | Source span reference | Full | Every card references offsets |
@@ -170,6 +184,7 @@ Run whisper-cli `--output-json-full` on clear-speech.mp3 and noisy-speech.mp3:
 - Canonicalization produces null `canonical_text` for AV sources — Phase 3 reads `full_text` instead
 - Confidence values available but don't correlate with correctness — used for flagging only, not filtering
 - Card count floor is duration-scoped, not fixed "20+"
+- No filler-word fixture — all Phase 3 fixtures are TTS-generated with no filler; filler-removal path not exercised by test
 
 ---
 
