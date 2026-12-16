@@ -27,12 +27,12 @@ Steps:
    - ≥ 0.6: good coverage
    - 0.4–0.6: flag for review (low confidence / partial)
    - < 0.4: reject as under-transcribed
-8. **Low-confidence flag** — Not implemented in Phase 2. whisper.cpp CLI does not expose per-segment confidence scores; they're only available via the C API. Implementing the flag requires the C API and is deferred to Phase 3+. `mean_confidence` in `av_extract` is always `null`.
+8. **Low-confidence flag** — Not implemented in Phase 2. whisper.cpp CLI DOES expose per-token `p` confidence via `--output-json-full` (verified: `p=0.989836` for clear speech, `p=0.674705` for noisy). The flag wasn't wired in Phase 2. Deferred to Phase 3+ where confidence-weighted card generation can use the same signal. `mean_confidence` in `av_extract` is always `null` in Phase 2.
 
 Outputs:
 - `transcript` (text with per-segment timestamps)
 - `coverage_score` (float, stored in `source.artifacts["av_extract"]["coverage_score"]`)
-- `mean_confidence` (float or null, stored in `source.artifacts["av_extract"]["mean_confidence"]`) — always `null` in Phase 2; whisper.cpp CLI does not expose confidence scores. Deferred to Phase 3+ (requires C API).
+- `mean_confidence` (float or null, stored in `source.artifacts["av_extract"]["mean_confidence"]`) — always `null` in Phase 2; whisper.cpp CLI exposes per-token `p` via `--output-json-full`, but the flag wasn't wired. Deferred to Phase 3+ where confidence-weighted card generation can use the same signal.
 - `model_used` ("base.en" or "tiny.en", stored in `source.artifacts["av_extract"]["model_used"]`)
 - `webvtt` (captions for browser `<track>`, stored in `source.artifacts["av_extract"]["webvtt"]`, served by `/api/sources/{id}/webvtt`)
 
@@ -91,7 +91,7 @@ coverage_score = chars_transcribed / (duration_min × 900)
 
 - 900 chars/minute planning constant (≈130–150 words/min × ~6–7 chars/word)
 - Thresholds: ≥ 0.6 good / 0.4–0.6 review / < 0.4 reject
-- **Low-confidence flag** — Deferred to Phase 3+. whisper.cpp CLI does not expose per-segment confidence scores; `mean_confidence` in `av_extract` is always `null` in Phase 2. Coverage scoring alone is used for the review/reject decision.
+- **Low-confidence flag** — Deferred to Phase 3+. whisper.cpp CLI exposes per-token `p` confidence via `--output-json-full` (verified). `mean_confidence` in `av_extract` is always `null` in Phase 2. Coverage scoring alone is used for the review/reject decision.
 
 ## 5. Fixture composition (Step 2.3)
 
@@ -211,6 +211,6 @@ Out of Phase 2 scope:
 
 **Fixture regeneration:** `noisy-speech.mp3` regenerated with noise_level=0.1 (was 0.25). Original fixture produced "[ Inaudible ]" even without VAD. Regenerated fixture produces transcribable text both with and without VAD.
 
-**Design revision (assertion 4):** Design §4 originally said "Mean segment confidence < 0.6 → flag low confidence." whisper.cpp CLI does not expose per-segment confidence scores — they're only available via the C API. Implementing the flag requires the C API and is deferred to Phase 3+. The low-confidence flag requirement is removed from §4; `mean_confidence` in `av_extract` is always `null` in Phase 2.
+**Design revision (assertion 4):** Design §4 originally said "Mean segment confidence < 0.6 → flag low confidence." whisper.cpp CLI exposes per-token `p` confidence via `--output-json-full` (verified), but the flag wasn't wired in Phase 2. Deferred to Phase 3+ where confidence-weighted card generation can use the same signal. `mean_confidence` in `av_extract` is always `null` in Phase 2.
 
 **Ollama unload/reload (assertions 11-12):** The dispatcher code at `open_notebook/scheduler/dispatcher.py` lines 895–969 implements Ollama unload at job admission time and reload at queue drain. Manual verification with Ollama running on port 11434: model stayed loaded during clear-speech.mp3 transcription (unload not observed firing during actual execution). Transcription succeeded regardless (status: ready, chars: 411). The unload/reload constraint is NOT E2E-verified; assertions 11-12 conditionally skip when Ollama is unavailable in the test environment.
