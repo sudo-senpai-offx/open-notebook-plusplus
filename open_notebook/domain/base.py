@@ -129,6 +129,13 @@ class ObjectModel(BaseModel):
                     if not row:
                         raise NotFoundError(f"{table_name} with id {id} not found")
                     row = row[0]
+                # SurrealDB stores artifacts as JSON string; parse back to dict
+                if isinstance(row.get("artifacts"), str):
+                    import json as _json
+                    try:
+                        row["artifacts"] = _json.loads(row["artifacts"])
+                    except Exception:
+                        row["artifacts"] = None
                 return target_class(**row)
             else:
                 raise NotFoundError(f"{table_name} with id {id} not found")

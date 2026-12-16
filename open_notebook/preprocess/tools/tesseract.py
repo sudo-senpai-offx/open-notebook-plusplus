@@ -398,19 +398,22 @@ async def extract_ocr(
         # Checkpoint after each range.
         result.text = "\n".join(text_accumulator)
         result.checkpoint_position = end_page
-        await JobCheckpoint.upsert_for_command(
-            command_id=command_id or "",
-            checkpoint={
-                "stage": "extract",
-                "position": end_page,
-                "pages_processed": result.pages_processed,
-                "timed_out_pages": result.timed_out_pages,
-                "low_confidence": result.low_confidence,
-                "warnings": result.warnings,
-                "text_length": len(result.text),
-            },
-            increment_attempt=False,
-        )
+        try:
+            await JobCheckpoint.upsert_for_command(
+                command_id=command_id or "",
+                checkpoint={
+                    "stage": "extract",
+                    "position": end_page,
+                    "pages_processed": result.pages_processed,
+                    "timed_out_pages": result.timed_out_pages,
+                    "low_confidence": result.low_confidence,
+                    "warnings": result.warnings,
+                    "text_length": len(result.text),
+                },
+                increment_attempt=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - checkpoint failure must not stop OCR
+            logger.debug(f"checkpoint write failed for {command_id} at {end_page}: {exc}")
 
     result.text = "\n".join(text_accumulator)
 

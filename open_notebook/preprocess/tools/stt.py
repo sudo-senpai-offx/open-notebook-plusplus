@@ -81,6 +81,28 @@ RAM_TINY_MAX_MB = 2048       # < 2 GB: tiny
 RAM_BASE_MAX_MB = 4096       # 2-4 GB: base
 # > 4 GB: small
 
+# VAD (Voice Activity Detection) model: filters non-speech segments so
+# music-only / silence-only audio returns 0 chars instead of transcribed
+# music-note symbols. Requires a separate ggml-vad model file.
+VAD_MODEL_ENV = "OPEN_NOTEBOOK_VAD_MODEL"
+DEFAULT_VAD_MODEL_NAME = "ggml-silero-v5.1.2.bin"
+VAD_MODEL_DIR = os.path.expanduser("~/.onpp/models")
+
+
+def resolve_vad_model_path() -> Optional[str]:
+    """Resolve the VAD model path (env var → default location).
+
+    Returns None when no VAD model is available — whisper-cli will run
+    without VAD filtering (music-only audio will transcribe as ♪ symbols).
+    """
+    env_path = os.getenv(VAD_MODEL_ENV)
+    if env_path and os.path.isfile(env_path):
+        return env_path
+    default_path = os.path.join(VAD_MODEL_DIR, DEFAULT_VAD_MODEL_NAME)
+    if os.path.isfile(default_path):
+        return default_path
+    return None
+
 # Week 1 Q3 rule message.
 LANGUAGE_REQUIRED_FOR_SHORT_AUDIO = "LANGUAGE_REQUIRED_FOR_SHORT_AUDIO"
 
@@ -207,6 +229,7 @@ class ExtractResult:
     detected_language: Optional[str] = None
     warnings: List[str] = field(default_factory=list)
     source_status: Optional[str] = None
+    webvtt: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -218,6 +241,7 @@ class ExtractResult:
             "detected_language": self.detected_language,
             "warnings": self.warnings,
             "source_status": self.source_status,
+            "webvtt": self.webvtt,
         }
 
 
@@ -410,7 +434,23 @@ async def _transcribe_segment(
     cmd: List[str] = [_whisper_binary()]
     if model_path:
         cmd.extend(["--model", model_path])
-    cmd.extend(["--language", language or AUTO_LANGUAGE, "--output-txt", segment_path])
+
+    # VAD filtering: skip non-speech segments so music-only / silence-only
+    # audio returns 0 chars instead of transcribed music-note symbols.
+    vad_model_path = resolve_vad_model_path()
+    if vad_model_path:
+        cmd.extend(["--vad", "--vad-model", vad_model_path])
+
+    cmd.extend(
+        [
+            "--language",
+            language or AUTO_LANGUAGE,
+            "--output-vtt",
+            "--output-file",
+            segment_path,
+            segment_path,  # input file (positional arg)
+        ]
+    )
 
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -426,16 +466,16 @@ async def _transcribe_segment(
                 f"whisper-cli returned {proc.returncode} for segment "
                 f"{segment_index}: {stderr.decode(errors='replace')}"
             )
-            return "", False, None
+            return "", False, None, ""
     except asyncio.TimeoutError:
         logger.warning(
             f"whisper-cli timed out after {SEGMENT_TIMEOUT_SECONDS}s for "
             f"segment {segment_index}"
         )
-        return "", False, None
+        return "", False, None, ""
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"whisper-cli failed for segment {segment_index}: {exc}")
-        return "", False, None
+        return "", False, None, ""
 
     combined = (
         stdout.decode(errors="replace")
@@ -444,7 +484,30 @@ async def _transcribe_segment(
     )
     text = stdout.decode(errors="replace").strip()
     detected_language = _parse_detected_language(combined)
-    return text, True, detected_language
+
+    # whisper-cli --output vtt writes {input_file}.vtt — read it for WebVTT.
+    webvtt = ""
+    vtt_path = segment_path + ".vtt"
+    try:
+        with open(vtt_path, "r", encoding="utf-8", errors="replace") as f:
+            webvtt = f.read()
+    except OSError:
+        pass
+
+    # If whisper-cli didn't write transcript to stdout (--output vtt may
+    # suppress stdout), extract plain text from the WebVTT content.
+    if not text and webvtt:
+        vtt_lines: List[str] = []
+        for line in webvtt.splitlines():
+            line = line.strip()
+            if not line or line == "WEBVTT":
+                continue
+            if "-->" in line:
+                continue
+            vtt_lines.append(line)
+        text = " ".join(vtt_lines)
+
+    return text, True, detected_language, webvtt
 
 
 async def transcribe_audio(
@@ -567,7 +630,7 @@ async def transcribe_audio(
             else:
                 segment_path = wav_path
 
-            text, success, detected_lang = await _transcribe_segment(
+            text, success, detected_lang, seg_webvtt = await _transcribe_segment(
                 segment_path, model_path, language, seg_idx
             )
 
@@ -581,6 +644,7 @@ async def transcribe_audio(
 
             if success:
                 text_accumulator.append(text)
+                result.webvtt += seg_webvtt
                 result.segments_processed += 1
             else:
                 result.timed_out_segments.append(seg_idx)

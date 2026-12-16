@@ -266,6 +266,7 @@ def parse_source_form_data(
     delete_source: str = Form("false"),  # Accept as string, convert to bool
     async_processing: str = Form("false"),  # Accept as string, convert to bool
     file: Optional[UploadFile] = File(None),
+    extract_frames: str = Form("false"),
 ) -> tuple[SourceCreate, Optional[UploadFile]]:
     """Parse form data into SourceCreate model and return upload file separately."""
     import json
@@ -277,6 +278,7 @@ def parse_source_form_data(
     embed_bool = str_to_bool(embed)
     delete_source_bool = str_to_bool(delete_source)
     async_processing_bool = str_to_bool(async_processing)
+    extract_frames_bool = str_to_bool(extract_frames)
 
     # Parse JSON strings
     notebooks_list = None
@@ -314,6 +316,7 @@ def parse_source_form_data(
             embed=embed_bool,
             delete_source=delete_source_bool,
             async_processing=async_processing_bool,
+            extract_frames=extract_frames_bool,
         )
     except ValidationError as e:
         errors = "; ".join(err.get("msg", "invalid value") for err in e.errors())
@@ -674,7 +677,8 @@ async def _build_content_state(
     if source_data.language:
         content_state["language"] = source_data.language
 
-    return content_state
+    if source_data.extract_frames:
+        content_state["extract_frames"] = True
 
     return content_state
 

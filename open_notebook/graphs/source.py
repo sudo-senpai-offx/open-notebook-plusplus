@@ -190,6 +190,7 @@ class Source7StageState(TypedDict, total=False):
     timed_out_pages: List[int]            # page/segment indices that timed out, carried to index_stage
     av_extract: Optional[Dict[str, Any]] = None  # AV-extract data (coverage, model, webvtt, frames) carried to index_stage
     raw_char_count: Optional[int] = None  # raw character count from extract_stage
+    source_status: Optional[str] = None  # "no_frames" for silent video with no audio/no OCR; set by extract_stage, read by _extract_heavy_route and index_stage
 
 
 def _usable_engine(engine: str, kind: str) -> str:
@@ -461,16 +462,20 @@ def _is_media(file_path: str | None) -> bool:
     return any(head.startswith(sig) for sig in _MEDIA_SIGNATURES)
 
 
-def _is_video(file_path: str | None) -> bool:
-    """Whether the file at *file_path* is a video container, by content.
+_VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv", ".wmv", ".m4v"}
 
-    Distinct from `_is_media` (which also matches audio). Raw video files are
-    rejected at route_stage with guidance to link a YouTube URL instead, since
-    ON++ has no native video decode path. Checked by magic bytes (not suffix)
-    because the blob store hands files back as ``{sha}.bin``.
+
+def _is_video(file_path: str | None) -> bool:
+    """Whether the file at *file_path* is a video container.
+
+    Checks both file extension (covers the common .mp4/.mkv set) and magic bytes
+    (covers suffix-less synced blobs).
     """
     if not file_path:
         return False
+    ext = os.path.splitext(file_path)[1].lower()
+    if ext in _VIDEO_EXTENSIONS:
+        return True
     try:
         with open(file_path, "rb") as handle:
             head = handle.read(16)
@@ -1539,10 +1544,12 @@ async def _dispatch_extract(
     extraction when available, instead of spawning doomed subprocesses or
     silently returning empty content.
 
+    silently returning empty content.
+
     ``warnings`` and ``timed_out_pages`` are accumulated across helpers and
     returned so index_stage can persist them on the Source record.
     """
-    # ── PDF → PyMuPDF (Phase 1, primary); pdftotext fallback; scanned PDF → tesseract OCR ──
+    print(f"DEBUG_DISPATCH_START: content_type={content_type!r}, file_path={file_path}", flush=True)    # ── PDF → PyMuPDF (Phase 1, primary); pdftotext fallback; scanned PDF → tesseract OCR ──
     if content_type == "pdf" and file_path:
         # Try PyMuPDF first (Phase 1 native extractor).
         result = await _extract_pdf_native_stage(
@@ -1791,6 +1798,7 @@ async def _dispatch_extract(
 
         if not extraction.content.strip():
             errors.append("extract: STT returned no transcript text")
+            warnings.append("Empty or silent audio: no speech content detected")
             return {
                 "extraction": None,
                 "normalized_text": "",
@@ -1871,11 +1879,7 @@ async def _dispatch_extract(
                 language=language,
                 extract_frames=content_state.get("extract_frames", False),
             )
-            logger.info(
-                f"extract_stage VIDEO_OK: text_len={len(video_result.get('text',''))}, "
-                f"webvtt_len={len(video_result.get('webvtx') or video_result.get('webvtt') or '')}, "
-                f"coverage={video_result.get('coverage_score')}"
-            )
+            print(f"DEBUG_VIDEO_RESULT: source_status={video_result.get('source_status')!r}, text_len={len(video_result.get('text',''))}, webvtt={video_result.get('webvtt')!r}", flush=True)
         except ValueError as exc:
             errors.append(f"extract: {exc}")
             return {
@@ -1892,6 +1896,7 @@ async def _dispatch_extract(
             title=content_state.get("title", ""),
             extraction_method="whisper",
         )
+        print(f"DEBUG_EXTRACT_CONTENT: text={video_result.get('text')!r}, content_strip={video_result.get('text','').strip()!r}", flush=True)
         source.extraction_method = "whisper"
 
         # Propagate warnings.
@@ -1937,7 +1942,26 @@ async def _dispatch_extract(
             )
 
         if not extraction.content.strip():
+            # Silent video with no audio and no frame OCR → "no_frames" status.
+            # This is a valid outcome (not an error), so do NOT add an error
+            # and do NOT route to compensate_extract. Instead, go straight to
+            # index_stage with status="no_frames".
+            if video_result.get("source_status") == "no_frames":
+                source.status = "no_frames"
+                return {
+                    "extraction": None,
+                    "normalized_text": "",
+                    "av_extract": av_extract,
+                    "raw_char_count": 0,
+                    "extraction_method": "whisper",
+                    "source_status": "no_frames",
+                    "errors": errors,
+                    "warnings": warnings,
+                    "timed_out_pages": timed_out_pages,
+                    "stage": "extract",
+                }
             errors.append("extract: video returned no transcript text")
+            warnings.append("Video has no audio track and no speech detected")
             return {
                 "extraction": None,
                 "normalized_text": "",
@@ -3297,13 +3321,18 @@ async def index_stage(state: Source7StageState) -> dict:
     extraction_obj = state.get("extraction")
     extraction_method_from_obj = extraction_obj.extraction_method if extraction_obj else None
     source.extraction_method = extraction_method_from_state or extraction_method_from_obj or source.extraction_method
-    source.raw_char_count = state.get("raw_char_count") or source.raw_char_count
+    rc = state.get("raw_char_count")
+    if rc is not None:
+        source.raw_char_count = rc
+    elif source.raw_char_count is None:
+        source.raw_char_count = 0
     source.extraction_warnings = state.get("extraction_warnings") or warnings
     av_extract = state.get("av_extract")
     # Set artifacts to None before source.save() so SurrealDB accepts
-    # artifacts = NONE (option<string> column can't accept a dict).
-    # av_extract (from audio/video extract_stage) is persisted via SurrealQL
-    # after save() succeeds.
+    # artifacts = NONE (option<string> column can't accept a dict — setting
+    # a dict here causes source.save() to raise ValidationError and abort
+    # the entire index, so av_extract is NEVER stored on the Pydantic model).
+    # av_extract is persisted via SurrealQL after save() succeeds (see below).
     source.artifacts = None
     # Fallback: if extraction_method wasn't set by the extractor stage,
     # derive it from the file extension.
@@ -3323,18 +3352,25 @@ async def index_stage(state: Source7StageState) -> dict:
                 source.extraction_method = "python-pptx"
             elif ext == ".epub":
                 source.extraction_method = "ebooklib"
-    # Fallback: derive raw_char_count from full_text if not set by extractor.
-    if source.raw_char_count is None and source.full_text:
+            elif ext in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".tiff", ".bmp"):
+                source.extraction_method = "tesseract"
+    # Fallback: derive raw_char_count from full_text if not set by extractor
+    # (or if it was defaulted to 0 above because the extractor didn't set it).
+    if (source.raw_char_count is None or source.raw_char_count == 0) and source.full_text:
         source.raw_char_count = len(source.full_text)
     logger.info(
         f"index_stage: extraction_method={source.extraction_method}, "
         f"raw_char_count={source.raw_char_count}, "
         f"extraction_warnings={source.extraction_warnings}"
     )
-    if timed_out_pages:
+    source_status = state.get("source_status")
+    if source_status == "no_frames":
+        source.status = "no_frames"
+    elif timed_out_pages:
         source.status = "extracting_partial"
     else:
         source.status = "ready"
+    logger.info(f"DEBUG_STATUS: source.status={source.status}")
     # source.artifacts is persisted via SurrealQL in extract_stage (avoids
     # Pydantic/SurrealDB type mismatch: artifacts column is option<string>,
     # not a dict). Do NOT set source.artifacts on the Pydantic model here.
@@ -3541,7 +3577,41 @@ async def compensate_extract(state: Source7StageState) -> dict:
 
     source = state.get("source")
     if source:
-        source.status = "extracting_failed"
+        # Determine status: "no_frames" for silent video with no audio and
+        # no frame OCR (valid outcome, not an error); "extracting_failed"
+        # for genuine extraction failures.
+        # Check source.status first (set by _dispatch_extract in-memory),
+        # fall back to state source_status or av_extract presence.
+        source_status = state.get("source_status")
+        av_extract_state = state.get("av_extract")
+        rc = state.get("raw_char_count")
+        if source.status == "no_frames":
+            # Already set by _dispatch_extract — preserve it.
+            pass
+        elif av_extract_state is not None and rc == 0:
+            # Silent video: av_extract present with zero chars = no_frames
+            source.status = "no_frames"
+        elif source_status == "no_frames":
+            source.status = "no_frames"
+        else:
+            source.status = "extracting_failed"
+        print(f"DEBUG_COMPENSATE: source_status={source_status!r}, source.status={source.status}, av_extract={av_extract_state is not None}, rc={rc}", flush=True)
+        # Persist raw_char_count from state (may be 0 for silent media
+        # where index_stage never runs due to compensation).
+        rc = state.get("raw_char_count")
+        if rc is not None:
+            source.raw_char_count = rc
+        elif source.raw_char_count is None:
+            source.raw_char_count = 0
+        # Persist extraction_method from state or from source object.
+        em = state.get("extraction_method") or source.extraction_method
+        if em:
+            source.extraction_method = em
+        # Persist av_extract from state (set by _dispatch_extract for AV sources).
+        # NOTE: source.artifacts is option<string> in SurrealDB — never set a
+        # dict on the Pydantic model (source.save() would raise ValidationError).
+        # av_extract is persisted via SurrealQL after save (see index_stage).
+        source.artifacts = None
         # Carry extraction errors into warnings so the UI can show
         # why extraction failed (e.g. "Could not extract any text
         # content from this source."). Without this, warnings stays
@@ -3549,6 +3619,7 @@ async def compensate_extract(state: Source7StageState) -> dict:
         source.warnings = list(state.get("warnings", [])) + list(
             state.get("errors", [])
         )
+        source.extraction_warnings = source.warnings
         try:
             await source.save()
         except Exception as exc:  # noqa: BLE001 - compensation must not mask the original error
@@ -3559,8 +3630,12 @@ async def compensate_extract(state: Source7StageState) -> dict:
     return {
         "extraction": None,
         "normalized_text": "",
-        "errors": state.get("errors", [])
-        + ["extraction failed, compensated and ready for retry"],
+        "errors": (
+            state.get("errors", [])
+            if source_status == "no_frames"
+            else state.get("errors", [])
+            + ["extraction failed, compensated and ready for retry"]
+        ),
     }
 
 
@@ -3681,6 +3756,22 @@ async def compensate_index(state: Source7StageState) -> dict:
 
 workflow_7stage = StateGraph(Source7StageState)
 
+
+def _extract_heavy_route(state: Source7StageState) -> str:
+    """Route extract_heavy stage based on source_status and extraction result.
+
+    If source_status is "no_frames" (silent video, no audio, no OCR),
+    route directly to index_stage instead of compensate_extract.
+    """
+    ss = state.get("source_status")
+    logger.info(f"DEBUG_ROUTE: source_status={ss!r}, extraction={state.get('extraction') is not None}")
+    if ss == "no_frames":
+        return "index"
+    ext = state.get("extraction")
+    if ext is None or not ext.content.strip():
+        return "compensate"
+    return "normalize"
+
 workflow_7stage.add_node("ingest", ingest_stage)
 workflow_7stage.add_node("route", route_stage)
 workflow_7stage.add_node("extract_instant", extract_stage)
@@ -3741,10 +3832,8 @@ workflow_7stage.add_conditional_edges(
 )
 workflow_7stage.add_conditional_edges(
     "extract_heavy",
-    lambda state: "compensate"
-    if (ext := state.get("extraction")) is None or not ext.content.strip()
-    else "normalize",
-    {"compensate": "compensate_extract", "normalize": "normalize"},
+    lambda state: _extract_heavy_route(state),
+    {"compensate": "compensate_extract", "normalize": "normalize", "index": "index"},
 )
 workflow_7stage.add_conditional_edges(
     "normalize",
@@ -3783,3 +3872,4 @@ workflow_7stage.add_conditional_edges(
 )
 
 source_graph = workflow_7stage.compile()
+logger.info("DEBUG_MODULE: open_notebook.graphs.source loaded with _extract_heavy_route and source_status fixes")

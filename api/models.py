@@ -730,6 +730,9 @@ class SourceCreate(BaseModel):
         max_length=50,
         description="Topic tags to set on the source (max 50)",
     )
+    extract_frames: bool = Field(
+        False, description="Whether to OCR keyframes for video sources"
+    )
 
     @model_validator(mode="after")
     def validate_notebook_fields(self):
@@ -814,6 +817,9 @@ class SourceResponse(BaseModel):
     extraction_warnings: Optional[List[str]] = Field(
         default_factory=list,
         description="Extraction warnings (partial timeouts, low confidence, etc.)",
+    )
+    artifacts: Optional[Dict[str, Any]] = Field(
+        None, description="Multi-resolution artifacts and AV-extract data"
     )
 
 

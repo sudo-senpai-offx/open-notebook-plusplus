@@ -167,6 +167,8 @@ In Phase 2:
 
 **Migration 12: not needed.** AV-extract data (`coverage_score`, `mean_confidence`, `frames_ocrd`, `model_used`, `webvtt`) is stored in the existing `source.artifacts["av_extract"]` dict — no new `Source` columns or `command` table fields required.
 
+*Scope clarification: whisper.cpp audio extraction code lives in `open_notebook/preprocess/tools/stt.py` (which existed pre-Phase-2 and was enhanced with VAD support, WebVTT output via `--output-vtt --output-file`, and language handling). The design doc's original reference to `whisper.py` was a naming oversight — `stt.py` is the whisper.cpp STT module used in Phase 2. No `whisper.py` module was created in Phase 2.*
+
 Out of Phase 2 scope:
 - Flashcard generation from transcripts (Phase 3+)
 - Regulated pipeline integration
