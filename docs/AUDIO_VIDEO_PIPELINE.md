@@ -91,7 +91,7 @@ coverage_score = chars_transcribed / (duration_min × 900)
 
 - 900 chars/minute planning constant (≈130–150 words/min × ~6–7 chars/word)
 - Thresholds: ≥ 0.6 good / 0.4–0.6 review / < 0.4 reject
-- Mean segment confidence < 0.6 → low confidence flag regardless of coverage
+- **Low-confidence flag** — Deferred to Phase 3+. whisper.cpp CLI does not expose per-segment confidence scores; `mean_confidence` in `av_extract` is always `null` in Phase 2. Coverage scoring alone is used for the review/reject decision.
 
 ## 5. Fixture composition (Step 2.3)
 
