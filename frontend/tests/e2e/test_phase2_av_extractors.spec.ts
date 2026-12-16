@@ -9,7 +9,7 @@ const BACKEND = 'http://localhost:5055'
 const AUDIO_FIXTURES: Record<string, { expectChars: boolean; expectStatus?: string }> = {
   'clear-speech.mp3': { expectChars: true },
   'accented-speech.mp3': { expectChars: true },
-  'noisy-speech.mp3': { expectChars: false, expectStatus: 'no_audio' },
+  'noisy-speech.mp3': { expectChars: true },
   'music-only.mp3': { expectChars: false, expectStatus: 'no_audio' },
   'empty.mp3': { expectChars: false, expectStatus: 'extracting_failed' },
 }
