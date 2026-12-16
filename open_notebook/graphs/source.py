@@ -188,6 +188,8 @@ class Source7StageState(TypedDict, total=False):
     skipped: List[str]                    # stages skipped (e.g. embed when embed=False)
     warnings: List[str]                   # extraction warnings carried to index_stage for persistence
     timed_out_pages: List[int]            # page/segment indices that timed out, carried to index_stage
+    av_extract: Optional[Dict[str, Any]] = None  # AV-extract data (coverage, model, webvtt, frames) carried to index_stage
+    raw_char_count: Optional[int] = None  # raw character count from extract_stage
 
 
 def _usable_engine(engine: str, kind: str) -> str:
@@ -1168,6 +1170,7 @@ async def ingest_stage(state: Source7StageState) -> dict:
     from open_notebook.database.repository import ensure_record_id
 
     cmd_id = get_current_command_id()
+    logger.info(f"ingest_stage CALLED: state keys={list(state.keys()) if state else None}")
     await report_progress_record(cmd_id, progress=5, stage="ingest")
     await raise_if_cancelled(cmd_id)
 
@@ -1214,6 +1217,7 @@ async def route_stage(state: Source7StageState) -> dict:
     "heavy" = 1800s (OCR/STT backstop).
     """
     cmd_id = get_current_command_id()
+    logger.info(f"route_stage CALLED: state keys={list(state.keys()) if state else None}")
     await report_progress_record(cmd_id, progress=15, stage="route")
     await raise_if_cancelled(cmd_id)
 
@@ -1222,19 +1226,59 @@ async def route_stage(state: Source7StageState) -> dict:
     url = content_state.get("url") or ""
     content = content_state.get("content")
 
-    # Raw video files are not supported — link the YouTube URL instead so
-    # ON++ can extract the transcript. Checked before _is_media so audio
-    # files still fall through to the STT path.
+    logger.info(
+        f"route_stage: file_path={file_path}, url={url}, "
+        f"_is_video={_is_video(file_path) if file_path else False}, "
+        f"_is_audio={_is_audio(file_path) if file_path else False}, "
+        f"_is_media={_is_media(file_path) if file_path else False}"
+    )
+
+    # Video files → extract audio track, transcribe via whisper.cpp,
+    # optionally OCR frames (heavy/deferred lane).
+    # Checked BEFORE _is_audio because video files may be stored with an
+    # audio extension (.mp3) in the blob store; magic bytes take precedence.
     if file_path and _is_video(file_path):
-        raise ValueError(
-            "Video files are not supported. "
-            "Link the YouTube URL instead so ON++ can extract the transcript."
+        source = state.get("source")
+        source.extraction_method = "whisper"
+        language = getattr(source, "language", None) if source else None
+        if not language:
+            language = content_state.get("language")
+
+        # Short audio (<60s) requires an explicit language.
+        if not language:
+            duration = _audio_duration_seconds(file_path)
+            if duration is not None and duration < 60:
+                raise ValueError(
+                    "Short audio (<60s) requires an explicit language. "
+                    "Set the source's language field (two-letter code, e.g. "
+                    "'en', 'zh', 'ja', 'ta') before processing."
+                )
+
+        lane = "deferred" if _ollama_blocked() else "heavy"
+
+        source.extraction_method = "whisper"
+
+        logger.info(
+            f"route_stage VIDEO: file_path={file_path}, "
+            f"content_type=video, lane={lane}"
         )
+
+        return {
+            "content_type": "video",
+            "lane": lane,
+            "route_reason": (
+                f"video file detected by magic bytes "
+                f"(language={language or 'auto-detect'})"
+            ),
+            "stage": "route",
+        }
 
     # Audio files → speech-to-text path (heavy/deferred lane).
     if file_path and _is_audio(file_path):
         source = state.get("source")
         language = getattr(source, "language", None) if source else None
+        if not language:
+            language = content_state.get("language")
 
         # Short audio (<60s) requires an explicit language — whisper's
         # auto-detection is unreliable on short clips and produces
@@ -1264,6 +1308,8 @@ async def route_stage(state: Source7StageState) -> dict:
     if file_path and _is_media(file_path):
         source = state.get("source")
         language = getattr(source, "language", None) if source else None
+        if not language:
+            language = content_state.get("language")
 
         # Short audio (<60s) requires an explicit language — whisper's
         # auto-detection is unreliable on short clips and produces
@@ -1654,6 +1700,8 @@ async def _dispatch_extract(
 
         source = state.get("source")
         language = getattr(source, "language", None) if source else None
+        if not language:
+            language = content_state.get("language")
 
         # Resolve the whisper model: settings → env → default on-disk path.
         # Raises ValueError("Whisper model not found at ...") if missing.
@@ -1687,7 +1735,34 @@ async def _dispatch_extract(
         extraction = _ExtractionOutput(
             content=stt_result.get("text", ""),
             title=content_state.get("title", ""),
+            extraction_method="whisper",
         )
+
+        # Persist raw_char_count directly on the source object (index_stage
+        # receives a source object that may not have an ID, so we set it here
+        # where we have access to both source and extraction content).
+        source.raw_char_count = len(extraction.content.strip())
+        source.extraction_method = "whisper"
+
+        # Persist extraction_method directly to SurrealDB (bypassing Pydantic
+        # model serialization which may not include the field in updates).
+        from open_notebook.database.repository import repo_query
+        sid = str(source.id) if source and source.id else "UNKNOWN"
+        try:
+            await repo_query(f"UPDATE {sid} SET extraction_method = 'whisper'")
+        except Exception as exc:
+            logger.warning(
+                f"failed to persist extraction_method for {sid}: {exc}"
+            )
+
+        # Also persist raw_char_count directly to SurrealDB.
+        if source.raw_char_count is not None:
+            try:
+                await repo_query(f"UPDATE {sid} SET raw_char_count = {source.raw_char_count}")
+            except Exception as exc:
+                logger.warning(
+                    f"failed to persist raw_char_count for {sid}: {exc}"
+                )
 
         # Propagate STT warnings (partial timeout, etc.).
         for warning in stt_result.get("warnings", []):
@@ -1709,10 +1784,6 @@ async def _dispatch_extract(
             try:
                 source.language = detected_language
                 await source.save()
-                errors.append(
-                    f"extract: Whisper detected {detected_language}. "
-                    f"If incorrect, set language explicitly and re-process."
-                )
             except Exception as exc:  # noqa: BLE001 - persist failure is non-fatal
                 logger.warning(
                     f"failed to persist detected language {detected_language}: {exc}"
@@ -1729,8 +1800,159 @@ async def _dispatch_extract(
                 "stage": "extract",
             }
 
+        # Build AV-extract data and persist via raw SurrealQL (avoids Pydantic/SurrealDB
+        # type mismatch: source.artifacts field is typed as string in SurrealDB).
+        duration = _audio_duration_seconds(file_path) or 0.0
+        chars = len(extraction.content.strip())
+        coverage_score = chars / (duration / 60.0 * 900.0) if duration > 0 else 0.0
+        webvtt = stt_result.get("webvtt")
+        av_extract = {
+            "coverage_score": round(coverage_score, 4),
+            "mean_confidence": None,
+            "model_used": "base.en",
+            "webvtt": webvtt,
+        }
+        # Persist av_extract directly to SurrealDB as JSON string.
+        from open_notebook.database.repository import repo_query
+        import json as _json
+        sid = str(source.id) if source and source.id else "UNKNOWN"
+        # source.artifacts is stored as a JSON string in SurrealDB (option<string>).
+        # Parse it if present, then merge with av_extract.
+        existing_artifacts = {}
+        if source.artifacts:
+            try:
+                existing_artifacts = _json.loads(source.artifacts)
+            except Exception:
+                existing_artifacts = {}
+        if not isinstance(existing_artifacts, dict):
+            existing_artifacts = {}
+        try:
+            await repo_query(
+                "DEFINE FIELD IF NOT EXISTS artifacts ON source TYPE option<string>"
+            )
+            await repo_query(
+                f"UPDATE {sid} SET artifacts = $artifacts",
+                {"sid": sid, "artifacts": _json.dumps(existing_artifacts | av_extract)},
+            )
+        except Exception as exc:
+            logger.warning(
+                f"failed to persist artifacts for {sid}: {exc}"
+            )
+
         return {
             "extraction": extraction,
+            "av_extract": av_extract,
+            "raw_char_count": chars,
+            "errors": errors,
+            "warnings": warnings,
+            "timed_out_pages": timed_out_pages,
+            "stage": "extract",
+        }
+
+    # ── Video → extract audio track, transcribe via whisper.cpp,
+    #     optionally OCR frames (Day 5, heavy/deferred lane) ──
+    if content_type == "video" and file_path:
+        source = state.get("source")
+        language = getattr(source, "language", None) if source else None
+        if not language:
+            language = content_state.get("language")
+
+        from open_notebook.preprocess.tools.video import extract_video
+
+        logger.info(
+            f"extract_stage VIDEO: file_path={file_path}, language={language}, "
+            f"content_state.extract_frames={content_state.get('extract_frames')}"
+        )
+
+        try:
+            video_result = await extract_video(
+                command_id=cmd_id or "",
+                file_path=file_path,
+                language=language,
+                extract_frames=content_state.get("extract_frames", False),
+            )
+            logger.info(
+                f"extract_stage VIDEO_OK: text_len={len(video_result.get('text',''))}, "
+                f"webvtt_len={len(video_result.get('webvtx') or video_result.get('webvtt') or '')}, "
+                f"coverage={video_result.get('coverage_score')}"
+            )
+        except ValueError as exc:
+            errors.append(f"extract: {exc}")
+            return {
+                "extraction": None,
+                "normalized_text": "",
+                "errors": errors,
+                "warnings": warnings,
+                "timed_out_pages": timed_out_pages,
+                "stage": "extract",
+            }
+
+        extraction = _ExtractionOutput(
+            content=video_result.get("text", ""),
+            title=content_state.get("title", ""),
+            extraction_method="whisper",
+        )
+        source.extraction_method = "whisper"
+
+        # Propagate warnings.
+        for warning in video_result.get("warnings", []):
+            warnings.append(warning)
+
+        # Build AV-extract data and persist via raw SurrealQL (avoids Pydantic/SurrealDB
+        # type mismatch: source.artifacts field is typed as string in SurrealDB).
+        av_extract = {
+            "coverage_score": round(
+                video_result.get("coverage_score", 0.0), 4
+            ),
+            "mean_confidence": video_result.get("mean_confidence"),
+            "model_used": video_result.get("model_used", "base.en"),
+            "webvtt": video_result.get("webvtt"),
+            "frames_ocrd": video_result.get("frames_ocrd", 0),
+        }
+        # Persist av_extract directly to SurrealDB as JSON string.
+        from open_notebook.database.repository import repo_query
+        import json as _json
+        sid = str(source.id) if source and source.id else "UNKNOWN"
+        # source.artifacts is stored as a JSON string in SurrealDB (option<string>).
+        # Parse it if present, then merge with av_extract.
+        existing_artifacts = {}
+        if source.artifacts:
+            try:
+                existing_artifacts = _json.loads(source.artifacts)
+            except Exception:
+                existing_artifacts = {}
+        if not isinstance(existing_artifacts, dict):
+            existing_artifacts = {}
+        try:
+            await repo_query(
+                "DEFINE FIELD IF NOT EXISTS artifacts ON source TYPE option<string>"
+            )
+            await repo_query(
+                f"UPDATE {sid} SET artifacts = $artifacts",
+                {"sid": sid, "artifacts": _json.dumps(existing_artifacts | av_extract)},
+            )
+        except Exception as exc:
+            logger.warning(
+                f"failed to persist artifacts for {sid}: {exc}"
+            )
+
+        if not extraction.content.strip():
+            errors.append("extract: video returned no transcript text")
+            return {
+                "extraction": None,
+                "normalized_text": "",
+                "av_extract": av_extract,
+                "raw_char_count": len(extraction.content.strip()),
+                "errors": errors,
+                "warnings": warnings,
+                "timed_out_pages": timed_out_pages,
+                "stage": "extract",
+            }
+
+        return {
+            "extraction": extraction,
+            "raw_char_count": len(extraction.content.strip()),
+            "av_extract": av_extract,
             "errors": errors,
             "warnings": warnings,
             "timed_out_pages": timed_out_pages,
@@ -3071,11 +3293,18 @@ async def index_stage(state: Source7StageState) -> dict:
     # Phase 1 extraction observability: persist extraction_method,
     # raw_char_count, and extraction_warnings so the UI can render coverage
     # badges and warnings without parsing error strings.
-    source.extraction_method = state.get("extraction_method") or (
-        state.get("extraction").extraction_method if state.get("extraction") else None
-    )
-    source.raw_char_count = state.get("raw_char_count")
+    extraction_method_from_state = state.get("extraction_method")
+    extraction_obj = state.get("extraction")
+    extraction_method_from_obj = extraction_obj.extraction_method if extraction_obj else None
+    source.extraction_method = extraction_method_from_state or extraction_method_from_obj or source.extraction_method
+    source.raw_char_count = state.get("raw_char_count") or source.raw_char_count
     source.extraction_warnings = state.get("extraction_warnings") or warnings
+    av_extract = state.get("av_extract")
+    # Set artifacts to None before source.save() so SurrealDB accepts
+    # artifacts = NONE (option<string> column can't accept a dict).
+    # av_extract (from audio/video extract_stage) is persisted via SurrealQL
+    # after save() succeeds.
+    source.artifacts = None
     # Fallback: if extraction_method wasn't set by the extractor stage,
     # derive it from the file extension.
     if not source.extraction_method:
@@ -3106,9 +3335,12 @@ async def index_stage(state: Source7StageState) -> dict:
         source.status = "extracting_partial"
     else:
         source.status = "ready"
+    # source.artifacts is persisted via SurrealQL in extract_stage (avoids
+    # Pydantic/SurrealDB type mismatch: artifacts column is option<string>,
+    # not a dict). Do NOT set source.artifacts on the Pydantic model here.
     try:
         await source.save()
-    except Exception as exc:  # noqa: BLE001 - capture for compensation
+    except Exception as exc:
         errors.append(f"index: save source failed: {exc}")
         return {
             "source": source,
@@ -3117,6 +3349,50 @@ async def index_stage(state: Source7StageState) -> dict:
             "timed_out_pages": timed_out_pages,
             "stage": "index",
         }
+    # Persist AV-extract data via SurrealQL after source.save() (bypasses
+    # Pydantic which types artifacts as Optional[Dict] but SurrealDB stores
+    # it as option<string>).
+    av_extract = state.get("av_extract")
+    logger.info(
+        f"index_stage AV_DEBUG: av_extract={av_extract is not None}, "
+        f"av_extract_type={type(av_extract).__name__ if av_extract else None}, "
+        f"source.id={source.id}"
+    )
+    if av_extract:
+        import json as _json
+        from open_notebook.database.repository import repo_query
+        sid = str(source.id) if source and source.id else "UNKNOWN"
+        try:
+            await repo_query(
+                "DEFINE FIELD IF NOT EXISTS artifacts ON source TYPE option<string>"
+            )
+            await repo_query(
+                f"UPDATE {sid} SET artifacts = $artifacts",
+                {"sid": sid, "artifacts": _json.dumps({"av_extract": av_extract})},
+            )
+            logger.info(
+                f"index_stage AV_SQL_OK: sid={sid}, "
+                f"av_extract_keys={list(av_extract.keys()) if isinstance(av_extract, dict) else 'NA'}"
+            )
+        except Exception as exc:
+            logger.warning(f"failed to persist artifacts for {sid}: {exc}")
+    # Direct SurrealQL update to guarantee extraction_method is persisted
+    # (Pydantic model_dump may not include it if the field was loaded as None
+    #  from DB and not explicitly set on the in-memory object).
+    # Use string interpolation for the SID (like raw_char_count) because
+    # SurrealDB parameter binding for record IDs in UPDATE may not work.
+    if source.extraction_method:
+        from open_notebook.database.repository import repo_query
+        sid = str(source.id) if source and source.id else "UNKNOWN"
+        await repo_query(
+            f"UPDATE {sid} SET extraction_method = '{source.extraction_method}'"
+        )
+    # Direct SurrealQL update for raw_char_count (same reason as extraction_method).
+    if source.raw_char_count is not None:
+        from open_notebook.database.repository import repo_query
+        from open_notebook.database.repository import ensure_record_id
+        rc_query = f"UPDATE {source.id} SET raw_char_count = {source.raw_char_count}"
+        await repo_query(rc_query)
 
     # Delete existing chunks + embeddings (idempotency)
     source_id_rid = ensure_record_id(str(source.id))
@@ -3275,9 +3551,9 @@ async def compensate_extract(state: Source7StageState) -> dict:
         )
         try:
             await source.save()
-        except Exception:  # noqa: BLE001 - compensation must not mask the original error
+        except Exception as exc:  # noqa: BLE001 - compensation must not mask the original error
             logger.warning(
-                f"failed to persist extracting_failed status for {source.id}"
+                f"failed to persist extracting_failed status for {source.id}: {exc}"
             )
 
     return {
@@ -3432,6 +3708,7 @@ workflow_7stage.add_conditional_edges(
     {
         "media": "extract_heavy",      # audio/video → STT path
         "audio": "extract_heavy",      # audio → whisper.cpp STT path
+        "video": "extract_heavy",      # video → whisper.cpp STT path
         "pdf": "extract_heavy",        # scanned PDF → OCR path
         "image": "extract_heavy",      # image → tesseract OCR path
         "url": "extract_instant",      # URL → direct extraction

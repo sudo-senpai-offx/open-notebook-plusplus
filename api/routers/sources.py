@@ -1,3 +1,4 @@
+print(f"DEBUG_SOURCES_MODULE: api/routers/sources.py loaded", flush=True)
 import asyncio
 import hashlib
 import os
@@ -595,6 +596,8 @@ def _source_to_response(
         "extraction_method": source.extraction_method,
         "raw_char_count": source.raw_char_count,
         "extraction_warnings": source.extraction_warnings or [],
+        "status": source.status,
+        "artifacts": source.artifacts,
         "created": str(source.created),
         "updated": str(source.updated),
     }
@@ -665,6 +668,13 @@ async def _build_content_state(
             status_code=400,
             detail="Invalid source type. Must be link, upload, or text",
         )
+
+    # Language is needed by the STT extractor for short-audio validation
+    # and language hinting. Pass it through content_state for all types.
+    if source_data.language:
+        content_state["language"] = source_data.language
+
+    return content_state
 
     return content_state
 
@@ -777,9 +787,12 @@ async def _create_source_sync_path(
     content_state: dict[str, Any],
     transformation_ids: List[str],
 ) -> SourceResponse:
+    print(f"DEBUG_CS_PATH_FUNC: _create_source_sync_path called", flush=True)
     """SYNC PATH: Execute synchronously using execute_command_sync.
-
-    Resilient: if LLM processing (transformations/embedding) fails due to
+    """
+    print(f"DEBUG_CS_PATH: _create_source_sync_path called for type={source_data.type}", flush=True)
+    logger.info("Using sync processing path")
+    """Resilient: if LLM processing (transformations/embedding) fails due to
     no model being configured, the source is still saved with extracted
     content and returned to the caller. Processing can be retried later
     via the embed/rebuild endpoints.
@@ -819,6 +832,8 @@ async def _create_source_sync_path(
         # be called from an already-running event loop (FastAPI)
         # 60s timeout: extraction is fast; LLM provisioning should fail
         # fast when no model is configured rather than hanging for 5 minutes.
+        logger.info(f"create_source_sync_path: calling execute_command_sync for source_id={source.id}")
+        print(f"DEBUG_CS: calling execute_command_sync for source_id={source.id}", flush=True)
         result = await asyncio.to_thread(
             execute_command_sync,
             "open_notebook",  # app name
@@ -849,13 +864,36 @@ async def _create_source_sync_path(
         # Generate multi-resolution artifacts from full_text (Option B).
         # Zero-LLM-cost: raw.md, dense_facts.md, hierarchical_summary.md
         # are persisted alongside the source for chat context regulation.
+        # Merge with any existing av_extract data from extract_stage
+        # (Phase 2 audio/video extractors) rather than overwriting it.
         if processed_source.full_text and processed_source.full_text.strip():
             try:
                 art = generate_artifacts(
                     processed_source.full_text, source_id=str(processed_source.id)
                 )
-                processed_source.artifacts = art.to_dict()
-                await processed_source.save()
+                artifacts = art.to_dict()
+                # Preserve av_extract from extract_stage (audio/video extractors).
+                # SurrealDB may store av_extract either wrapped as {"av_extract": {...}}
+                # or unwrapped as {...} depending on how the option<string> column
+                # serializes the dict. Handle both cases.
+                existing = processed_source.artifacts or {}
+                if isinstance(existing, dict):
+                    if existing.get("av_extract"):
+                        artifacts["av_extract"] = existing["av_extract"]
+                    elif existing.get("coverage_score") is not None or existing.get("webvtt"):
+                        artifacts["av_extract"] = existing
+                import json as _json
+                from open_notebook.database.repository import repo_query
+                sid = str(processed_source.id) if processed_source.id else "UNKNOWN"
+                await repo_query(
+                    "DEFINE FIELD IF NOT EXISTS artifacts ON source TYPE option<string>"
+                )
+                await repo_query(
+                    f"UPDATE {sid} SET artifacts = $artifacts",
+                    {"sid": sid, "artifacts": _json.dumps(artifacts)},
+                )
+                # Keep the in-memory object in sync with what we just wrote
+                processed_source.artifacts = artifacts
                 logger.info(
                     f"Generated artifacts for source {processed_source.id}: "
                     f"raw={art.raw_char_count}ch, "
@@ -887,8 +925,28 @@ async def _create_source_sync_path(
                         processed_source.full_text,
                         source_id=str(processed_source.id),
                     )
-                    processed_source.artifacts = art.to_dict()
-                    await processed_source.save()
+                    artifacts = art.to_dict()
+                    # Preserve av_extract from extract_stage (audio/video extractors).
+                    # SurrealDB may store av_extract either wrapped as {"av_extract": {...}}
+                    # or unwrapped as {...} depending on how the option<string> column
+                    # serializes the dict. Handle both cases.
+                    existing = processed_source.artifacts or {}
+                    if isinstance(existing, dict):
+                        if existing.get("av_extract"):
+                            artifacts["av_extract"] = existing["av_extract"]
+                        elif existing.get("coverage_score") is not None or existing.get("webvtt"):
+                            artifacts["av_extract"] = existing
+                    import json as _json
+                    from open_notebook.database.repository import repo_query
+                    sid = str(processed_source.id) if processed_source.id else "UNKNOWN"
+                    await repo_query(
+                        "DEFINE FIELD IF NOT EXISTS artifacts ON source TYPE option<string>"
+                    )
+                    await repo_query(
+                        f"UPDATE {sid} SET artifacts = $artifacts",
+                        {"sid": sid, "artifacts": _json.dumps(artifacts)},
+                    )
+                    processed_source.artifacts = artifacts
                     logger.info(
                         f"Generated artifacts for source {processed_source.id}: "
                         f"raw={art.raw_char_count}ch, "
@@ -1181,6 +1239,42 @@ async def download_source_file(source_id: str):
     except Exception as e:
         logger.error(f"Error downloading file for source {source_id}: {str(e)}")
         raise HTTPException(status_code=500, detail="Failed to download source file")
+
+
+@router.get("/sources/{source_id}/webvtt")
+async def get_source_webvtt(source_id: str):
+    """Serve WebVTT captions for an AV-extracted source.
+
+    Reads ``source.artifacts["av_extract"]["webvtt"]`` and returns it with
+    ``Content-Type: text/vtt`` so it can be used with HTML
+    ``<video><track>`` elements.
+    """
+    try:
+        source = await Source.get(source_id)
+        if not source:
+            raise HTTPException(status_code=404, detail="Source not found")
+
+        artifacts = source.artifacts or {}
+        av_extract = artifacts.get("av_extract") or {}
+        webvtt = av_extract.get("webvtt")
+
+        if not webvtt:
+            raise HTTPException(
+                status_code=404, detail="No WebVTT captions available for this source"
+            )
+
+        return Response(
+            content=webvtt,
+            media_type="text/vtt",
+            headers={"Content-Disposition": f'inline; filename="{source_id}.vtt"'},
+        )
+    except HTTPException:
+        raise
+    except OpenNotebookError:
+        raise
+    except Exception as e:
+        logger.error(f"Error serving WebVTT for source {source_id}: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to serve WebVTT captions")
 
 
 @router.get("/sources/{source_id}/status", response_model=SourceStatusResponse)
