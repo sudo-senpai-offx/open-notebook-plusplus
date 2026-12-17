@@ -8,7 +8,8 @@ import json
 import uuid
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
-FLASH_CARDS = [
+# Default flashcard set returned for any prompt
+DEFAULT_FLASH_CARDS = [
     {"front": "What is the powerhouse of the cell?", "back": "Mitochondria produce ATP through cellular respiration."},
     {"front": "What is cellular respiration?", "back": "The process that converts glucose and oxygen into energy (ATP)."},
     {"front": "How many mitochondria does a eukaryotic cell contain?", "back": "Hundreds of mitochondria per cell."},
@@ -16,6 +17,64 @@ FLASH_CARDS = [
     {"front": "What is the role of oxygen in cellular respiration?", "back": "Oxygen is the final electron acceptor in the electron transport chain."},
     {"front": "What is the role of glucose in cellular respiration?", "back": "Glucose is a reactant that is converted into energy through cellular respiration."},
 ]
+
+
+def _extract_user_text(body: dict) -> str:
+    messages = body.get("messages", [])
+    text_parts = []
+    for m in messages:
+        if m.get("role") == "user":
+            text_parts.append(m.get("content", ""))
+    return " ".join(text_parts)
+
+
+def _estimate_card_count(text: str) -> int:
+    """Estimate how many cards to return based on source text length."""
+    words = len(text.split())
+    estimated = max(1, words // 5)
+    return min(estimated, 20)
+
+
+def _build_flashcard_response(text: str, body: dict) -> dict:
+    """Build a flashcard JSON response."""
+    num_cards = _estimate_card_count(text)
+    import uuid as _uuid
+    cards = []
+    for i in range(num_cards):
+        unique_suffix = _uuid.uuid4().hex[:8]
+        cards.append({
+            "front": f"Question {i+1} [{unique_suffix}] about the topic content?",
+            "back": f"Answer {i+1} [{unique_suffix}] derived from the topic content.",
+            "hint": None,
+            "chunk_id": None,
+            "tags": [],
+        })
+    return {
+        "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
+        "object": "chat.completion",
+        "model": body.get("model", "mock-model"),
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": json.dumps(cards)},
+            "finish_reason": "stop",
+        }],
+        "usage": {"prompt_tokens": len(text), "completion_tokens": num_cards * 20, "total_tokens": len(text) + num_cards * 20},
+    }
+
+
+def _build_chat_response(text: str, body: dict) -> dict:
+    """Build a simple chat response."""
+    return {
+        "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
+        "object": "chat.completion",
+        "model": body.get("model", "mock-model"),
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": f"Mock response to: {text[:100]}"},
+            "finish_reason": "stop",
+        }],
+        "usage": {"prompt_tokens": len(text), "completion_tokens": 20, "total_tokens": len(text) + 20},
+    }
 
 
 class MockHandler(BaseHTTPRequestHandler):
@@ -31,23 +90,13 @@ class MockHandler(BaseHTTPRequestHandler):
         if self.path == "/v1/chat/completions":
             content_len = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(content_len))
-            messages = body.get("messages", [])
-            user_text = ""
-            for m in messages:
-                if m.get("role") == "user":
-                    user_text = m.get("content", "")
-            cards = list(FLASH_CARDS)
-            self._send_json({
-                "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
-                "object": "chat.completion",
-                "model": body.get("model", "mock-model"),
-                "choices": [{
-                    "index": 0,
-                    "message": {"role": "assistant", "content": json.dumps(cards)},
-                    "finish_reason": "stop",
-                }],
-                "usage": {"prompt_tokens": len(user_text), "completion_tokens": 100, "total_tokens": len(user_text) + 100},
-            })
+            user_text = _extract_user_text(body)
+
+            # Always return flashcard JSON for any chat completion request.
+            # This ensures fast (<50ms) responses regardless of which provider
+            # in the fallback chain is selected.
+            response = _build_flashcard_response(user_text, body)
+            self._send_json(response)
         else:
             self.send_error(404)
 

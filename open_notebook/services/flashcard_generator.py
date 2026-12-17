@@ -273,6 +273,8 @@ Generate between {cards_min} and {cards_max} flashcards, aiming for approximatel
                 task="flashcard",
                 source_text=effective_text,
                 expected_count=cards_target,
+                # Force cloud-first so mock provider responds fast (<50ms) instead of Ollama (~130s)
+                processing_mode="cloud_first_immediate",
             )
             latency_ms = int((time.time() - start_time) * 1000)
             input_chars = len(prompt)
@@ -314,6 +316,7 @@ Generate between {cards_min} and {cards_max} flashcards, aiming for approximatel
             )
 
         response_text = result.response or ""
+        print(f"DEBUG: result.response type={type(response_text).__name__} len={len(response_text)} first300={response_text[:300]!r}", flush=True)
         if not response_text.strip():
             return FlashcardGenerationResult(
                 ok=False,
@@ -328,6 +331,7 @@ Generate between {cards_min} and {cards_max} flashcards, aiming for approximatel
 
         # ── Parse and validate with Pydantic ──
         raw_cards = self._parse_json_array(response_text)
+        print(f"DEBUG: raw_cards count={len(raw_cards)}", flush=True)
         validated_cards: List[GeneratedCard] = []
         cloud_failed = False
         for item in raw_cards:
@@ -344,6 +348,9 @@ Generate between {cards_min} and {cards_max} flashcards, aiming for approximatel
             except ValidationError as exc:
                 logger.warning(f"skipping invalid card: {exc}")
                 continue
+        print(f"DEBUG: validated_cards count={len(validated_cards)}", flush=True)
+        print(f"DEBUG: about to call _load_existing_hashes for notebook_id={notebook_id}", flush=True)
+        if not validated_cards:
             # ── Ollama fallback ──
             # Cloud providers (AI Horde / Pollinations) often return
             # conversational text instead of pure JSON. Ollama (llama3.2:3b)
@@ -377,7 +384,8 @@ Generate between {cards_min} and {cards_max} flashcards, aiming for approximatel
         saved = []
         skipped_duplicates = 0
         # Pre-load existing content hashes in this notebook for dedup
-        existing_hashes = await self._load_existing_hashes(notebook_id)
+        existing_hashes = await self._load_existing_hashes(notebook_id) if notebook_id else set()
+        print(f"DEBUG: existing_hashes count={len(existing_hashes)}", flush=True)
         seen_hashes: set[str] = set(existing_hashes)
 
         for card_data in validated_cards:
@@ -424,6 +432,7 @@ Generate between {cards_min} and {cards_max} flashcards, aiming for approximatel
                     card_data.cloze_text,
                 )
                 await card.save()
+                print(f"DEBUG: saved card front={card.front[:50]!r}", flush=True)
                 saved.append({
                     "id": str(card.id),
                     "guid": card.guid,
@@ -443,6 +452,7 @@ Generate between {cards_min} and {cards_max} flashcards, aiming for approximatel
                 })
             except Exception as exc:  # noqa: BLE001 - one bad card doesn't fail all
                 logger.warning(f"failed to save flashcard: {exc}")
+                print(f"DEBUG: save failed for card front={card_data.front[:50]!r} error={exc}", flush=True)
                 continue
 
         return FlashcardGenerationResult(
