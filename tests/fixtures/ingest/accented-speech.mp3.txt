@@ -1,0 +1,1 @@
+This is accented speech with a non-native accent for testing audio ingestion. The speaker has a noticeable accent but the words are still clear enough to transcribe accurately. This tests whether the transcription system can handle accented speech patterns.

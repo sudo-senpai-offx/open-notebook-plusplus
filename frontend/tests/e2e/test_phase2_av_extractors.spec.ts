@@ -73,13 +73,39 @@ async function uploadAndVerify(
   const sourceId = result.id
   expect(sourceId).toBeTruthy()
 
-  console.log(`POST response for ${filePath} (extract_frames=${extractFrames}):`, JSON.stringify(result, null, 2))
-  console.log(`DEBUG: typeof extraction_method = ${typeof result.extraction_method}, value = ${JSON.stringify(result.extraction_method)}`)
-  console.log(`DEBUG: typeof raw_char_count = ${typeof result.raw_char_count}, value = ${JSON.stringify(result.raw_char_count)}`)
-  console.log(`DEBUG: status = ${JSON.stringify(result.status)}`)
-  console.log(`DEBUG: keys = ${Object.keys(result).join(', ')}`)
+  // ── Poll for source processing to complete (async background worker) ──
+  let finalSource: any = result
+  const maxWaitMs = 60000
+  const pollIntervalMs = 1000
+  const startTime = Date.now()
+  while (Date.now() - startTime < maxWaitMs) {
+    const srcRes = await request.get(`${BACKEND}/api/sources/${encodeURIComponent(sourceId)}`, {
+      headers: { Authorization: `Bearer ${PASSWORD}` },
+    })
+    if (!srcRes.ok()) {
+      throw new Error(`Poll source ${sourceId} failed: HTTP ${srcRes.status()}`)
+    }
+    const src = await srcRes.json()
+    finalSource = src
+    if (
+      src.status === 'ready' ||
+      src.status === 'completed' ||
+      src.status === 'failed' ||
+      src.status === 'extracting_failed' ||
+      (src.extraction_method !== null && src.extraction_method !== undefined)
+    ) {
+      break
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollIntervalMs))
+  }
 
-  return { id: sourceId, detail: result }
+  console.log(`POST response for ${filePath} (extract_frames=${extractFrames}):`, JSON.stringify(result, null, 2))
+  console.log(`DEBUG: typeof extraction_method = ${typeof finalSource.extraction_method}, value = ${JSON.stringify(finalSource.extraction_method)}`)
+  console.log(`DEBUG: typeof raw_char_count = ${typeof finalSource.raw_char_count}, value = ${JSON.stringify(finalSource.raw_char_count)}`)
+  console.log(`DEBUG: status = ${JSON.stringify(finalSource.status)}`)
+  console.log(`DEBUG: keys = ${Object.keys(finalSource).join(', ')}`)
+
+  return { id: sourceId, detail: finalSource }
 }
 
 test.describe('Phase 2 — audio/video extractors', () => {

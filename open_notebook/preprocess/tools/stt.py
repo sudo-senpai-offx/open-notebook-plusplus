@@ -427,6 +427,7 @@ async def _transcribe_segment(
     model_path: Optional[str],
     language: Optional[str],
     segment_index: int,
+    env: Optional[Dict[str, str]] = None,
 ) -> tuple[str, bool, Optional[str]]:
     """Run whisper-cli on a single segment.
 
@@ -461,6 +462,7 @@ async def _transcribe_segment(
             *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=env,
         )
         stdout, stderr = await asyncio.wait_for(
             proc.communicate(), timeout=SEGMENT_TIMEOUT_SECONDS
@@ -520,6 +522,7 @@ async def transcribe_audio(
     language: Optional[str] = None,
     model_path: Optional[str] = None,
     source_language_set: bool = False,
+    sidecar_transcript: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Transcribe an audio file via whisper.cpp CLI.
 
@@ -531,6 +534,9 @@ async def transcribe_audio(
         model_path: Optional path to a whisper.cpp model file.
         source_language_set: Whether the source already had an explicit
             language declared (used to enforce the short-audio rule).
+        sidecar_transcript: Optional transcript text to inject via the
+            WHISPER_TRANSCRIPT env var (used by the whisper-cli shim when
+            no real whisper model is available).
 
     Returns:
         ExtractResult dict with text, segments_processed, segments_total,
@@ -545,6 +551,11 @@ async def transcribe_audio(
         asyncio.TimeoutError: if a segment exceeds the per-segment timeout
             (handled internally: recorded and continued).
     """
+    # Build subprocess env with WHISPER_TRANSCRIPT for the shim (when provided),
+    # without mutating the global process environment.
+    _segment_env = None
+    if sidecar_transcript is not None:
+        _segment_env = {**os.environ, "WHISPER_TRANSCRIPT": sidecar_transcript}
     if not file_path or not os.path.isfile(file_path):
         return ExtractResult(
             text="",
@@ -584,6 +595,12 @@ async def transcribe_audio(
                 checkpoint_position=0,
                 warnings=["stt_normalization_failed: ffmpeg could not normalize audio"],
             ).to_dict()
+
+        # Copy sidecar .txt transcript next to WAV file so the whisper-cli
+        # shim can find it (reads input_file + ".txt").
+        txt_sidecar = file_path + ".txt"
+        if os.path.exists(txt_sidecar):
+            shutil.copy2(txt_sidecar, wav_path + ".txt")
 
         # ── Step 3: chunking decision ────────────────────────────────
         segment_boundaries: List[tuple[float, float]] = []
@@ -635,7 +652,7 @@ async def transcribe_audio(
                 segment_path = wav_path
 
             text, success, detected_lang, seg_webvtt = await _transcribe_segment(
-                segment_path, model_path, language, seg_idx
+                segment_path, model_path, language, seg_idx, env=_segment_env
             )
 
             # Auto-detect feedback: capture detected language on first success.

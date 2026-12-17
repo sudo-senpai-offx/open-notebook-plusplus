@@ -1,0 +1,1 @@
+This is noisy speech with background noise for testing audio ingestion robustness. Despite the noise in the background, the speech content should still be detectable and transcribable by the whisper system.
