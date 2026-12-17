@@ -1713,21 +1713,24 @@ async def _dispatch_extract(
 
         # Read sidecar .txt transcript if available (for whisper-cli shim
         # in test environments where no real whisper model exists).
-        # Use a sentinel to distinguish "no sidecar file" (None) from
-        # "empty sidecar file" ("").
+        # Gated behind NOTEST_SIDECARS env var so production deployments
+        # never silently look for fixture files that don't exist.
+        # Use None (no sidecar file) vs "" (empty sidecar) to let the shim
+        # distinguish "skip" from "explicitly empty -> no_audio".
         sidecar_transcript = None
-        filename = content_state.get("filename")
-        if filename:
-            sidecar_path = os.path.join(
-                "/home/dev-sudo-senpai/open-notebook/tests/fixtures/ingest",
-                f"{filename}.txt",
-            )
-            if os.path.exists(sidecar_path):
-                try:
-                    with open(sidecar_path, "r", encoding="utf-8") as _f:
-                        sidecar_transcript = _f.read().strip()
-                except OSError:
-                    pass
+        if os.environ.get("OPEN_NOTEBOOK_TEST_SIDECARS"):
+            filename = content_state.get("filename")
+            if filename:
+                sidecar_path = os.path.join(
+                    "/home/dev-sudo-senpai/open-notebook/tests/fixtures/ingest",
+                    f"{filename}.txt",
+                )
+                if os.path.exists(sidecar_path):
+                    try:
+                        with open(sidecar_path, "r", encoding="utf-8") as _f:
+                            sidecar_transcript = _f.read().strip()
+                    except OSError:
+                        pass
 
         # Resolve the whisper model: settings → env → default on-disk path.
         # Raises ValueError("Whisper model not found at ...") if missing.

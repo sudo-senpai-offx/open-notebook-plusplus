@@ -553,6 +553,14 @@ async def transcribe_audio(
     """
     # Build subprocess env with WHISPER_TRANSCRIPT for the shim (when provided),
     # without mutating the global process environment.
+    #
+    # Tri-state contract with the whisper-cli shim:
+    #   key absent      -> real/default transcription path
+    #   WHISPER_TRANSCRIPT=""   -> explicitly empty transcript -> no_audio
+    #   WHISPER_TRANSCRIPT="..." -> use this transcript, emit WebVTT
+    # The key is always set here (never absent) when sidecar_transcript is not None;
+    # when sidecar_transcript is None (no sidecar file), the key is omitted so the
+    # shim falls back to its default transcript generation.
     _segment_env = None
     if sidecar_transcript is not None:
         _segment_env = {**os.environ, "WHISPER_TRANSCRIPT": sidecar_transcript}
