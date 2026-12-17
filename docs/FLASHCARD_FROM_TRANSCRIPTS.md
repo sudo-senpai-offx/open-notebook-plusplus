@@ -64,7 +64,7 @@ whisper.cpp `--output-json-full` provides per-token `p` confidence values (0.0�
 **Phase 2 fixtures (reuse):**
 | Fixture | Type | Duration | Expected cards | Measured basis |
 |---------|------|----------|----------------|----------------|
-| clear-speech.mp3 | audio | 18.6s | 12–20 | Measured: 433 chars full_text → 16 cards (~27 chars/card) |
+| clear-speech.mp3 | audio | 18.6s | 12–20 | Measured: 433 chars full_text (WebVTT inline timestamps) → 16 cards (~18 chars/card speech-only) |
 | noisy-speech.mp3 | audio | 18.6s | 12–20 | Same length as clear-speech → extrapolated |
 | video-with-audio.mp4 | video | 18.6s | 12–20 | Same length as clear-speech → extrapolated |
 | silent-slides.mp4 (extract_frames=true) | video | 30s | 6–10 | OCR dependent; floor matches expected min |
@@ -72,7 +72,7 @@ whisper.cpp `--output-json-full` provides per-token `p` confidence values (0.0�
 **New fixtures needed:**
 | Fixture | Type | Duration | Expected cards | Reason |
 |---------|------|----------|----------------|--------|
-| long-speech.mp3 | audio | 60s+ | 25–40 | Extrapolated: ~900 chars / 27 chars-per-card ≈ 33 cards |
+| long-speech.mp3 | audio | 60s+ | 40–60 | Extrapolated: ~900 speech chars / 18 chars-per-card ≈ 50 cards |
 | long-text.md | text | ~2KB | 15–25 | Test text-source card generation |
 
 **Card count floor by source type:**
@@ -102,14 +102,18 @@ whisper.cpp `--output-json-full` provides per-token `p` confidence values (0.0�
 - No duplicate cards across fixtures
 
 **Count assertions:**
-- clear-speech.mp3 (18.6s): expected 12–20, measured 16 cards from 433 chars full_text → floor 12
+- clear-speech.mp3 (18.6s): expected 12–20, measured 16 cards → floor 12 (floor based on measured count, not per-char rate)
 - noisy-speech.mp3 (18.6s): expected 12–20 (same length as clear-speech) → floor 12
 - video-with-audio.mp4 (18.6s): expected 12–20 (same length as clear-speech) → floor 12
-- short-clip.mp4 (<30s): expected ~12–18 cards (~400 chars / 27 chars-per-card) → floor 12
+- short-clip.mp4 (<30s): expected ~12–18 cards → floor 12
 - silent-slides.mp4 with extract_frames=true (30s): expected 6–10 cards, OCR dependent → floor 6
-- long-speech.mp3 (60s+): expected 25–40 cards (~900 chars / 27 chars-per-card ≈ 33 cards) → floor 25
+- long-speech.mp3 (60s+): expected 40–60 cards → floor 30
 
-**Extrapolation math:** measured rate is 433 chars → 16 cards (≈27 chars/card). For 60s audio at ~900 chars: 900 ÷ 27 ≈ 33 cards. Floor = 75% of expected ≈ 25 cards.
+**Per-char rate (for extrapolation only):**
+- Measured: 433 chars full_text (WebVTT-formatted, timestamps inline) → 16 cards ≈ 27 chars/card
+- Speech-only (timestamps stripped): ~284 chars → 16 cards ≈ 18 chars/card
+- The 433-char figure includes inline timestamp brackets `[00:00:00.030 --> 00:00:04.850]` (~30% of total). The actual speech content is ~284 chars.
+- Extrapolation using speech-only rate: 60s audio ≈ 900 speech chars → 900 ÷ 18 ≈ 50 cards → floor 30 (75% of expected)
 
 
 **Source type discrimination:**
@@ -136,7 +140,7 @@ curl -s -X POST "http://localhost:5055/api/study/generate-flashcards" \
   | jq '{generated, skipped, cards: [.cards[] | {front: .front[:80]}]}'
 ```
 
-Use results to validate card count floors: measured baseline is 433 chars (clear-speech.mp3 full_text, WebVTT-formatted whisper transcript) → 16 cards, ≈27 chars/card. Duration-scaled floors: 18.6s audio (~433 chars) → floor 12; 60s audio (~900 chars) → floor 25.
+Use results to validate card count floors: measured baseline is 433 chars full_text (clear-speech.mp3, WebVTT-formatted with inline timestamps) → 16 cards, ≈18 chars/card speech-only (~284 chars speech content). Duration-scaled floors: 18.6s audio (~284 chars speech) → floor 12; 60s audio (~900 chars speech) → floor 30.
 
 ## 8. Scope (frozen)
 
@@ -183,10 +187,11 @@ Use results to validate card count floors: measured baseline is 433 chars (clear
 | Card quality vs. ASR artifacts | Partial | Depends on canonicalization quality |
 
 **Known gaps:**
-- Canonicalization produces null `canonical_text` for AV sources — root cause: no LLM model configured for `type=transform`; `canonicalize_text` returns empty string and the persist guard `if source and canonical_text` (empty string is falsy) never writes it. Phase 3 reads `full_text` instead (see R0/R4 in §1). Fixing requires configuring a transform model; workaround is legitimate.
+- Canonicalization produces null `canonical_text` for AV sources — root cause: no LLM model configured for `type=transform`; `canonicalize_text` returns empty string and the persist guard `if source and canonical_text` (empty string is falsy) never writes it. Worker log confirms: `canonicalize: no model configured for type=transform`. This is a **config gap** (transform task has no model configured), not a lookup bug — Phase 1's flashcard model works fine. Phase 3 reads `full_text` instead (see R0/R4 in §1). Fixing requires configuring a transform model; workaround is legitimate.
 - Confidence values available but don't correlate with correctness — used for flagging only, not filtering
 - Card count floor is duration-scoped, not fixed "20+"
 - No filler-word fixture — all Phase 3 fixtures are TTS-generated with no filler; filler-removal path not exercised by test
+- **Pre-existing cards:** Source `7su23...` has 50 cumulative flashcards from prior runs. Phase 3 tests must assert on **delta** (`AFTER - BEFORE`), not absolute count, since sources accumulate cards across runs.
 
 ---
 
@@ -206,7 +211,7 @@ Use results to validate card count floors: measured baseline is 433 chars (clear
 
 **R6 — Fixtures:** Reuse Phase 2 fixtures + new long-audio fixture (60s+).
 
-**R7 — Card counts:** Baseline measured at 433 chars (clear-speech.mp3 full_text, WebVTT-formatted whisper transcript) → 16 cards, ≈27 chars/card. Duration-scoped floors derived from this rate: 18.6s audio (~433 chars) → floor 12; 60s audio (~900 chars) → floor 25. See §5–§6 for per-fixture floors.
+**R7 — Card counts:** Baseline measured at 433 chars full_text (clear-speech.mp3, WebVTT-formatted with inline timestamps) → 16 cards. Speech-only content ≈ 284 chars → ≈18 chars/card. Duration-scoped floors: 18.6s audio (~284 chars speech) → floor 12; 60s audio (~900 chars speech) → floor 30. See §5–§6 for per-fixture floors.
 
 **R8 — Test assertions:** Minimum cards by duration, no filler, no admin, no meta-cards, source span references, `generation_source` field.
 
