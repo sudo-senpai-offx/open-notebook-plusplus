@@ -38,7 +38,6 @@ FLAG_FIELD_MAP = {
     "groq": "groq_api_key",
     "nvidia": "nvidia_api_key",
     "openrouter": "openrouter_api_key",
-    "sambanova": "sambanova_api_key",
 }
 
 

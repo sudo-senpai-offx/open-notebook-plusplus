@@ -903,7 +903,7 @@ function FallbackChainInput({ value, registerChange }: {
 }) {
   const { t } = useTranslation()
   const [chain, setChain] = useState(value)
-  const providers = ['deepseek-web', 'google-ai-mode', 'duck-ai', 'ollama', 'groq', 'nvidia', 'openrouter', 'sambanova']
+  const providers = ['deepseek-web', 'google-ai-mode', 'duck-ai', 'ollama', 'groq', 'nvidia', 'openrouter']
 
   const move = (index: number, dir: number) => {
     const next = [...chain]

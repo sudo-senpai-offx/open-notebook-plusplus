@@ -60,7 +60,6 @@ class OpenAICompatibleProvider(BaseProvider):
             "groq": "groq_api_key",
             "nvidia": "nvidia_api_key",
             "openrouter": "openrouter_api_key",
-            "sambanova": "sambanova_api_key",
         }
         flag_field = flag_field_map.get(self.provider_id)
         if flag_field:
@@ -130,7 +129,6 @@ class OpenAICompatibleProvider(BaseProvider):
             "groq": "https://api.groq.com/openai/v1",
             "nvidia": "https://integrate.api.nvidia.com/v1",
             "openrouter": "https://openrouter.ai/api/v1",
-            "sambanova": "https://api.sambanova.ai/v1",
             "ai-horde": "https://oai.aihorde.net/v1",
             "pollinations": "https://text.pollinations.ai/v1",
         }

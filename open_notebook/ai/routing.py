@@ -29,7 +29,7 @@ ModelTier = Literal["cloud", "cloud_free", "local"]
 
 # Order matches stated priority:
 #   google-ai-mode → deepseek-web → duck-ai → nvidia → groq → openrouter →
-#   sambanova → ollama
+#   ollama
 # Google AI Mode first: unlimited turns, incognito Temporary Threads.
 # DeepSeek Web second: high-intensity thinking, but ≤40K chars/turn.
 # Duck.ai third: no auth, multi-model pool.
@@ -53,11 +53,10 @@ GLOBAL_FALLBACK_CHAIN: Tuple[str, ...] = (
     "deepseek-web",
     "duck-ai",
     "google-ai-mode",
-    # Tier 3: API-dependent (requires API key) — 6 shortlisted providers
+    # Tier 3: API-dependent (requires API key) — 5 shortlisted providers
     "openrouter",
     "groq",
     "cloudflare-workers",
-    "sambanova",
     "nvidia",
     "gemini",
     # Tier 4: Local lightweight fallback — extreme edge case only, for 3GB devices
@@ -70,7 +69,7 @@ def get_fallback_chain() -> List[str]:
 
     Reads ``fallback_chain`` from runtime settings (Commit 18) when present,
     falling back to a dynamically-built chain. When any API-key provider is
-    configured (groq/nvidia/openrouter/sambanova key set), those providers
+    configured (groq/nvidia/openrouter key set), those providers
     are moved before accountless providers so users with keys get faster,
     higher-quality responses. Zero-config users still hit AI Horde/Pollinations
     first (the out-of-the-box path).
@@ -95,7 +94,6 @@ def get_fallback_chain() -> List[str]:
             "groq_api_key",
             "nvidia_api_key",
             "openrouter_api_key",
-            "sambanova_api_key",
         ):
             if getattr(settings, field, None):
                 provider = field.replace("_api_key", "")

@@ -351,33 +351,72 @@ Generate between {cards_min} and {cards_max} flashcards, aiming for approximatel
         print(f"DEBUG: validated_cards count={len(validated_cards)}", flush=True)
         print(f"DEBUG: about to call _load_existing_hashes for notebook_id={notebook_id}", flush=True)
         if not validated_cards:
-            # ── Ollama fallback ──
+            # ── Ollama fallback via regulated pipeline ──
             # Cloud providers (AI Horde / Pollinations) often return
             # conversational text instead of pure JSON. Ollama (llama3.2:3b)
             # is more instruction-following for small structured tasks.
+            # Route through send_via_regulated_pipeline with local_only mode
+            # to preserve telemetry, rate-limiting, and mode checks — avoids
+            # the direct ollama_provider.send_message bypass.
             logger.warning(
                 f"Cloud provider '{result.used_provider}' returned non-parseable "
                 f"response; falling back to Ollama for flashcard generation"
             )
-            ollama_validated = await self._try_ollama_fallback(
-                prompt=prompt,
-                language=language,
-                card_type=card_type,
-                count=count,
-            )
-            if ollama_validated:
-                validated_cards = ollama_validated
-                cloud_failed = True
-            else:
+            try:
+                local_result = await send_via_regulated_pipeline(
+                    message=prompt,
+                    notebook_id=notebook_id,
+                    source_artifacts=source_artifacts,
+                    system_prompt="You are a precise flashcard generator.",
+                    artifact_tier=resolved_tier if source_id else artifact_tier,
+                    chain_ids=None,
+                    source_id=source_id,
+                    task="flashcard",
+                    source_text=effective_text,
+                    expected_count=cards_target,
+                    processing_mode="local_only",
+                )
+                if local_result.ok and local_result.response:
+                    raw_cards = self._parse_json_array(local_result.response)
+                    validated_cards = []
+                    for item in raw_cards:
+                        try:
+                            card = GeneratedCard(**item)
+                            validated_cards.append(card)
+                        except ValidationError as exc:
+                            logger.warning(f"skipping invalid Ollama card: {exc}")
+                            continue
+                    if validated_cards:
+                        cloud_failed = True
+                    else:
+                        return FlashcardGenerationResult(
+                            ok=False,
+                            error="could not parse valid flashcards from local response",
+                            provider_used=local_result.used_provider,
+                            artifact_tier_used=resolved_tier,
+                            latency_ms=latency_ms,
+                            input_chars=input_chars,
+                            output_chars=len(local_result.response or ""),
+                            escalated=getattr(local_result, "escalated", False),
+                        )
+                else:
+                    return FlashcardGenerationResult(
+                        ok=False,
+                        error=local_result.error or "All providers failed",
+                        provider_used=local_result.used_provider,
+                        artifact_tier_used=resolved_tier,
+                        latency_ms=latency_ms,
+                        input_chars=input_chars,
+                        output_chars=0,
+                        escalated=getattr(local_result, "escalated", False),
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.exception(f"flashcard generation local fallback error: {exc}")
                 return FlashcardGenerationResult(
-                    ok=False,
-                    error="could not parse valid flashcards from response",
-                    provider_used=result.used_provider,
-                    artifact_tier_used=resolved_tier,
-                    latency_ms=latency_ms,
-                    input_chars=input_chars,
-                    output_chars=len(response_text),
-                    escalated=getattr(result, "escalated", False),
+                    ok=False, error=str(exc),
+                    provider_used=None, artifact_tier_used=resolved_tier,
+                    latency_ms=latency_ms, input_chars=input_chars, output_chars=None,
+                    escalated=False,
                 )
 
         # ── Save cards as drafts with notebook-scoped dedup ──
