@@ -90,11 +90,15 @@ whisper.cpp `--output-json-full` provides per-token `p` confidence values (0.0�
 **Front/back quality:**
 - Card front ≤ 200 chars
 - Card back ≤ 500 chars
+- Card back ≥ 20 chars (substantive content, not one-word answers)
+- Card back length ≥ front length × 0.5 (back isn't trivially shorter than front)
 - No filler words ("um", "uh", "you know", "like", "so") in front or back
 - No admin text ("Processing...", "Source ID:", timestamps)
 - No meta-cards ("What did the speaker say about...", "Tell me about this topic")
 - One fact per card
 - Front is a question, back is an answer
+
+**Quality rationale:** Measured density is 18 chars/card (~284 speech chars → 16 cards). That's ~3x denser than Phase 1's sample.md (53 chars/card). Without back-length minimums, 16 fragmentary cards could pass the count assertion without flagging poor quality. The back ≥ 20 chars and back/front ratio assertions catch fragmentary outputs (e.g., front "What is PCR?" / back "Technique").
 
 **Source linkage:**
 - Each card references source span (offsets from whisper)
@@ -102,18 +106,20 @@ whisper.cpp `--output-json-full` provides per-token `p` confidence values (0.0�
 - No duplicate cards across fixtures
 
 **Count assertions:**
-- clear-speech.mp3 (18.6s): expected 12–20, measured 16 cards → floor 12 (floor based on measured count, not per-char rate)
-- noisy-speech.mp3 (18.6s): expected 12–20 (same length as clear-speech) → floor 12
-- video-with-audio.mp4 (18.6s): expected 12–20 (same length as clear-speech) → floor 12
-- short-clip.mp4 (<30s): expected ~12–18 cards → floor 12
-- silent-slides.mp4 with extract_frames=true (30s): expected 6–10 cards, OCR dependent → floor 6
-- long-speech.mp3 (60s+): expected 40–60 cards → floor 30
+- clear-speech.mp3 (18.6s): expected 12–20, measured 16 cards → floor 12 (75% of measured)
+- noisy-speech.mp3 (18.6s): expected 12–20 (same length as clear-speech) → floor 12 (75% of expected)
+- video-with-audio.mp4 (18.6s): expected 12–20 (same length as clear-speech) → floor 12 (75% of expected)
+- short-clip.mp4 (<30s): expected ~12–18 cards → floor 12 (75% of expected)
+- silent-slides.mp4 with extract_frames=true (30s): expected 6–10 cards, OCR dependent → floor 6 (matches expected min)
+- long-speech.mp3 (60s+): expected 40–60 cards → floor 30 (60% of extrapolated ~50)
+
+**Floor ratio rationale:** Measured fixtures (clear-speech, noisy-speech, video-with-audio, short-clip) use 75% of measured count as floor — the count is known, so we can be confident. Extrapolated fixtures (long-speech) use 60% of extrapolated count — the count is estimated from per-char rate, so the floor is lower to account for extrapolation uncertainty.
 
 **Per-char rate (for extrapolation only):**
 - Measured: 433 chars full_text (WebVTT-formatted, timestamps inline) → 16 cards ≈ 27 chars/card
 - Speech-only (timestamps stripped): ~284 chars → 16 cards ≈ 18 chars/card
-- The 433-char figure includes inline timestamp brackets `[00:00:00.030 --> 00:00:04.850]` (~30% of total). The actual speech content is ~284 chars.
-- Extrapolation using speech-only rate: 60s audio ≈ 900 speech chars → 900 ÷ 18 ≈ 50 cards → floor 30 (75% of expected)
+- The 433-char figure includes inline timestamp brackets `[00:00:00.030 --> 00:00:04.850]` (~34% of total). The actual speech content is ~284 chars.
+- Extrapolation using speech-only rate: 60s audio ≈ 900 speech chars → 900 ÷ 18 ≈ 50 cards → floor 30 (60% of expected)
 
 
 **Source type discrimination:**
@@ -163,6 +169,7 @@ Use results to validate card count floors: measured baseline is 433 chars full_t
 
 - Playwright test: card generation works end-to-end for all fixtures
 - Card count meets floor for each fixture type (see Section 5)
+- Card back ≥ 20 chars and back/front ratio ≥ 0.5 (catches fragmentary cards at 18 chars/card density)
 - No filler words in any card front/back
 - No admin text or meta-cards
 - Every card references a source span
@@ -199,7 +206,7 @@ Use results to validate card count floors: measured baseline is 433 chars full_t
 
 **R0 — Canonicalization on AV sources:** Runs through the same pipeline (`extract_heavy` → `normalize` → `canonicalize`) but produces null `canonical_text`. Phase 3 reads `full_text` for AV sources.
 
-**R1 — Card quality criteria:** One fact per card, no meta-cards, no yes/no questions unless binary, front ≤ 200 chars, back ≤ 500 chars, no verbatim long sentences.
+**R1 — Card quality criteria:** One fact per card, no meta-cards, no yes/no questions unless binary, front ≤ 200 chars, back ≤ 500 chars, **back ≥ 20 chars**, **back/front ratio ≥ 0.5**, no verbatim long sentences. The back-length minimums are needed because measured density is 18 chars/card (~284 speech chars → 16 cards) — ~3x denser than Phase 1's sample.md (53 chars/card) — so fragmentary cards could otherwise pass count assertions undetected.
 
 **R2 — ASR degradation:** Whisper mis-transcribes proper nouns ("fame to audio ingestion testing" → "fans to all the digestion testing"), filler words absent in TTS-generated fixtures but present in real audio, no punctuation/capitalization in raw output.
 
