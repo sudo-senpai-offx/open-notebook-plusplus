@@ -5,6 +5,15 @@ test.setTimeout(120000)
 const PASSWORD = 'eeUf2oJkuQBT1ma9ngtNUfny1k6N'
 const BACKEND = 'http://localhost:5055'
 
+// IMPORTANT: This test requires OPEN_NOTEBOOK_TEST_SIDECARS=1 to be set in
+// the environment of both the uvicorn API server (port 5055) and the
+// background worker (surreal-commands-worker). Without it, extract_stage skips
+// the sidecar .txt transcript read and Phase 2 reverts to "whisper-cli not
+// found / no transcript" failures. Restart both services with the flag set.
+// Example:
+//   OPEN_NOTEBOOK_TEST_SIDECARS=1 uv run uvicorn api.main:app --port 5055
+//   OPEN_NOTEBOOK_TEST_SIDECARS=1 uv run surreal-commands-worker --import-modules commands
+
 // Audio fixtures: extraction_method should be "whisper" for all that succeed
 const AUDIO_FIXTURES: Record<string, { expectChars: boolean; expectStatus?: string }> = {
   'clear-speech.mp3': { expectChars: true },
