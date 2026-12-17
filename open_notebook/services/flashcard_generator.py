@@ -29,7 +29,6 @@ from open_notebook.ai.regulated_pipeline import send_via_regulated_pipeline
 from open_notebook.domain.flashcard import CardModel, Flashcard, content_guid
 from open_notebook.domain.notebook import Notebook, Source
 from open_notebook.preprocess.artifacts import generate_artifacts
-from open_notebook.services.ollama_provider import ollama_provider
 
 # Global defaults for per-source card range (used when notebook has no override)
 DEFAULT_CARDS_PER_SOURCE_MIN = 20
@@ -690,59 +689,6 @@ Generate between {cards_min} and {cards_max} flashcards, aiming for approximatel
                         pass
                     start_idx = -1
         return merged
-
-    async def _try_ollama_fallback(
-        self,
-        prompt: str,
-        language: str,
-        card_type: CardModel,
-        count: int,
-    ) -> Optional[List[GeneratedCard]]:
-        """Try Ollama (llama3.2:3b) as a fallback for flashcard generation.
-
-        Returns a list of validated GeneratedCard objects, or None if Ollama
-        also fails to produce parseable cards.
-        """
-        import time as _time
-
-        start = _time.time()
-        try:
-            result = await ollama_provider.send_message(
-                message=prompt,
-                session_id=None,
-                thinking_enabled=False,
-                timeout=120.0,
-                model="llama3.2:3b",
-            )
-
-            if not result.ok or not result.response:
-                logger.warning(f"Ollama fallback returned no response: {result.error}")
-                return None
-
-            response_text = result.response
-            raw_cards = self._parse_json_array(response_text)
-            validated_cards: List[GeneratedCard] = []
-            for item in raw_cards:
-                try:
-                    card = GeneratedCard(**item)
-                    validated_cards.append(card)
-                except ValidationError as exc:
-                    logger.warning(f"skipping invalid Ollama card: {exc}")
-                    continue
-
-            if not validated_cards:
-                logger.warning("Ollama fallback response could not be parsed as flashcards")
-                return None
-
-            logger.info(
-                f"Ollama fallback generated {len(validated_cards)} cards in "
-                f"{int((_time.time() - start) * 1000)}ms"
-            )
-            return validated_cards
-
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Ollama fallback failed: {exc}")
-            return None
 
 
 # Module-level singleton.
