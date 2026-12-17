@@ -94,32 +94,34 @@ class CloudResumeService:
             await asyncio.sleep(SCAN_INTERVAL_SECONDS)
 
     async def _scan_once(self) -> None:
-        """Single scan iteration: probe cloud, retry due jobs."""
+        """Single scan iteration: reap stuck jobs, check due jobs, probe cloud, retry."""
         now = datetime.datetime.now(datetime.timezone.utc)
 
-        # ── Fast path: if no cloud provider is reachable, skip all jobs ──
+        # ── Stuck-in-resuming reaper ──
+        # Hard-kill during a retry leaves a job in resuming_cloud forever.
+        # Reset jobs stuck in resuming_cloud for >5 minutes back to paused
+        # so they can be retried on the next scan cycle.
+        await self._reap_stuck_resuming(now)
+
+        # ── Idle short-circuit: only probe cloud if there are due jobs ──
+        jobs = await get_pending_jobs()
+        due_jobs = {
+            jid: j for jid, j in jobs.items()
+            if j.get("status") == "paused_cloud_unavailable"
+            and self._is_due(j, now)
+        }
+        if not due_jobs:
+            return  # nothing due, skip probe entirely
+
+        # ── Cloud health probe ──
         if not await _probe_cloud_health():
-            logger.debug("Cloud resume: no cloud provider reachable, skipping scan")
+            logger.debug(
+                "Cloud resume: no cloud provider reachable, skipping scan"
+            )
             return
 
-        # ── Cloud is back: retry each due paused job ──
-        jobs = await get_pending_jobs()
-        for job_id, job in jobs.items():
-            if job.get("status") != "paused_cloud_unavailable":
-                continue
-
-            # Idempotency: only the scanner may transition paused → resuming.
-            # Manual retry via POST /jobs/{id}/retry does the same transition,
-            # so both paths use the same atomic check.
-            next_retry_at = job.get("next_retry_at")
-            if next_retry_at is not None:
-                try:
-                    retry_time = datetime.datetime.fromisoformat(next_retry_at)
-                    if now < retry_time:
-                        continue  # not yet due
-                except (ValueError, TypeError):
-                    pass  # malformed timestamp → retry immediately
-
+        # ── Retry each due job ──
+        for job_id, job in due_jobs.items():
             retry_count = int(job.get("retry_count", 0))
             if retry_count >= MAX_RETRIES:
                 # Escalate to dead-letter state
@@ -137,17 +139,17 @@ class CloudResumeService:
                 )
                 continue
 
-            # Atomic idempotency: claim the job for resuming.
-            # SurrealDB upsert is atomic — if manual retry already changed
-            # the status, our conditional update below is a no-op.
+            # Atomic idempotency: claim paused → resuming, then re-read to
+            # verify the claim actually succeeded (another path may have
+            # taken the job between our query and the claim).
             await _claim_for_resume(job_id)
-            if job.get("status") != "paused_cloud_unavailable":
-                # Another path (manual retry) already took it
-                continue
+            refreshed = await _get_job_by_id(job_id)
+            if not refreshed or refreshed.get("status") != "resuming_cloud":
+                continue  # another path already took it
 
             # Retry via regulated pipeline (cloud_first_immediate)
-            source_id = job.get("source_id", "")
-            count = int(job.get("count", 1))
+            source_id = refreshed.get("source_id", "")
+            count = int(refreshed.get("count", 1))
             logger.info(
                 f"Cloud resume: retrying job {job_id} "
                 f"(attempt {retry_count + 1}/{MAX_RETRIES})"
@@ -186,7 +188,7 @@ class CloudResumeService:
                 else:
                     # Backoff: increment retry, double interval (cap at MAX)
                     next_interval = min(
-                        int(job.get("retry_interval_seconds", INITIAL_INTERVAL_SECONDS))
+                        int(refreshed.get("retry_interval_seconds", INITIAL_INTERVAL_SECONDS))
                         * 2,
                         MAX_INTERVAL_SECONDS,
                     )
@@ -204,19 +206,93 @@ class CloudResumeService:
             except Exception as exc:  # noqa: BLE001 - single job failure must not stop scan
                 logger.debug(f"Cloud resume: job {job_id} retry error: {exc}")
 
+    def _is_due(self, job: Dict[str, Any], now: datetime.datetime) -> bool:
+        """Check if a paused job's next_retry_at has passed."""
+        next_retry_at = job.get("next_retry_at")
+        if next_retry_at is None:
+            return True  # no timestamp → due immediately
+        try:
+            retry_time = datetime.datetime.fromisoformat(next_retry_at)
+            return now >= retry_time
+        except (ValueError, TypeError):
+            return True  # malformed timestamp → retry immediately
+
+    async def _reap_stuck_resuming(self, now: datetime.datetime) -> None:
+        """Reset jobs stuck in resuming_cloud for >5 minutes back to paused.
+
+        A hard kill during a retry leaves the job in resuming_cloud forever.
+        This reaper recovers them so they can be retried on the next cycle.
+        """
+        jobs = await get_pending_jobs()
+        for job_id, job in jobs.items():
+            if job.get("status") != "resuming_cloud":
+                continue
+            resuming_since = job.get("resuming_since")
+            if resuming_since is None:
+                # No timestamp → can't determine age, reset to be safe
+                await update_pending_job(
+                    job_id=job_id,
+                    status="paused_cloud_unavailable",
+                    retry_count=int(job.get("retry_count", 0)) + 1,
+                    next_retry_at=_next_retry_at(
+                        now, INITIAL_INTERVAL_SECONDS
+                    ).isoformat(),
+                )
+                logger.warning(
+                    f"Cloud resume: job {job_id} stuck in resuming (no "
+                    f"timestamp), reset to paused"
+                )
+                continue
+            try:
+                stuck_since = datetime.datetime.fromisoformat(resuming_since)
+                if now - stuck_since > datetime.timedelta(minutes=5):
+                    await update_pending_job(
+                        job_id=job_id,
+                        status="paused_cloud_unavailable",
+                        retry_count=int(job.get("retry_count", 0)) + 1,
+                        next_retry_at=_next_retry_at(
+                            now, INITIAL_INTERVAL_SECONDS
+                        ).isoformat(),
+                    )
+                    logger.warning(
+                        f"Cloud resume: job {job_id} stuck in resuming for "
+                        f">{datetime.timedelta(minutes=5)}, reset to paused"
+                    )
+            except (ValueError, TypeError):
+                pass  # malformed timestamp → leave alone
+
+    async def _get_job_by_id(self, job_id: str) -> Optional[Dict[str, Any]]:
+        """Read a single pending_job row by job_id."""
+        from open_notebook.database.repository import repo_query
+
+        rows = await repo_query(
+            "SELECT * FROM type::table($tbl) WHERE id = $id",
+            {"tbl": "pending_job", "id": job_id},
+        )
+        if rows and isinstance(rows, list):
+            for row_group in rows:
+                if isinstance(row_group, list):
+                    for row in row_group:
+                        if isinstance(row, dict) and row.get("id") == job_id:
+                            return row
+                elif isinstance(row_group, dict) and row_group.get("id") == job_id:
+                    return row_group
+        return None
+
 
 async def _claim_for_resume(job_id: str) -> None:
     """Atomically claim a paused job for resuming.
 
     Uses SurrealDB conditional UPDATE: only transitions paused → resuming
-    if the status is still paused. If another path (manual retry) already
-    changed it, this is a no-op.
+    if the status is still paused. Sets resuming_since timestamp so the
+    stuck-in-resuming reaper can detect and recover orphaned jobs.
     """
     from open_notebook.database.repository import repo_query
 
     await repo_query(
         """
-        UPDATE type::table($tbl) SET status = $new_status
+        UPDATE type::table($tbl)
+        SET status = $new_status, resuming_since = $resuming_since
         WHERE id = $id AND status = $old_status
         """,
         {
@@ -224,6 +300,7 @@ async def _claim_for_resume(job_id: str) -> None:
             "id": job_id,
             "old_status": "paused_cloud_unavailable",
             "new_status": "resuming_cloud",
+            "resuming_since": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         },
     )
 
@@ -240,6 +317,12 @@ async def _probe_cloud_health() -> bool:
     Returns True if ANY provider responds (even with 4xx/5xx — connectivity
     is what matters, not the response body). Returns False only on connection
     errors (DNS failure, connection refused, timeout).
+
+    Note on 401/403: if ALL providers return auth errors, the probe still
+    returns True (hosts are reachable), the scanner retries the job, all
+    chain providers fail with 401/403, and retry_count increments. Persistent
+    401 across all providers is a config error the user must fix; dead_letter
+    correctly flags it after MAX_RETRIES.
     """
     async with httpx.AsyncClient() as client:
         for url in PROBE_URLS:
