@@ -628,8 +628,12 @@ async def send_via_regulated_pipeline(
             datetime.datetime.now(datetime.timezone.utc)
             + datetime.timedelta(minutes=retry_max)
         ).isoformat()
+        next_retry_at = (
+            datetime.datetime.now(datetime.timezone.utc)
+            + datetime.timedelta(seconds=30)
+        ).isoformat()
 
-        # Save pending job
+        # Save pending job with initial retry tracking
         await save_pending_job(
             job_id=job_id,
             status="paused_cloud_unavailable",
@@ -639,6 +643,9 @@ async def send_via_regulated_pipeline(
             paused_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
             retry_after=retry_after,
             provider_locked_to=None,
+            retry_count=0,
+            retry_interval_seconds=30,
+            next_retry_at=next_retry_at,
         )
 
         return ProviderSendResult(

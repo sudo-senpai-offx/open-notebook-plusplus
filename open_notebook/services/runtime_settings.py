@@ -518,6 +518,9 @@ async def save_pending_job(
     paused_at: Optional[str] = None,
     retry_after: Optional[str] = None,
     provider_locked_to: Optional[str] = None,
+    retry_count: int = 0,
+    retry_interval_seconds: int = 30,
+    next_retry_at: Optional[str] = None,
 ) -> None:
     """Create or update a pending job row in SurrealDB."""
     import datetime
@@ -533,6 +536,8 @@ async def save_pending_job(
         "mode": mode,
         "created_at": now_iso,
         "updated_at": now_iso,
+        "retry_count": retry_count,
+        "retry_interval_seconds": retry_interval_seconds,
     }
     if paused_at is not None:
         row["paused_at"] = paused_at
@@ -540,6 +545,8 @@ async def save_pending_job(
         row["retry_after"] = retry_after
     if provider_locked_to is not None:
         row["provider_locked_to"] = provider_locked_to
+    if next_retry_at is not None:
+        row["next_retry_at"] = next_retry_at
 
     await repo_upsert("open_notebook", f"pending_job:{job_id}", row)
 

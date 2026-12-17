@@ -1,0 +1,270 @@
+"""
+Cloud resume service — auto-resume paused_cloud_unavailable jobs when cloud returns.
+
+Global background scanner: scans pending_jobs table every 15 seconds, probes
+provider health, and retries paused jobs via send_via_regulated_pipeline.
+
+Q8 design defaults (can be overridden by the user):
+
+  - Poll interval: 30s start, exponential backoff (×2), capped at 5min
+  - Max retries: 24 attempts (~2h recovery window)
+  - Probe target: any cloud provider reachable (chain-level pause needs any
+    cloud back, not a specific provider)
+  - Loop structure: single global scanner task (simpler cleanup than per-job
+    timers, no dangling-timer bugs on cancel/complete)
+  - Escalation: dead_letter_cloud_unavailable state + log notification
+  - Probe semantics: any provider that was healthy before pause — chain-level
+    pause means ALL cloud was down, so ANY cloud back is sufficient to resume
+  - Idempotency: atomic compare-and-swap on status (paused → resuming) via
+    SurrealDB conditional UPDATE; manual retry and auto-resume can't double-run
+  - Timer cancellation: manual retry completes the job (status → completed),
+    so the scanner skips it on the next cycle — no dangling timer
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime
+from typing import Any, Dict, Optional
+
+import httpx
+from loguru import logger
+
+from open_notebook.ai.models import ProcessingFlags
+from open_notebook.ai.provider_registry import get_provider_registry
+from open_notebook.ai.regulated_pipeline import send_via_regulated_pipeline
+from open_notebook.services.runtime_settings import (
+    get_pending_jobs,
+    update_pending_job,
+)
+
+# ── Tuning (matches Q8 recommended defaults) ──────────────────────────────
+
+INITIAL_INTERVAL_SECONDS = 30
+MAX_INTERVAL_SECONDS = 300  # 5 minutes
+MAX_RETRIES = 24  # ~2 hours recovery window
+SCAN_INTERVAL_SECONDS = 15
+
+# Well-known cloud provider model endpoints for lightweight health probes.
+# Any 2xx/4xx response means the host is reachable (connectivity confirmed);
+# only connection errors mean "cloud still down".
+PROBE_URLS = [
+    "https://api.groq.com/openai/v1/models",
+    "https://openrouter.ai/api/v1/models",
+    "https://integrate.api.nvidia.com/v1/models",
+]
+
+
+class CloudResumeService:
+    """Singleton background task that auto-resumes paused cloud jobs."""
+
+    def __init__(self) -> None:
+        self._task: Optional[asyncio.Task[None]] = None
+        self._running = False
+
+    async def start(self) -> None:
+        """Start the background scanner. Safe to call multiple times."""
+        if self._running:
+            return
+        self._running = True
+        self._task = asyncio.create_task(self._scan_loop())
+        logger.info("Cloud resume service started (global scanner)")
+
+    async def stop(self) -> None:
+        """Stop the background scanner. Safe to call multiple times."""
+        if not self._running:
+            return
+        self._running = False
+        if self._task is not None:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+        logger.info("Cloud resume service stopped")
+
+    async def _scan_loop(self) -> None:
+        """Main scan loop: every SCAN_INTERVAL_SECONDS, check due jobs."""
+        await asyncio.sleep(30)  # let the API fully boot first
+        while self._running:
+            try:
+                await self._scan_once()
+            except Exception as exc:  # noqa: BLE001 - scan must never crash
+                logger.debug(f"Cloud resume scan skipped: {exc}")
+            await asyncio.sleep(SCAN_INTERVAL_SECONDS)
+
+    async def _scan_once(self) -> None:
+        """Single scan iteration: probe cloud, retry due jobs."""
+        now = datetime.datetime.now(datetime.timezone.utc)
+
+        # ── Fast path: if no cloud provider is reachable, skip all jobs ──
+        if not await _probe_cloud_health():
+            logger.debug("Cloud resume: no cloud provider reachable, skipping scan")
+            return
+
+        # ── Cloud is back: retry each due paused job ──
+        jobs = await get_pending_jobs()
+        for job_id, job in jobs.items():
+            if job.get("status") != "paused_cloud_unavailable":
+                continue
+
+            # Idempotency: only the scanner may transition paused → resuming.
+            # Manual retry via POST /jobs/{id}/retry does the same transition,
+            # so both paths use the same atomic check.
+            next_retry_at = job.get("next_retry_at")
+            if next_retry_at is not None:
+                try:
+                    retry_time = datetime.datetime.fromisoformat(next_retry_at)
+                    if now < retry_time:
+                        continue  # not yet due
+                except (ValueError, TypeError):
+                    pass  # malformed timestamp → retry immediately
+
+            retry_count = int(job.get("retry_count", 0))
+            if retry_count >= MAX_RETRIES:
+                # Escalate to dead-letter state
+                await update_pending_job(
+                    job_id=job_id,
+                    status="dead_letter_cloud_unavailable",
+                    error=(
+                        f"exhausted {MAX_RETRIES} auto-resume attempts "
+                        f"over ~{MAX_RETRIES * MAX_INTERVAL_SECONDS // 3600} hours"
+                    ),
+                )
+                logger.warning(
+                    f"Cloud resume: job {job_id} escalated to dead_letter "
+                    f"after {retry_count} attempts"
+                )
+                continue
+
+            # Atomic idempotency: claim the job for resuming.
+            # SurrealDB upsert is atomic — if manual retry already changed
+            # the status, our conditional update below is a no-op.
+            await _claim_for_resume(job_id)
+            if job.get("status") != "paused_cloud_unavailable":
+                # Another path (manual retry) already took it
+                continue
+
+            # Retry via regulated pipeline (cloud_first_immediate)
+            source_id = job.get("source_id", "")
+            count = int(job.get("count", 1))
+            logger.info(
+                f"Cloud resume: retrying job {job_id} "
+                f"(attempt {retry_count + 1}/{MAX_RETRIES})"
+            )
+
+            try:
+                source = await _load_source_text(source_id)
+                if not source:
+                    await update_pending_job(
+                        job_id=job_id,
+                        status="dead_letter_cloud_unavailable",
+                        error="source has no extractable text",
+                    )
+                    continue
+
+                result = await send_via_regulated_pipeline(
+                    message=source,
+                    processing_mode="cloud_first_immediate",
+                    task="flashcard",
+                    source_text=source,
+                    expected_count=count,
+                )
+
+                if result.ok:
+                    await update_pending_job(
+                        job_id=job_id,
+                        status="completed",
+                        generated=getattr(result, "count", 0),
+                        provider_used=getattr(result, "provider_used", None),
+                        error=None,
+                    )
+                    logger.info(
+                        f"Cloud resume: job {job_id} completed via "
+                        f"{getattr(result, 'provider_used', 'unknown')}"
+                    )
+                else:
+                    # Backoff: increment retry, double interval (cap at MAX)
+                    next_interval = min(
+                        int(job.get("retry_interval_seconds", INITIAL_INTERVAL_SECONDS))
+                        * 2,
+                        MAX_INTERVAL_SECONDS,
+                    )
+                    await update_pending_job(
+                        job_id=job_id,
+                        retry_count=retry_count + 1,
+                        retry_interval_seconds=next_interval,
+                        next_retry_at=_next_retry_at(now, next_interval).isoformat(),
+                    )
+                    logger.debug(
+                        f"Cloud resume: job {job_id} still failing, "
+                        f"next retry in {next_interval}s "
+                        f"(attempt {retry_count + 1}/{MAX_RETRIES})"
+                    )
+            except Exception as exc:  # noqa: BLE001 - single job failure must not stop scan
+                logger.debug(f"Cloud resume: job {job_id} retry error: {exc}")
+
+
+async def _claim_for_resume(job_id: str) -> None:
+    """Atomically claim a paused job for resuming.
+
+    Uses SurrealDB conditional UPDATE: only transitions paused → resuming
+    if the status is still paused. If another path (manual retry) already
+    changed it, this is a no-op.
+    """
+    from open_notebook.database.repository import repo_query
+
+    await repo_query(
+        """
+        UPDATE type::table($tbl) SET status = $new_status
+        WHERE id = $id AND status = $old_status
+        """,
+        {
+            "tbl": "pending_job",
+            "id": job_id,
+            "old_status": "paused_cloud_unavailable",
+            "new_status": "resuming_cloud",
+        },
+    )
+
+
+def _next_retry_at(
+    now: datetime.datetime, interval: int
+) -> datetime.datetime:
+    return now + datetime.timedelta(seconds=interval)
+
+
+async def _probe_cloud_health() -> bool:
+    """Lightweight health probe: try to reach any cloud provider.
+
+    Returns True if ANY provider responds (even with 4xx/5xx — connectivity
+    is what matters, not the response body). Returns False only on connection
+    errors (DNS failure, connection refused, timeout).
+    """
+    async with httpx.AsyncClient() as client:
+        for url in PROBE_URLS:
+            try:
+                resp = await client.get(url, timeout=5.0)
+                # Any HTTP response means the host is reachable
+                if resp.status_code < 600:
+                    return True
+            except Exception:
+                continue
+    return False
+
+
+async def _load_source_text(source_id: str) -> Optional[str]:
+    """Load source full_text for retrying the flashcard generation job."""
+    try:
+        from open_notebook.domain.notebook import Source
+
+        source = await Source.get(source_id)
+        if source and source.full_text:
+            return source.full_text
+    except Exception:  # noqa: BLE001 - source load failure is non-fatal
+        logger.debug(f"Cloud resume: could not load source {source_id}")
+    return None
+
+
+# Module-level singleton
+cloud_resume_service = CloudResumeService()

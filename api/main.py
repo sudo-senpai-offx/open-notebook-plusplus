@@ -111,6 +111,7 @@ from open_notebook.exceptions import (
     UnsupportedTypeException,
 )
 from open_notebook.utils.encryption import get_secret_from_env
+from open_notebook.services.cloud_resume_service import cloud_resume_service
 
 
 def _parse_cors_origins(raw: str) -> list[str]:
@@ -355,6 +356,10 @@ async def lifespan(app: FastAPI):
     app.state.governor = _governor
     # Start background sync scheduler (every 6 hours)
     await start_scheduler()
+    # Start cloud resume service (auto-resume paused_cloud_unavailable jobs
+    # when cloud providers return; scans pending_jobs every 15 seconds)
+    await cloud_resume_service.start()
+    app.state.cloud_resume_service = cloud_resume_service
     # Start vault prune background task (daily, 30-day retention)
     async def _vault_prune_loop():
         """Daily background job: hard-delete tombstoned cards older than 30 days."""
@@ -509,6 +514,7 @@ async def lifespan(app: FastAPI):
     await _governor.stop()
     # Stop background sync scheduler
     await stop_scheduler()
+    await cloud_resume_service.stop()
     logger.info("API shutdown complete")
 
 
