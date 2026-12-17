@@ -344,8 +344,6 @@ Generate between {cards_min} and {cards_max} flashcards, aiming for approximatel
             except ValidationError as exc:
                 logger.warning(f"skipping invalid card: {exc}")
                 continue
-
-        if not validated_cards:
             # ── Ollama fallback ──
             # Cloud providers (AI Horde / Pollinations) often return
             # conversational text instead of pure JSON. Ollama (llama3.2:3b)
