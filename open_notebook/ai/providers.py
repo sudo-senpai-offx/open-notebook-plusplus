@@ -737,6 +737,7 @@ class BaseProvider:
         timeout: float = 300.0,
         model: Optional[str] = None,
         pc_fallback: bool = False,
+        notebook_id: Optional[str] = None,
     ) -> ProviderSendResult:
         """Send a message with transient-error retry and exponential backoff.
 
@@ -765,6 +766,7 @@ class BaseProvider:
                 timeout=timeout,
                 model=model,
                 pc_fallback=pc_fallback,
+                notebook_id=notebook_id,
             )
 
             if result.ok:

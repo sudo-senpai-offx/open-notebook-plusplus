@@ -186,7 +186,7 @@ class GoogleAIModeProvider(BaseProvider):
             try:
                 async with httpx.AsyncClient(timeout=5.0) as client:
                     resp = await client.get(
-                        f"{flags.lightpanda_cdp_url.rstrip('/')}/json/version"
+                        f"{flags.lightpanda_cdp_url.rstrip('/')}/json/protocol"
                     )
                     if resp.status_code == 200:
                         return True
@@ -210,6 +210,7 @@ class GoogleAIModeProvider(BaseProvider):
         timeout: float = 120.0,
         model: Optional[str] = None,
         notebook_id: Optional[str] = None,
+        pc_fallback: bool = False,
         hierarchical_summary: Optional[str] = None,
         session_ttl_hours: Optional[int] = None,
     ) -> ProviderSendResult:
@@ -307,7 +308,7 @@ class GoogleAIModeProvider(BaseProvider):
         Zero account state pollutes the session — Temporary Threads are
         unauthenticated incognito-style chats.
         """
-        from lightpanda import Browser
+        from lightpanda.browser import Browser
 
         browser = None
         session = None
@@ -316,12 +317,12 @@ class GoogleAIModeProvider(BaseProvider):
             # Lightpanda spawns its own binary; connect to the CDP server
             # if one is already running, otherwise start a fresh one.
             browser = Browser(
-                timeout=timeout / 1000.0,  # Lightpanda uses seconds
+                timeout=timeout,  # Lightpanda uses seconds
                 verbose=False,
             )
 
-            # Step 1: Launch an isolated incognito context (Temporary Thread).
-            session = browser.new_incognito_session()
+            # Step 1: Launch an isolated browsing context (Temporary Thread).
+            session = browser.new_session()
 
             # Step 2: Navigate to Google.
             await asyncio.wait_for(

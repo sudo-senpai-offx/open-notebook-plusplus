@@ -200,6 +200,8 @@ class DuckAIProvider(BaseProvider):
         ref_file_ids: Optional[List[str]] = None,
         timeout: float = 120.0,
         model: Optional[str] = None,
+        notebook_id: Optional[str] = None,
+        pc_fallback: bool = False,
     ) -> ProviderSendResult:
         """Send a message to Duck.ai with per-model bucket rotation.
 

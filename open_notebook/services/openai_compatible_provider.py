@@ -146,6 +146,7 @@ class OpenAICompatibleProvider(BaseProvider):
         timeout: float = 120.0,
         model: Optional[str] = None,
         pc_fallback: bool = False,
+        notebook_id: Optional[str] = None,
     ) -> ProviderSendResult:
         """Send a chat completion request to the OpenAI-compatible endpoint."""
         # Proactive rate limit check

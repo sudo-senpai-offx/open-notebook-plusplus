@@ -288,6 +288,7 @@ class OllamaProvider(BaseProvider):
         timeout: float = 300.0,
         model: Optional[str] = None,
         pc_fallback: bool = False,
+        notebook_id: Optional[str] = None,
     ) -> ProviderSendResult:
         """Send a message to the local Ollama model.
 
