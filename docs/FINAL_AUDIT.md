@@ -387,6 +387,41 @@ For a 3GB SDM439 device — which by its class may be offline sometimes (mobile,
 
 Cannot be completed in this session — no remote access to a 3GB SDM439 target device. The dev-machine measurements above are the baseline; the equivalent `ps aux --sort=-%mem` and `free -h` checks must be run on the target to confirm. Unblock path: user runs the same commands on the 3GB device and reports back.
 
+### Backup procedure
+
+ON++ data lives in SurRealDB at `~/.local/share/open-notebook/surrealdb` (systemd user service `open-notebook-surrealdb.service`).
+
+**Backup:**
+
+```bash
+# Export full database
+surreal export --user root --pass root \
+  --ns open_notebook --db open_notebook \
+  --output /path/to/backup-$(date +%F).sql
+
+# Backup raw rocksdb data directory
+tar czf surrealdb-data-$(date +%F).tar.gz \
+  ~/.local/share/open-notebook/surrealdb/
+```
+
+**Restore:**
+
+```bash
+# Import from SQL export
+surreal import --user root --pass root \
+  --ns open_notebook --db open_notebook \
+  --input backup-$(date +%F).sql
+
+# Or restore from raw data directory (stop SurrealDB first)
+systemctl --user stop open-notebook-surrealdb.service
+rm -rf ~/.local/share/open-notebook/surrealdb/
+tar xzf surrealdb-data-$(date +%F).tar.gz -C ~/.local/share/open-notebook/
+systemctl --user start open-notebook-surrealdb.service
+```
+
+**3-2-1 rule:** Keep 3 copies, on 2 different media, 1 offsite. SurRealDB rocksdb data is not hot-copy safe — always stop the service before copying the data directory, or use `surreal export` while running.
+
+
 ## Regression Suite Status
 
 **Backend unit tests — run, mostly pass:**
