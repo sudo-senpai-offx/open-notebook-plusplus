@@ -77,7 +77,7 @@
 | 4. Stuck-resuming reaper | ✅ Implemented | `_reap_stuck_resuming()` resets `resuming_cloud` >5 min back to `paused` |
 | 5. Probe-when-idle | ✅ Implemented | `_scan_once()` queries due jobs first; `if not due_jobs: return` skips probe |
 | 6. Multi-worker safety | ✅ Default 1 worker | Procfile uses `uvicorn api.main:app` no `--workers` flag; CAS prevents double-runs |
-| 7. Dead-letter path (24 failures) | ❌ NOT TESTED | Safety net path never exercised. `retry_count` only increments on failures, never on success. |
+| 7. Dead-letter path (24 failures) | ✅ VERIFIED | Job with retry_count=24 escalated to dead_letter_cloud_unavailable via scanner. API log: "Cloud resume: job pending_job:dead_letter_test escalated to dead_letter after 24 attempts". SurRealDB confirmed status = dead_letter_cloud_unavailable with error message. |
 | 8. local_fallback_by_feature | ✅ Grep verified | Defined in `ProcessingFlags`, used in `cloud_local_fallback.py` only |
 
 ### E2E Test Details
