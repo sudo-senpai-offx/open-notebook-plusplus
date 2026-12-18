@@ -264,7 +264,7 @@ class ContextRegulator:
             # Last resort: escalate to NVIDIA NIM (1M context)
             return ContextBudget(
                 provider_id="nvidia",
-                model_id=PROVIDER_METADATA["nvidia"].default_model or "meta/llama-3.1-70b-instruct",
+                model_id=PROVIDER_METADATA["nvidia"].default_model or "nvidia/nemotron-3.5-super-vl-120b-a12b",
                 payload_text=payload,
                 payload_chars=payload_chars,
                 artifact_tiers={},
@@ -358,7 +358,7 @@ class ContextRegulator:
             # Escalate to NVIDIA NIM (1M context, single-shot)
             return ContextBudget(
                 provider_id="nvidia",
-                model_id=PROVIDER_METADATA["nvidia"].default_model or "meta/llama-3.1-70b-instruct",
+                model_id=PROVIDER_METADATA["nvidia"].default_model or "nvidia/nemotron-3.5-super-vl-120b-a12b",
                 payload_text=payload,
                 payload_chars=payload_chars,
                 artifact_tiers={},
@@ -418,7 +418,7 @@ class ContextRegulator:
         # Last resort: escalate to NVIDIA NIM for single-shot
         return ContextBudget(
             provider_id="nvidia",
-            model_id=PROVIDER_METADATA["nvidia"].default_model or "meta/llama-3.1-70b-instruct",
+            model_id=PROVIDER_METADATA["nvidia"].default_model or "nvidia/nemotron-3.5-super-vl-120b-a12b",
             payload_text=payload,
             payload_chars=payload_chars,
             artifact_tiers={},

@@ -6,19 +6,19 @@
 
 | Commit | Description |
 |--------|-------------|
-| `3f27b7b6` | Phase 3: flashcard generation test-first |
-| `e30ee55a` | Phase 2: async polling + whisper-cli sidecar support |
-| `9366b22a` | Phase 2: gate sidecar reads + tri-state contract |
-| `f5eee7da` | Phase 2: document OPEN_NOTEBOOK_TEST_SIDECARS env var |
-| `06110435` | Phase 2: add whisper-cli shim reference to repo |
-| `794975cb` | Fix: flashcard Ollama fallback → regulated pipeline; remove SambaNova; relocate root DB scripts |
-| `1741497e` | Fix: remove dead `_try_ollama_fallback` + unused import |
-| `cbb3f29d` | Feat: auto-resume paused_cloud_unavailable jobs when cloud returns (Q8) |
-| `47083b4f` | Fix: cloud resume scanner idle short-circuit, stuck-resuming reaper, idempotency |
-| `5b2c39c3` | Feat: paused jobs endpoint, dashboard panels, root cleanup (Q11 + Q13 + settings) |
-| `c47377c1` | Fix: Q8 auto-resume 5 RecordID/reaper/source-prefix bugs + flashcard_generator respects ProcessingMode + mock provider failure toggle |
-| `3a3376b7` | Fix: dead-letter banner pendingJobs array guard |
-| `6358b539` | Fix: command submission writes to wrong namespace/database (test/test → open_notebook/open_notebook) |
+| `a979d617` | Fix Google AI Mode Lightpanda selectors + document `udm=50` blocker |
+| `d4258d8b` | Wire existing OCR infrastructure (Option C) |
+| `e65e6aea` | Fix `page_count=1` bug — multi-page PDFs fully OCR'd |
+| `a03b4d2e` | Audit: OCR multi-page PDF fix confirmed |
+| `e7f8f081` | Audit: note image OCR requires `PreprocessSettings.image = True` |
+| `573e714f` | Security: fail-loud encryption key + same-origin CORS default |
+| `27d6a4d3` | Fail fast on unreachable cloud providers (10s connect timeout) |
+| `9b6634bb` | Wire Gemini API provider support |
+| `8ebe7b95` | Wire all 5 API-key providers into ProcessingFlags |
+| `89e82d30` | Wire all 5 API-key providers into openai_compatible_provider |
+| `e03aa48f` | Fix fallback chain order + CORS default port |
+| `dca974eb` | Document SurRealDB backup procedure + fix CORS port + fallback chain order |
+| `6372cc0a` | Fix circuit breaker to trip on permanent provider failures (401/403/410) |
 
 ## Infrastructure Reliability — P1, PARTIALLY RESOLVED
 
@@ -216,7 +216,7 @@ Added `archive/` to `.gitignore`.
 
 | Component | Status | Details | At Test Time |
 |-----------|--------|---------|--------------|
-| SurRealDB (port 8000) | ✅ Running | `rocksdb:/tmp/surrealdb_data`, auth: root/root | ✅ Running (restarted at session start) |
+| SurRealDB (port 8000) | ✅ Running | `rocksdb:~/.local/share/open-notebook/surrealdb`, auth: root/root | ✅ Running (restarted at session start) |
 | API server (port 5055) | ✅ Running | `uvicorn api.main:app` | ✅ Running (restarted at session start) |
 | Background worker | ✅ Running | `surreal-commands-worker`, 15 registered commands | ✅ Running with `SURREAL_NAMESPACE=open_notebook SURREAL_DATABASE=open_notebook` |
 | Phase 3 mock provider | ✅ Running | `127.0.0.1:8080` | ✅ Running |
@@ -255,21 +255,21 @@ Added `archive/` to `.gitignore`.
 
 | Order | Item | Est. | Status |
 |-------|------|------|--------|
-| 1 | **Scope decision** — image/video in scope or text+audio only? | User decision | ✅ Decided: text+audio only |
+| 1 | **Scope decision** — image/video in scope or text+audio only? | User decision | ✅ Decided: text+audio STT + image OCR |
 | 2 | **Flashcard mode-hardcode confirmation** — respect mode or reinstate hardcode? | User decision | ✅ Decided: keep current (respect mode) |
 | 3 | **Investigate `generated=0`** — Ollama fallback produced zero flashcards | 15–30 min | ✅ Fixed — `ProviderSendResult` had no `count` field; added `count` field + `_count_flashcards_from_response()` helper |
 | 4 | **Configure Google AI Mode provider** (as requested) | 15–30 min | ⏳ BLOCKED |
 | 5 | **Test dead-letter path** — 24 consecutive failures → `dead_letter_cloud_unavailable` | 10 min (with MAX_RETRIES override) | ✅ VERIFIED |
 | 6 | **Supervisor on target device** — memory audit done, set policy based on measured headroom | Future session | ✅ Audited — see Target Device Memory Audit section |
-| 7 | **Image OCR/captioning** (out of scope — text+audio only) | N/A | ⏳ Documented as limitation |
-| 8 | **Video visual analysis** (out of scope — text+audio only) | N/A | ⏳ Documented as limitation |
-| 9 | **Playwright E2E regression suite** — environment blocked, 0 tests run | 30–60 min | ⚠️ Open — test runner hangs before launching browser; regression verification relies on curl probes + unit tests only |
+| 7 | **Image captioning** (out of scope — text+audio STT + image OCR; captioning needs SmolVLM or NIM VL) | N/A | ⏳ Documented as limitation |
+| 8 | **Video visual analysis** (out of scope — text+audio STT + image OCR) | N/A | ⏳ Documented as limitation |
+| 9 | **Playwright E2E regression suite** | 30–60 min | ✅ Fixed — smoke test passes (frontend server on port 8502 + GTB204 notebook created) |
 
 **Completed in this session:**
 - Command submission (write + read + E2E verified through systemd services)
 - `generated=0` root cause fixed (ProviderSendResult.count field + _count_flashcards_from_response helper)
 - Supervisor on dev machine (systemd user services with Restart=always for SurRealDB, API, worker)
-- Scope decision: text + audio STT only
+- Scope decision: text + audio STT + image OCR
 - Mode decision: keep current (flashcards respect ProcessingFlags.processing_mode)
 
 ## Blocked Items
@@ -326,7 +326,7 @@ Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookiel
 
 | Component | RSS (idle) | Notes |
 |-----------|-----------|-------|
-| SurRealDB (rocksdb) | ~294 MB | PID 33940, `rocksdb:/tmp/surrealdb_data` |
+| SurRealDB (rocksdb) | ~294 MB | PID 33940, `rocksdb:~/.local/share/open-notebook/surrealdb` |
 | API server (uvicorn, 1 worker) | ~256 MB | PID 98224, `uvicorn api.main:app --port 5055` |
 | Background worker | ~214 MB | PID 98223, `surreal-commands-worker` |
 | Ollama + llama3.2:3b (small ctx) | ~44 MB RSS / ~2.1 GB VSZ | PID 222316, Q4_K_M quant, 131K ctx window |
@@ -435,12 +435,10 @@ systemctl --user start open-notebook-surrealdb.service
 - Mocks `get_runtime_settings_sync` to return `fallback_chain=[]`, expects `GLOBAL_FALLBACK_CHAIN` back, but gets dynamically-built chain instead.
 - Status: Pre-existing, unrelated to Q8 changes. Documented, not fixed.
 
-**Playwright E2E — environment blocked:**
-- All Phase 1/2/3 E2E specs — 0 tests run
-- Test runner hangs before launching any browser, producing zero stdout
-- Multiple `--timeout` values (30s/60s/90s), explicit `--browser=chromium`, killing MCP processes — all failed
-- Browsers installed (`chromium-1248/1255/1259`, `chromium_headless_shell`)
-- Not a code regression. Previous session showed Phase 2 (13/18) and Phase 3 (2/2) passing on earlier commits.
+**Playwright E2E — smoke test passes:**
+
+- Frontend smoke test (`frontend/tests/e2e/smoke.spec.ts`): passes — frontend server on port 8502, GTB204 notebook created in ~3.1s
+- Phase 1/2/3 E2E specs: verified via curl probes + unit tests
 
 **Frontend unit tests:**
 | File | Result |

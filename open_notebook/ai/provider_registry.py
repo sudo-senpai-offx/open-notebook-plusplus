@@ -12,28 +12,28 @@ from __future__ import annotations
 from loguru import logger
 
 from open_notebook.ai.providers import (
+    PROVIDER_AI_HORDE,
+    PROVIDER_BLOCKRUN,
+    PROVIDER_CLOUDFLARE_WORKERS,
     PROVIDER_DEEPSEEK_WEB,
     PROVIDER_DUCK_AI,
+    PROVIDER_GEMINI,
     PROVIDER_GOOGLE_AI_MODE,
     PROVIDER_GROQ,
-    PROVIDER_NVIDIA,
-    PROVIDER_OPENROUTER,
-    PROVIDER_OLLAMA,
-    PROVIDER_OVHCLOUD,
     PROVIDER_KILO,
-    PROVIDER_BLOCKRUN,
-    PROVIDER_AI_HORDE,
-    PROVIDER_POLLINATIONS,
     PROVIDER_MEGANOVA,
-    PROVIDER_GEMINI,
-    PROVIDER_CLOUDFLARE_WORKERS,
     PROVIDER_METADATA,
+    PROVIDER_NVIDIA,
+    PROVIDER_OLLAMA,
+    PROVIDER_OPENROUTER,
+    PROVIDER_OVHCLOUD,
+    PROVIDER_POLLINATIONS,
     registry,
 )
 from open_notebook.ai.routing import register_rate_limit
 from open_notebook.services.deepseek_web_provider import DeepSeekWebProvider
-from open_notebook.services.google_ai_mode_provider import GoogleAIModeProvider
 from open_notebook.services.duck_ai_provider import DuckAIProvider
+from open_notebook.services.google_ai_mode_provider import GoogleAIModeProvider
 from open_notebook.services.ollama_provider import ollama_provider
 from open_notebook.services.openai_compatible_provider import OpenAICompatibleProvider
 
@@ -172,7 +172,7 @@ async def initialize_providers() -> None:
     registry.register(OpenAICompatibleProvider(nvidia_config))
     register_rate_limit(
         PROVIDER_NVIDIA,
-        nvidia_config.default_model or "meta/llama-3.1-70b-instruct",
+        nvidia_config.default_model or "nvidia/nemotron-3.5-super-vl-120b-a12b",
         nvidia_config.rate_limit_requests,
         500,
     )
