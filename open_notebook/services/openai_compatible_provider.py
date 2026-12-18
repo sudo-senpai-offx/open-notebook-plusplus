@@ -198,7 +198,14 @@ class OpenAICompatibleProvider(BaseProvider):
                 )
 
             headers = self._build_headers(api_key)
-            url = f"{await self._base_url_async()}/chat/completions"
+            # Cloudflare Workers AI uses /ai/run/{model_name} instead of /chat/completions
+            if self.provider_id == "cloudflare-workers":
+                base = await self._base_url_async()
+                if not base.endswith("/"):
+                    base += "/"
+                url = f"{base}{model_name}"
+            else:
+                url = f"{await self._base_url_async()}/chat/completions"
 
             payload: Dict[str, Any] = {
                 "model": model_name,
@@ -257,9 +264,14 @@ class OpenAICompatibleProvider(BaseProvider):
                 record_provider_request(self.provider_id, model_name)
 
                 content = ""
-                choices = data.get("choices", [])
-                if choices:
-                    content = choices[0].get("message", {}).get("content", "")
+                # Cloudflare Workers AI returns {"result": {"response": "..."}}
+                if self.provider_id == "cloudflare-workers":
+                    result_data = data.get("result", {})
+                    content = result_data.get("response", "")
+                else:
+                    choices = data.get("choices", [])
+                    if choices:
+                        content = choices[0].get("message", {}).get("content", "")
 
                 return ProviderSendResult(
                     ok=True,
