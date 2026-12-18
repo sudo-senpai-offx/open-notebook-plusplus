@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import httpx
 from loguru import logger
 
 # ---------------------------------------------------------------------------
@@ -759,16 +760,28 @@ class BaseProvider:
 
         while True:
             attempt += 1
-            result = await self._send_message_impl(
-                message,
-                session_id=session_id,
-                thinking_enabled=thinking_enabled,
-                ref_file_ids=ref_file_ids,
-                timeout=timeout,
-                model=model,
-                pc_fallback=pc_fallback,
-                notebook_id=notebook_id,
-            )
+            try:
+                result = await self._send_message_impl(
+                    message,
+                    session_id=session_id,
+                    thinking_enabled=thinking_enabled,
+                    ref_file_ids=ref_file_ids,
+                    timeout=timeout,
+                    model=model,
+                    pc_fallback=pc_fallback,
+                    notebook_id=notebook_id,
+                )
+            except httpx.HTTPStatusError as e:
+                # _send_message_impl raises httpx.HTTPStatusError for permanent
+                # client errors (401/403/410). The circuit breaker already
+                # recorded the failure inside _send_message_impl. Convert
+                # back to ok=False so the pipeline can move to the next
+                # provider.
+                result = ProviderSendResult(
+                    ok=False,
+                    error=f"Provider {self.provider_id} HTTP {e.response.status_code}: {e.response.text[:200]}",
+                    used_provider=self.provider_id,
+                )
 
             if result.ok:
                 return result

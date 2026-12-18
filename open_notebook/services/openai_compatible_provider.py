@@ -224,10 +224,10 @@ class OpenAICompatibleProvider(BaseProvider):
                 ) as client:
                     response = await client.post(url, headers=headers, json=payload)
                     if response.status_code == 401:
-                        return ProviderSendResult(
-                            ok=False,
-                            error="Invalid API key",
-                            used_provider=self.provider_id,
+                        raise httpx.HTTPStatusError(
+                            "Invalid API key",
+                            request=response.request,
+                            response=response,
                         )
                     if response.status_code == 429:
                         retry_after = None
