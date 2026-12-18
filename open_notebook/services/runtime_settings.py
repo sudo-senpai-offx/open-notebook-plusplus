@@ -34,6 +34,8 @@ from open_notebook.database.repository import (
     ensure_record_id,
     repo_query,
     repo_upsert,
+    repo_update,
+    _is_iso_datetime,
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -563,10 +565,36 @@ async def update_pending_job(
     """Update fields on an existing pending job row."""
     import datetime
 
-    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    updates["updated_at"] = now_iso
+    from open_notebook.database.repository import repo_query
 
-    await repo_upsert("open_notebook", f"pending_job:{job_id}", {"id": job_id, **updates})
+    # Build SET clauses for a raw UPDATE ... SET ... WHERE query.
+    # Uses time::now() for timestamps (avoids ISO-string-as-var issues with
+    # SurrealDB datetime fields) and NONE for nulls.
+    set_parts: list[str] = []
+    vars_dict: dict[str, Any] = {"job_id": job_id}
+    var_idx = 0
+    for key, value in updates.items():
+        if key == "id":
+            continue
+        if value is None:
+            set_parts.append(f"{key} = NONE")
+        elif isinstance(value, bool):
+            set_parts.append(f"{key} = {'true' if value else 'false'}")
+        elif isinstance(value, (int, float)):
+            set_parts.append(f"{key} = {value}")
+        elif isinstance(value, str):
+            var_name = f"v{var_idx}"
+            set_parts.append(f"{key} = ${var_name}")
+            vars_dict[var_name] = value
+            var_idx += 1
+        else:
+            set_parts.append(f"{key} = time::now()")
+
+    set_parts.append("updated_at = time::now()")
+    set_clause = ", ".join(set_parts)
+    query = f"UPDATE type::table($tbl) SET {set_clause} WHERE job_id = $job_id;"
+
+    await repo_query(query, {"tbl": "pending_job", **vars_dict})
 
     # Invalidate cache
     global _pending_jobs_cache, _pending_jobs_cache_ts

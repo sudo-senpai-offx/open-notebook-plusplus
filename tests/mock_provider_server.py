@@ -2,6 +2,14 @@
 """Local OpenAI-compatible mock provider server for Phase 3 offline testing.
 
 Returns valid flashcard JSON for any prompt. Runs on 127.0.0.1:8080.
+
+Endpoints:
+  GET /health                  — health check
+  GET /v1/models               — list models
+  POST /v1/chat/completions    — chat completion (returns flashcard JSON)
+  GET /toggle?fail=1           — enable failure mode (returns 500 on chat)
+  GET /toggle?fail=0           — disable failure mode (returns 200)
+  GET /status                  — show current failure mode
 """
 
 import json
@@ -17,6 +25,9 @@ DEFAULT_FLASH_CARDS = [
     {"front": "What is the role of oxygen in cellular respiration?", "back": "Oxygen is the final electron acceptor in the electron transport chain."},
     {"front": "What is the role of glucose in cellular respiration?", "back": "Glucose is a reactant that is converted into energy through cellular respiration."},
 ]
+
+# Global failure mode toggle - must be at module level before any function uses it
+FAIL_MODE = False
 
 
 def _extract_user_text(body: dict) -> str:
@@ -62,32 +73,37 @@ def _build_flashcard_response(text: str, body: dict) -> dict:
     }
 
 
-def _build_chat_response(text: str, body: dict) -> dict:
-    """Build a simple chat response."""
-    return {
-        "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
-        "object": "chat.completion",
-        "model": body.get("model", "mock-model"),
-        "choices": [{
-            "index": 0,
-            "message": {"role": "assistant", "content": f"Mock response to: {text[:100]}"},
-            "finish_reason": "stop",
-        }],
-        "usage": {"prompt_tokens": len(text), "completion_tokens": 20, "total_tokens": len(text) + 20},
-    }
-
-
 class MockHandler(BaseHTTPRequestHandler):
     def do_GET(self):
+        global FAIL_MODE
         if self.path == "/health":
-            self._send_json({"status": "ok"})
+            self._send_json({"status": "ok", "fail_mode": FAIL_MODE})
         elif self.path == "/v1/models":
             self._send_json({"data": [{"id": "mock-model", "object": "model"}]})
+        elif self.path.startswith("/toggle"):
+            # Parse query params
+            from urllib.parse import urlparse, parse_qs
+            parsed = urlparse(self.path)
+            params = parse_qs(parsed.query)
+            if "fail" in params:
+                FAIL_MODE = params["fail"][0].lower() in ("1", "true", "yes")
+                self._send_json({"status": "ok", "fail_mode": FAIL_MODE})
+            else:
+                self._send_json({"status": "ok", "fail_mode": FAIL_MODE})
+        elif self.path == "/status":
+            self._send_json({"status": "ok", "fail_mode": FAIL_MODE})
         else:
             self.send_error(404)
 
     def do_POST(self):
         if self.path == "/v1/chat/completions":
+            if FAIL_MODE:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"error": {"message": "Mock provider failure", "type": "mock_error"}}).encode())
+                return
+
             content_len = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(content_len))
             user_text = _extract_user_text(body)

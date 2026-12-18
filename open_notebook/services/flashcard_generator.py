@@ -272,8 +272,9 @@ Generate between {cards_min} and {cards_max} flashcards, aiming for approximatel
                 task="flashcard",
                 source_text=effective_text,
                 expected_count=cards_target,
-                # Force cloud-first so mock provider responds fast (<50ms) instead of Ollama (~130s)
-                processing_mode="cloud_first_immediate",
+                # processing_mode intentionally omitted so send_via_regulated_pipeline
+                # respects ProcessingFlags.processing_mode (e.g. pause_on_cloud_fail
+                # → auto-pause when cloud unavailable, Q8 auto-resume via scanner)
             )
             latency_ms = int((time.time() - start_time) * 1000)
             input_chars = len(prompt)

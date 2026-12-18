@@ -143,7 +143,7 @@ class CloudResumeService:
             # verify the claim actually succeeded (another path may have
             # taken the job between our query and the claim).
             await _claim_for_resume(job_id)
-            refreshed = await _get_job_by_id(job_id)
+            refreshed = await self._get_job_by_id(job_id)
             if not refreshed or refreshed.get("status") != "resuming_cloud":
                 continue  # another path already took it
 
@@ -156,35 +156,55 @@ class CloudResumeService:
             )
 
             try:
+                logger.debug(
+                    f"Cloud resume: job {job_id} loading source text, source_id={source_id!r}"
+                )
                 source = await _load_source_text(source_id)
+                logger.debug(
+                    f"Cloud resume: job {job_id} source loaded: {bool(source)}, len={len(source) if source else 0}"
+                )
                 if not source:
                     await update_pending_job(
                         job_id=job_id,
                         status="dead_letter_cloud_unavailable",
                         error="source has no extractable text",
                     )
+                    logger.debug(
+                        f"Cloud resume: job {job_id} dead-lettered (no source text)"
+                    )
                     continue
 
-                result = await send_via_regulated_pipeline(
-                    message=source,
-                    processing_mode="cloud_first_immediate",
-                    task="flashcard",
-                    source_text=source,
-                    expected_count=count,
-                )
+                try:
+                    result = await send_via_regulated_pipeline(
+                        message=source,
+                        processing_mode="cloud_first_immediate",
+                        task="flashcard",
+                        source_text=source,
+                        expected_count=count,
+                    )
+                except Exception as exc:
+                    logger.debug(
+                        f"Cloud resume: job {job_id} send_via_regulated_pipeline raised: {exc}"
+                    )
+                    result = None
 
-                if result.ok:
-                    await update_pending_job(
-                        job_id=job_id,
-                        status="completed",
-                        generated=getattr(result, "count", 0),
-                        provider_used=getattr(result, "provider_used", None),
-                        error=None,
-                    )
-                    logger.info(
-                        f"Cloud resume: job {job_id} completed via "
-                        f"{getattr(result, 'provider_used', 'unknown')}"
-                    )
+                if result and result.ok:
+                    try:
+                        await update_pending_job(
+                            job_id=job_id,
+                            status="completed",
+                            generated=getattr(result, "count", 0),
+                            provider_used=getattr(result, "provider_used", None),
+                            error=None,
+                        )
+                        logger.info(
+                            f"Cloud resume: job {job_id} completed via "
+                            f"{getattr(result, 'provider_used', 'unknown')}"
+                        )
+                    except Exception as exc2:  # noqa: BLE001
+                        logger.debug(
+                            f"Cloud resume: job {job_id} completed but update failed: {exc2}"
+                        )
                 else:
                     # Backoff: increment retry, double interval (cap at MAX)
                     next_interval = min(
@@ -192,17 +212,22 @@ class CloudResumeService:
                         * 2,
                         MAX_INTERVAL_SECONDS,
                     )
-                    await update_pending_job(
-                        job_id=job_id,
-                        retry_count=retry_count + 1,
-                        retry_interval_seconds=next_interval,
-                        next_retry_at=_next_retry_at(now, next_interval).isoformat(),
-                    )
-                    logger.debug(
-                        f"Cloud resume: job {job_id} still failing, "
-                        f"next retry in {next_interval}s "
-                        f"(attempt {retry_count + 1}/{MAX_RETRIES})"
-                    )
+                    try:
+                        await update_pending_job(
+                            job_id=job_id,
+                            retry_count=retry_count + 1,
+                            retry_interval_seconds=next_interval,
+                            next_retry_at=_next_retry_at(now, next_interval).isoformat(),
+                        )
+                        logger.debug(
+                            f"Cloud resume: job {job_id} still failing, "
+                            f"next retry in {next_interval}s "
+                            f"(attempt {retry_count + 1}/{MAX_RETRIES})"
+                        )
+                    except Exception as exc2:  # noqa: BLE001
+                        logger.debug(
+                            f"Cloud resume: job {job_id} backoff update failed: {exc2}"
+                        )
             except Exception as exc:  # noqa: BLE001 - single job failure must not stop scan
                 logger.debug(f"Cloud resume: job {job_id} retry error: {exc}")
 
@@ -222,18 +247,37 @@ class CloudResumeService:
 
         A hard kill during a retry leaves the job in resuming_cloud forever.
         This reaper recovers them so they can be retried on the next cycle.
+
+        Queries ALL pending_job rows (not just paused_cloud_unavailable) via
+        repo_query directly, because get_pending_jobs() filters to only
+        paused_cloud_unavailable and would never see resuming_cloud jobs.
         """
-        jobs = await get_pending_jobs()
-        for job_id, job in jobs.items():
-            if job.get("status") != "resuming_cloud":
+        from open_notebook.database.repository import repo_query
+
+        rows = await repo_query(
+            "SELECT * FROM type::table($tbl)",
+            {"tbl": "pending_job"},
+        )
+        flat_rows: list[Dict[str, Any]] = []
+        if rows and isinstance(rows, list):
+            for row_group in rows:
+                if isinstance(row_group, list):
+                    flat_rows.extend(row_group)
+                elif isinstance(row_group, dict):
+                    flat_rows.append(row_group)
+        for row in flat_rows:
+            if not isinstance(row, dict):
                 continue
-            resuming_since = job.get("resuming_since")
+            if row.get("status") != "resuming_cloud":
+                continue
+            job_id = str(row.get("job_id", ""))
+            resuming_since = row.get("resuming_since")
             if resuming_since is None:
                 # No timestamp → can't determine age, reset to be safe
                 await update_pending_job(
                     job_id=job_id,
                     status="paused_cloud_unavailable",
-                    retry_count=int(job.get("retry_count", 0)) + 1,
+                    retry_count=int(row.get("retry_count", 0)) + 1,
                     next_retry_at=_next_retry_at(
                         now, INITIAL_INTERVAL_SECONDS
                     ).isoformat(),
@@ -249,7 +293,7 @@ class CloudResumeService:
                     await update_pending_job(
                         job_id=job_id,
                         status="paused_cloud_unavailable",
-                        retry_count=int(job.get("retry_count", 0)) + 1,
+                        retry_count=int(row.get("retry_count", 0)) + 1,
                         next_retry_at=_next_retry_at(
                             now, INITIAL_INTERVAL_SECONDS
                         ).isoformat(),
@@ -262,21 +306,35 @@ class CloudResumeService:
                 pass  # malformed timestamp → leave alone
 
     async def _get_job_by_id(self, job_id: str) -> Optional[Dict[str, Any]]:
-        """Read a single pending_job row by job_id."""
+        """Read a single pending_job row by job_id.
+
+        job_id may be a bare id (e.g. "job_20261218071851") or a RecordID
+        string (e.g. "pending_job:job_20261218071851"). We match on the
+        ``job_id`` field (plain string) rather than SurrealDB's ``id`` field
+        (RecordID), because ``id = $string_param`` doesn't match RecordIDs.
+        """
         from open_notebook.database.repository import repo_query
 
+        bare_id = job_id.split(":")[-1] if ":" in job_id else job_id
         rows = await repo_query(
-            "SELECT * FROM type::table($tbl) WHERE id = $id",
-            {"tbl": "pending_job", "id": job_id},
+            "SELECT * FROM type::table($tbl) WHERE job_id = $job_id",
+            {"tbl": "pending_job", "job_id": bare_id},
         )
+        logger.debug(f"Cloud resume: _get_job_by_id({job_id}) rows={rows!r}")
         if rows and isinstance(rows, list):
             for row_group in rows:
                 if isinstance(row_group, list):
                     for row in row_group:
-                        if isinstance(row, dict) and row.get("id") == job_id:
-                            return row
-                elif isinstance(row_group, dict) and row_group.get("id") == job_id:
-                    return row_group
+                        if isinstance(row, dict):
+                            logger.debug(
+                                f"Cloud resume: row job_id={row.get('job_id')!r} vs bare_id={bare_id!r}: match={row.get('job_id') == bare_id}"
+                            )
+                            if row.get("job_id") == bare_id:
+                                return row
+                elif isinstance(row_group, dict):
+                    if row_group.get("job_id") == bare_id:
+                        return row_group
+        logger.debug(f"Cloud resume: _get_job_by_id({job_id}) returned None")
         return None
 
 
@@ -286,18 +344,23 @@ async def _claim_for_resume(job_id: str) -> None:
     Uses SurrealDB conditional UPDATE: only transitions paused → resuming
     if the status is still paused. Sets resuming_since timestamp so the
     stuck-in-resuming reaper can detect and recover orphaned jobs.
+
+    Matches on ``job_id`` (plain string field) rather than SurrealDB's ``id``
+    (RecordID), because ``id = $string_param`` doesn't match RecordIDs.
     """
     from open_notebook.database.repository import repo_query
+
+    bare_id = job_id.split(":")[-1] if ":" in job_id else job_id
 
     await repo_query(
         """
         UPDATE type::table($tbl)
         SET status = $new_status, resuming_since = $resuming_since
-        WHERE id = $id AND status = $old_status
+        WHERE job_id = $job_id AND status = $old_status
         """,
         {
             "tbl": "pending_job",
-            "id": job_id,
+            "job_id": bare_id,
             "old_status": "paused_cloud_unavailable",
             "new_status": "resuming_cloud",
             "resuming_since": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -337,11 +400,17 @@ async def _probe_cloud_health() -> bool:
 
 
 async def _load_source_text(source_id: str) -> Optional[str]:
-    """Load source full_text for retrying the flashcard generation job."""
+    """Load source full_text for retrying the flashcard generation job.
+
+    ``source_id`` may be a bare record id (e.g. "6fbf1ezlyo4utfhhndf5") or a
+    RecordID string (e.g. "source:6fbf1ezlyo4utfhhndf5"). ``Source.get()``
+    requires the table prefix, so we add it if missing.
+    """
     try:
         from open_notebook.domain.notebook import Source
 
-        source = await Source.get(source_id)
+        lookup_id = source_id if ":" in source_id else f"source:{source_id}"
+        source = await Source.get(lookup_id)
         if source and source.full_text:
             return source.full_text
     except Exception:  # noqa: BLE001 - source load failure is non-fatal
