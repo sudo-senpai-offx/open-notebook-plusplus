@@ -147,7 +147,7 @@ With the command submission fix, the background pipeline can now receive jobs. H
 |-----------|--------|-------|
 | Text (PDF/DOCX/PPTX → MD via Docling) | ✅ Works | Requires Docling installed |
 | Audio (whisper STT → MD) | ✅ Works | Via stt_service, depends on whisper-cli |
-| Images (OCR + caption) | ⚠️ Partial — OCR works | OCR wired to existing tesseract wrapper (`open_notebook/preprocess/tools/tesseract.py` → `extract_ocr`). Confidence gating, DPI caps, 500MB VM limits inherited. SmolVLM captioning still placeholder ("pending visual-model install"). Requires `tesseract` + `pdftoppm` system binaries (apt install tesseract-ocr poppler-utils) — verified working on dev machine. |
+| Images (OCR + caption) | ⚠️ Partial — OCR works | OCR wired to existing tesseract wrapper (`open_notebook/preprocess/tools/tesseract.py` → `extract_ocr`). Confidence gating, DPI caps, 500MB VM limits inherited. Multi-page PDFs fully OCR'd via pypdfium2 page-count detection. SmolVLM captioning still placeholder ("pending visual-model install"). Requires `tesseract` + `pdftoppm` system binaries (`apt install tesseract-ocr poppler-utils`) — verified working on dev machine for images and multi-page PDFs. |
 | Video (STT only) | ⚠️ Partial | Audio transcribed via STT; **no visual frame analysis, no frame summarization** |
 | Diagrams/Flowcharts | ❌ Missing | Not implemented anywhere |
 | Customizable transcript per message | ❌ Missing | No feature to select which transcripts to feed per message |
