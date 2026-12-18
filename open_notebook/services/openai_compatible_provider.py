@@ -290,6 +290,21 @@ class OpenAICompatibleProvider(BaseProvider):
                     error=f"Connection to {self.provider_id} timed out.",
                     used_provider=self.provider_id,
                 )
+            except httpx.HTTPStatusError as e:
+                # Permanent client errors (4xx except 429 rate limit) trip
+                # the circuit breaker so subsequent requests fail fast
+                # instead of repeatedly hitting a dead provider.
+                if e.response is not None and e.response.status_code in (
+                    401,
+                    403,
+                    410,
+                ):
+                    raise
+                return ProviderSendResult(
+                    ok=False,
+                    error=f"Provider {self.provider_id} returned HTTP {e.response.status_code}.",
+                    used_provider=self.provider_id,
+                )
             except Exception as e:  # noqa: BLE001
                 logger.exception(f"{self.provider_id} send_message failed: {e}")
                 return ProviderSendResult(
