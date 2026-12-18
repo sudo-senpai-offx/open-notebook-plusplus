@@ -20,13 +20,15 @@
 | `3a3376b7` | Fix: dead-letter banner pendingJobs array guard |
 | `6358b539` | Fix: command submission writes to wrong namespace/database (test/test → open_notebook/open_notebook) |
 
-## Infrastructure Reliability — P1, NOT RESOLVED
+## Infrastructure Reliability — P1, PARTIALLY RESOLVED
 
 **SurRealDB (8000) and API (5055) were DOWN at session start.** Both had to be restarted manually. There is **no supervisor** (no systemd, supervisor, Docker restart policy, or pm2). If either process crashes, the system is unavailable until manual intervention.
 
-**Crash cause not identified.** `dmesg` showed no OOM kills. No log analysis performed to determine why services were down. This is a gap — the prior sign-off claimed both services were "✅ Running" but they were found down at the next session start. Either the claim was stale, or services crashed between sign-off and this session. The audit trail should not claim "running" without a liveness check at the time of writing.
+**Crash cause investigated — NOT OOM.** `dmesg` showed no OOM kills. `free -h` shows **14GB RAM** on this dev machine (not 3GB — the 3GB SDM439 is the target deployment target). Top memory consumers are Electron/Vivaldi browsers (~5GB combined), not SurRealDB or the API. The crash cause remains unidentified — could be a manual kill, session-end cleanup, or transient issue.
 
-**Memory budget:** This dev machine has **14GB RAM**, not 3GB. The 3GB SDM439 is the target deployment target. Memory pressure on the target device is a real constraint for any future OCR/SmolVLM installation.
+**Supervisor recommendation:** Add one — since OOM is not the cause on this dev machine, a supervisor (systemd, supervisord, or Docker restart policy) is appropriate. On the 3GB target device, memory pressure should be re-evaluated before adding auto-restart (restart loops under OOM would be worse than silent crash).
+
+**Audit honesty note:** The prior sign-off claimed both services were "✅ Running" but they were found down at this session start. Either the claim was stale, or services crashed between sign-off and this session. The audit trail should not claim "running" without a liveness check at the time of writing. This session verified liveness at the time of each check.
 
 ## Q8 Auto-Resume — Implementation Complete, E2E State Machine Verified ✅
 
@@ -110,15 +112,25 @@ Removed hardcoded `processing_mode="cloud_first_immediate"` (was line 276). `sen
 
 **This is a user-facing behavior change.** With the current `pause_on_cloud_fail` mode, flashcard generation will pause when cloud providers are unavailable instead of falling back to Ollama. If this is not desired, reinstate the hardcode at `flashcard_generator.py` line 276 with a comment explaining why flashcards are an exception.
 
-## Q8 Command Submission Fix — RESOLVED (6358b539)
+## Q8 Command Submission Fix — RESOLVED (6358b539 + worker env fix)
 
 **Root cause:** `open_notebook/scheduler/submit.py::submit_held()` used `surreal_commands.core.service.command_service` for DB connection settings. The vendor's `CommandService` defaults to namespace/database `test/test` (reads from `SURREAL_NAMESPACE`/`SURREAL_DATABASE` env vars, defaulting to `"test"`). This project uses `open_notebook`/`open_notebook`. Commands were written to `test.test.command` where neither the API nor the worker could see them.
 
-**Fix:** `submit_held` now creates its own Surreal connection using `get_database_namespace()`/`get_database_name()` (`open_notebook`/`open_notebook`) and `os.environ` for URL/auth, bypassing the vendor's `command_service` proxy whose `__getattr__` delegation made attribute overrides unreliable.
+**Writer fix (6358b539):** `submit_held` now creates its own Surreal connection using `get_database_namespace()`/`get_database_name()` (`open_notebook`/`open_notebook`) and `os.environ` for URL/auth, bypassing the vendor's `command_service` proxy whose `__getattr__` delegation made attribute overrides unreliable.
 
-**Verified:** Async source upload now produces `command:bo3zb8kapdp6v5y171k3` with `app: open_notebook`, `name: process_source`, `status: new` in `open_notebook.open_notebook.command`.
+**Reader fix (this session):** The worker (`surreal-commands-worker`) also uses the vendor's `command_service` defaults (`test/test`). Fixed by:
+- Adding `SURREAL_NAMESPACE=open_notebook` and `SURREAL_DATABASE=open_notebook` to `.env` (picked up by `uv run --env-file .env` in Makefile and dev-init.sh paths)
+- Exporting them in `scripts/worker-launch.sh` (used by supervisord path)
 
-**Note:** The worker (`surreal-commands-worker --import-modules commands`) must also connect to `open_notebook`/`open_notebook`. It uses the same vendor `command_service` defaults — if the worker is still connecting to `test/test`, it will never see commands. Set `SURREAL_NAMESPACE=open_notebook` and `SURREAL_DATABASE=open_notebook` when starting the worker.
+**Verified end-to-end:**
+1. Async source upload → `command:bo3zb8kapdp6v5y171k3` with `app: open_notebook`, `name: process_source`, `status: new` in `open_notebook.open_notebook.command` ✅
+2. Worker with `SURREAL_NAMESPACE=open_notebook SURREAL_DATABASE=open_notebook` picked up the command ✅
+3. STT transcription complete (53 chars), `source.status=ready`, `raw_char_count=53`, `extraction_method=whisper` ✅
+4. Command lifecycle: `new` → `completed` in ~3 seconds ✅
+
+**Secondary issues found (non-blocking):**
+- `job_checkpoint` table missing `segments_processed` field — migration/schema issue, doesn't block core pipeline
+- No default model for `type=transform` — canonicalization uses raw text (already documented in earlier analysis)
 
 ## Source Processing Pipeline — Partially Functional
 
@@ -192,7 +204,7 @@ Added `archive/` to `.gitignore`.
 |-----------|--------|---------|--------------|
 | SurRealDB (port 8000) | ✅ Running | `rocksdb:/tmp/surrealdb_data`, auth: root/root | ✅ Running (restarted at session start) |
 | API server (port 5055) | ✅ Running | `uvicorn api.main:app` | ✅ Running (restarted at session start) |
-| Background worker | ✅ Running | `surreal-commands-worker`, 15 registered commands | ✅ Running |
+| Background worker | ✅ Running | `surreal-commands-worker`, 15 registered commands | ✅ Running with `SURREAL_NAMESPACE=open_notebook SURREAL_DATABASE=open_notebook` |
 | Phase 3 mock provider | ✅ Running | `127.0.0.1:8080` | ✅ Running |
 
 **No supervisor** — all services started manually. Crash cause not identified.

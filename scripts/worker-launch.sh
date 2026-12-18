@@ -25,6 +25,11 @@
 
 set -eu
 
+# SurrealDB namespace/database must match open_notebook's config so the worker
+# reads commands from open_notebook/open_notebook (not the vendor's test/test default).
+export SURREAL_NAMESPACE="${SURREAL_NAMESPACE:-open_notebook}"
+export SURREAL_DATABASE="${SURREAL_DATABASE:-open_notebook}"
+
 # Must be >= the highest window the dispatcher will ever admit, or the
 # semaphore becomes the real limit and the gate stops governing anything.
 BACKSTOP="${OPEN_NOTEBOOK_WORKER_BACKSTOP:-8}"
