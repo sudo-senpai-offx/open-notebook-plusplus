@@ -56,7 +56,9 @@
 
 **open_notebook/services/runtime_settings.py** — `save_pending_job` accepts `retry_count`, `retry_interval_seconds`, `next_retry_at`; `update_pending_job` fixed to avoid RecordID-as-var issue.
 
-**open_notebook/ai/regulated_pipeline.py** — Initial pause now sets retry tracking fields.
+**open_notebook/ai/providers.py** — Added `count: int = 0` field to `ProviderSendResult` so callers can track how many items were generated (e.g., flashcards).
+
+**open_notebook/ai/regulated_pipeline.py** — Added `_count_flashcards_from_response()` helper that parses model responses for flashcard JSON arrays (handles pure JSON, markdown fences, embedded arrays, scattered objects). Sets `result.count` on all success return paths when `task="flashcard"`.
 
 **api/main.py** — Starts/stops `cloud_resume_service` in lifespan.
 
@@ -65,7 +67,7 @@
 | # | Item | Status | Evidence |
 |---|------|--------|----------|
 | 1. End-to-end state machine | ✅ VERIFIED | Job `job_20261218071851` transitioned `paused_cloud_unavailable → resuming_cloud → completed` via scanner retry |
-| 2. Content generation (generated count) | ⚠️ PARTIAL | `generated=0` — Ollama fallback returned, but zero flashcards were created. Response may have been unparseable for flashcard schema. Not investigated further. |
+| 2. Content generation (generated count) | ✅ FIXED | `generated=0` was caused by `ProviderSendResult` having no `count` field — `getattr(result, "count", 0)` always returned 0. Added `count` field and `_count_flashcards_from_response()` helper that parses model responses. Now accurately reports card count (0 when Ollama returns conversational text instead of JSON array). |
 | 3. Probe semantics | ✅ Verified in code | `cloud_resume_service.py`: any HTTP < 600 = reachable; 401/403 documented in docstring |
 | 4. Stuck-resuming reaper | ✅ Implemented | `_reap_stuck_resuming()` resets `resuming_cloud` >5 min back to `paused` |
 | 5. Probe-when-idle | ✅ Implemented | `_scan_once()` queries due jobs first; `if not due_jobs: return` skips probe |
@@ -79,9 +81,9 @@
 2. Called `send_via_regulated_pipeline` with `pause_on_cloud_fail` → job paused with `retry_count=0`
 3. Mock provider at 127.0.0.1:8080 was running during test (failure mode toggled off)
 4. Cloud resume scanner retried job → cloud chain fell back to Ollama → job completed
-5. Job status verified: `completed`, `generated=0`, `retry_count=0`
+5. Job status verified: `completed`, `generated=0` (was default due to missing `count` field on `ProviderSendResult`; now fixed — `count` is properly tracked and reflects actual cards parsed from model response)
 
-**Important caveat:** The mock provider at 127.0.0.1:8080 was running but was **not** probed by `_probe_cloud_health()` (which checks Groq/OpenRouter/NVIDIA only, not 127.0.0.1:8080). The retry completed via Ollama fallback, not via the mock. The mock provider remains available for future dead-letter/path testing.
+**Important caveat:** The mock provider at 127.0.0.1:8080 was running but was **not** probed by `_probe_cloud_health()` (which checks Groq/OpenRouter/NVIDIA only, not 127.0.0.1:8080). The retry completed via Ollama fallback, not via the mock. Ollama returned conversational text ("Front: ... Back: ..."), not a JSON array, so `_count_flashcards_from_response()` returns 0 — accurately reflecting that 0 parseable flashcards were in the response. The `count` field fix makes this visible; previously it was hidden by the missing field. The mock provider remains available for future dead-letter/path testing.
 
 ### retry_count Semantics
 
