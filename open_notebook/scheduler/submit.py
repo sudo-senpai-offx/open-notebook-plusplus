@@ -31,7 +31,13 @@ lets the dispatcher promote in submission order rather than at random.
 from __future__ import annotations
 
 import datetime as _dt
+import os
 from typing import Any, Dict, Optional
+
+from open_notebook.database.repository import (
+    get_database_name,
+    get_database_namespace,
+)
 
 from loguru import logger
 
@@ -110,14 +116,21 @@ def submit_held(
     in this project is already synchronous and converting them all would be a
     much larger change than the one this is fixing.
 
-    Connection settings come from the vendor's own `command_service`
-    singleton rather than from this project's repository module, so the
-    namespace and database are the same ones the worker and the vendor helper
-    use. Reading them from a second source is how a submitter ends up writing
-    jobs to a database nobody is watching.
+    Uses this project's own namespace/database (`open_notebook`/`open_notebook`)
+    rather than the vendor's `command_service` singleton, which defaults to
+    `test/test`. Writing commands to `test/test` means the API and worker —
+    which read from `open_notebook/open_notebook` — never see them.
     """
-    from surreal_commands.core.service import command_service
     from surrealdb import Surreal
+
+    # Use this project's namespace/database, not the vendor's test/test default.
+    db_url = os.environ.get("SURREAL_URL", "ws://localhost:8000/rpc")
+    db_auth = {
+        "username": os.environ.get("SURREAL_USER", "root"),
+        "password": os.environ.get("SURREAL_PASSWORD", "root"),
+    }
+    db_namespace = get_database_namespace()  # "open_notebook"
+    db_database = get_database_name()  # "open_notebook"
 
     validated = _validate(app, command, args)
 
@@ -125,9 +138,9 @@ def submit_held(
     cap = _LANE_CAPS[lane]
     soft_cap = int(cap * 1.1)
 
-    with Surreal(command_service.db_url) as db:
-        db.signin(command_service.db_auth)
-        db.use(command_service.db_namespace, command_service.db_database)
+    with Surreal(db_url) as db:
+        db.signin(db_auth)
+        db.use(db_namespace, db_database)
 
         # Soft submit-time queue cap: reject immediately if the lane is full.
         # No transaction — the dispatcher re-verifies with the hard cap before
