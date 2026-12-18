@@ -287,10 +287,39 @@ class PreprocessorService:
                 f"on PATH (apt install tesseract-ocr poppler-utils)._\n"
             )
 
+        # Determine actual page count so multi-page PDFs are fully OCR'd,
+        # not just page 1. pypdfium2 is primary (cleaner, no subprocess);
+        # pdfinfo from poppler-utils (already required for pdftoppm) is fallback.
+        def _pdf_page_count(fp: str) -> int:
+            try:
+                import pypdfium2 as pdfium
+
+                with pdfium.PdfDocument(fp) as doc:
+                    return len(doc)
+            except Exception:
+                pass
+            try:
+                import subprocess
+
+                proc = subprocess.run(
+                    ["pdfinfo", fp],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                for line in proc.stdout.splitlines():
+                    if line.startswith("Pages:"):
+                        return int(line.split()[1])
+            except Exception:
+                pass
+            return 1  # last-resort fallback
+
+        page_count = _pdf_page_count(str(source))
+
         ocr_result = await extract_ocr(
             command_id=None,
             file_path=str(source),
-            page_count=1,
+            page_count=page_count,
             language=language,
         )
         ocr_text = ocr_result.get("text", "").strip()
