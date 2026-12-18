@@ -669,6 +669,7 @@ class ProviderSendResult:
         self.used_provider = used_provider or provider_used
         self.provider_used = self.used_provider
         self.escalated = escalated
+        self.count: int = 0  # Number of items generated (e.g., flashcards) — set by callers
         self.ref_file_ids = ref_file_ids
         self.paused = paused
         self.job_id = job_id or []

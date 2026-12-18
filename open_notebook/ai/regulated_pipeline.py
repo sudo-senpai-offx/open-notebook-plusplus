@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import json
 from typing import Dict, List, Optional
 
 from loguru import logger
@@ -126,6 +127,72 @@ async def _load_source_artifacts(
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Could not load artifacts for source {clean_id}: {exc}")
     return source_artifacts
+
+
+def _count_flashcards_from_response(response_text: str) -> int:
+    """Try to parse a flashcard JSON array from the response text.
+
+    Returns the number of cards found, or 0 if parsing fails.
+    Handles pure JSON, JSON in markdown fences, and individual objects.
+    """
+    if not response_text or not response_text.strip():
+        return 0
+    text = response_text.strip()
+
+    # Try entire text as single JSON array
+    try:
+        data = json.loads(text)
+        if isinstance(data, list):
+            return len(data)
+    except json.JSONDecodeError:
+        pass
+
+    # Find first top-level [...] array
+    depth = 0
+    start_idx = -1
+    for i, ch in enumerate(text):
+        if ch == "[" and depth == 0:
+            start_idx = i
+            depth = 1
+        elif ch == "[" and depth > 0:
+            depth += 1
+        elif ch == "]" and depth > 0:
+            depth -= 1
+            if depth == 0 and start_idx != -1:
+                json_text = text[start_idx : i + 1]
+                try:
+                    arr = json.loads(json_text)
+                    if isinstance(arr, list):
+                        return len(arr)
+                except json.JSONDecodeError:
+                    pass
+                start_idx = -1
+
+    # Extract individual {...} objects scattered in text
+    merged = 0
+    depth = 0
+    start_idx = -1
+    for i, ch in enumerate(text):
+        if ch == "{" and depth == 0:
+            start_idx = i
+            depth = 1
+        elif ch == "{" and depth > 0:
+            depth += 1
+        elif ch == "}" and depth > 0:
+            depth -= 1
+            if depth == 0 and start_idx != -1:
+                json_text = text[start_idx : i + 1]
+                try:
+                    obj = json.loads(json_text)
+                    if isinstance(obj, dict) and any(
+                        k in obj for k in ("template_id", "front", "back", "cloze_text")
+                    ):
+                        merged += 1
+                except json.JSONDecodeError:
+                    pass
+                start_idx = -1
+
+    return merged
 
 
 async def send_via_regulated_pipeline(
@@ -349,6 +416,10 @@ async def send_via_regulated_pipeline(
                         current_tier=_tier_for_provider(result.used_provider or target_provider_id),
                         switch_reason="cloud_success",
                     )
+                    if task == "flashcard":
+                        result.count = _count_flashcards_from_response(
+                            result.response or ""
+                        )
                     return result
 
                 last_error = result.error or "Provider returned error"
@@ -438,6 +509,10 @@ async def send_via_regulated_pipeline(
                         current_tier="local",
                         switch_reason="local_only",
                     )
+                    if task == "flashcard":
+                        result.count = _count_flashcards_from_response(
+                            result.response or ""
+                        )
                     return result
                 last_error = result.error or "Provider returned error"
                 last_result = result
@@ -469,6 +544,10 @@ async def send_via_regulated_pipeline(
         # Try cloud chain first
         cloud_result = await try_cloud_chain()
         if cloud_result:
+            if task == "flashcard":
+                cloud_result.count = _count_flashcards_from_response(
+                    cloud_result.response or ""
+                )
             return cloud_result
 
         # All cloud failed → fall to Ollama
@@ -516,6 +595,10 @@ async def send_via_regulated_pipeline(
                         current_tier="local",
                         switch_reason="cloud_fallback_to_local",
                     )
+                    if task == "flashcard":
+                        result.count = _count_flashcards_from_response(
+                            result.response or ""
+                        )
                     return result
             except Exception as exc:
                 last_error = str(exc)
@@ -540,6 +623,10 @@ async def send_via_regulated_pipeline(
         while True:
             cloud_result = await try_cloud_chain()
             if cloud_result:
+                if task == "flashcard":
+                    cloud_result.count = _count_flashcards_from_response(
+                        cloud_result.response or ""
+                    )
                 return cloud_result
 
             elapsed = datetime.datetime.now(datetime.timezone.utc) - start_time
@@ -594,6 +681,10 @@ async def send_via_regulated_pipeline(
                         current_tier="local",
                         switch_reason="cloud_wait_fallback_to_local",
                     )
+                    if task == "flashcard":
+                        result.count = _count_flashcards_from_response(
+                            result.response or ""
+                        )
                     return result
             except Exception:
                 continue
@@ -610,6 +701,10 @@ async def send_via_regulated_pipeline(
         # Try cloud chain once
         cloud_result = await try_cloud_chain()
         if cloud_result:
+            if task == "flashcard":
+                cloud_result.count = _count_flashcards_from_response(
+                    cloud_result.response or ""
+                )
             return cloud_result
 
         # All cloud failed → persist job as paused
@@ -762,6 +857,9 @@ async def send_via_regulated_pipeline(
                         provider_used=local_result.provider_used,
                         escalated=False,
                         session_id=local_result.session_id,
+                        count=_count_flashcards_from_response(
+                            local_result.response or ""
+                        ) if task == "flashcard" else 0,
                     )
                 logger.debug(
                     f"Local-first escalation: local verification failed for task '{task}', escalating to cloud"
@@ -780,6 +878,9 @@ async def send_via_regulated_pipeline(
                     provider_used=local_result.provider_used,
                     escalated=False,
                     session_id=local_result.session_id,
+                    count=_count_flashcards_from_response(
+                        local_result.response or ""
+                    ) if task == "flashcard" else 0,
                 )
 
         # 3. Escalate to cloud chain
@@ -799,6 +900,9 @@ async def send_via_regulated_pipeline(
                 provider_used=cloud_result.provider_used,
                 escalated=True,
                 session_id=cloud_result.session_id,
+                count=_count_flashcards_from_response(
+                    cloud_result.response or ""
+                ) if task == "flashcard" else 0,
             )
 
         # 4. Cloud also failed — return local result as best effort
@@ -817,6 +921,9 @@ async def send_via_regulated_pipeline(
                 provider_used=local_result.provider_used,
                 escalated=False,
                 session_id=local_result.session_id,
+                count=_count_flashcards_from_response(
+                    local_result.response or ""
+                ) if task == "flashcard" else 0,
             )
 
         # Everything failed
