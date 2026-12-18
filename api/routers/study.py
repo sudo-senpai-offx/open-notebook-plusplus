@@ -839,6 +839,35 @@ async def get_job_status(job_id: str):
     }
 
 
+@router.get("/jobs/pending", response_model=List[Dict[str, Any]])
+async def list_pending_jobs():
+    """List all paused cloud-unavailable jobs for dashboard visibility.
+
+    Returns each paused job with retry_count and next_retry_at so the
+    dashboard can show a Paused Jobs panel and dead-letter notification.
+    """
+    from open_notebook.services.runtime_settings import get_pending_jobs
+
+    jobs = await get_pending_jobs()
+    result = []
+    for jid, jdata in jobs.items():
+        if jdata.get("status") in ("paused_cloud_unavailable", "dead_letter_cloud_unavailable"):
+            result.append({
+                "job_id": jdata.get("job_id"),
+                "status": jdata.get("status"),
+                "source_id": jdata.get("source_id"),
+                "count": jdata.get("count"),
+                "mode": jdata.get("mode"),
+                "retry_count": jdata.get("retry_count", 0),
+                "retry_interval_seconds": jdata.get("retry_interval_seconds", 30),
+                "next_retry_at": jdata.get("next_retry_at"),
+                "paused_at": jdata.get("paused_at"),
+                "updated_at": jdata.get("updated_at"),
+                "error": jdata.get("error"),
+            })
+    return result
+
+
 @router.post("/jobs/{job_id}/retry", response_model=Dict[str, Any])
 async def retry_paused_job(job_id: str):
     """Retry a paused flashcard generation job.

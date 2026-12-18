@@ -190,3 +190,7 @@ history.txt
 # T5 prototype scratch (throwaway branch + corpora stay out of main)
 prototypes/
 frontend/test-results/
+
+# Contained user data — personal research artifacts, not repo content
+user_data/
+archive/
