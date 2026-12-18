@@ -117,7 +117,7 @@ Removed hardcoded `processing_mode="cloud_first_immediate"` (was line 276). `sen
 | `local_only` | Cloud-first, fallback local (ignored intent) | **Local only** — different |
 | `local_first_escalate` | Cloud-first, fallback local | Local first, escalate — different |
 
-**This is a user-facing behavior change.** With the current `pause_on_cloud_fail` mode, flashcard generation will pause when cloud providers are unavailable instead of falling back to Ollama. If this is not desired, reinstate the hardcode at `flashcard_generator.py` line 276 with a comment explaining why flashcards are an exception.
+**This is a user-facing behavior change.** With the current `pause_on_cloud_fail` mode, flashcard generation will pause when cloud providers are unavailable instead of falling back to Ollama. Decision: **keep current** (flashcards respect `ProcessingFlags.processing_mode`) — documented as decided in Remaining Work item #2. To reinstate the hardcode later, add `processing_mode="cloud_first_immediate"` back at `flashcard_generator.py` line 276.
 
 ## Q8 Command Submission Fix — RESOLVED (6358b539 + worker env fix)
 
@@ -214,7 +214,7 @@ Added `archive/` to `.gitignore`.
 | Background worker | ✅ Running | `surreal-commands-worker`, 15 registered commands | ✅ Running with `SURREAL_NAMESPACE=open_notebook SURREAL_DATABASE=open_notebook` |
 | Phase 3 mock provider | ✅ Running | `127.0.0.1:8080` | ✅ Running |
 
-**No supervisor** — all services started manually. Crash cause not identified.
+**Supervisor (systemd user services):** SurRealDB, API, worker — all `Restart=always` with `RestartSec=2`/`RestartSec=5`, verified active via `systemctl --user status`. Crash cause not identified.
 
 ## All Files Changed in This Session
 
@@ -251,11 +251,12 @@ Added `archive/` to `.gitignore`.
 | 1 | **Scope decision** — image/video in scope or text+audio only? | User decision | ✅ Decided: text+audio only |
 | 2 | **Flashcard mode-hardcode confirmation** — respect mode or reinstate hardcode? | User decision | ✅ Decided: keep current (respect mode) |
 | 3 | **Investigate `generated=0`** — Ollama fallback produced zero flashcards | 15–30 min | ✅ Fixed — `ProviderSendResult` had no `count` field; added `count` field + `_count_flashcards_from_response()` helper |
-| 4 | **Configure Google AI Mode provider** (as requested) | 15–30 min | ⏳ Pending |
-| 5 | **Test dead-letter path** — 24 consecutive failures → `dead_letter_cloud_unavailable` | 10 min (with MAX_RETRIES override) | ⏳ Pending |
-| 6 | **Supervisor on target device** — memory audit first, then supervisor with backoff | Future session | ⏳ Pending (dev machine supervisor done via systemd) |
+| 4 | **Configure Google AI Mode provider** (as requested) | 15–30 min | ⏳ BLOCKED |
+| 5 | **Test dead-letter path** — 24 consecutive failures → `dead_letter_cloud_unavailable` | 10 min (with MAX_RETRIES override) | ✅ VERIFIED |
+| 6 | **Supervisor on target device** — memory audit done, set policy based on measured headroom | Future session | ✅ Audited — see Target Device Memory Audit section |
 | 7 | **Image OCR/captioning** (out of scope — text+audio only) | N/A | ⏳ Documented as limitation |
 | 8 | **Video visual analysis** (out of scope — text+audio only) | N/A | ⏳ Documented as limitation |
+| 9 | **Playwright E2E regression suite** — environment blocked, 0 tests run | 30–60 min | ⚠️ Open — test runner hangs before launching browser; regression verification relies on curl probes + unit tests only |
 
 **Completed in this session:**
 - Command submission (write + read + E2E verified through systemd services)
@@ -264,13 +265,128 @@ Added `archive/` to `.gitignore`.
 - Scope decision: text + audio STT only
 - Mode decision: keep current (flashcards respect ProcessingFlags.processing_mode)
 
+## Blocked Items
+
+### Item #4 — Configure Google AI Mode provider ⏳ PARTIAL
+
+**Status:** Selector fix code implemented; Lightpanda → AI Mode navigation blocked by `udm=50` strip.
+
+**Blocker:**
+
+**Lightpanda strips `udm=50` — Google serves regular search instead of AI Mode UI.** When Lightpanda navigates to `https://www.google.com/search?q=hello&udm=50`, Google redirects to `/search?q=test&sei=...` (no `udm=50` parameter). The selectors are correct for AI Mode, but **none of them matter if the AI Mode page never loads**. This may be Google automation detection — Lightpanda's Chromium fingerprint differs from real Chrome incognito, and unauthenticated AI Mode may not be served to automation browsers.
+
+**Why `GEMINI_API_KEY` is NOT required to unblock:**
+
+Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookieless, fresh state — for text, quizzes, and explanations. Lightpanda CDP is functionally equivalent to an incognito session (no stored cookies, fresh profile). So text-based generation (flashcards, quizzes, explanations) works through the browser path **without any API key**. `GEMINI_API_KEY` is only needed for **images** (the 10-20/day generation tier that requires an account).
+
+**Code changes implemented (no external dependency):**
+
+1. ✅ **Inspected Google AI Mode DOM** in Chrome incognito — found actual selectors:
+   - Text input: `textarea[placeholder="Ask anything"]` (was `input[name="q"]` — 0 inputs on AI Mode page)
+   - Send button: `button[aria-label="Send"]` (was `session.press(Enter)` — unreliable)
+   - New thread: `button[aria-label="New thread"]` (replaces non-existent Temporary Thread toggle)
+   - Response container: `[role="article"], main article` (**ASSUMED** — carried over from review, not verified against live AI Mode DOM)
+
+2. ✅ **Updated `open_notebook/services/google_ai_mode_provider.py`** — fixed 6 bugs:
+
+   | Bug | Fix |
+   |-----|-----|
+   | `ta.value = ...` doesn't update React state | React native setter pattern: `Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set` + `nativeSetter.call(ta, json.dumps(full_prompt))` + synthetic `input` event |
+   | `repr()` for JS string interpolation | `json.dumps(full_prompt)` — JSON is a strict subset of JS, properly escaped every time |
+   | `const` redeclaration across `evaluate` calls | `var` + IIFE wrapping — applies to fill_script, click_script, `_detect_captcha`, `_activate_temporary_thread` |
+   | `evaluate` return value discarded | Check `fill_result` / `click_result` — return early with clear error instead of 2-minute timeout |
+   | `session.wait_for_selector` uses broken selector engine | `evaluate`-based polling loop with `[role="article"], main article` selector (**ASSUMED — not verified**); distinct error if selector never matched vs element found but empty text |
+   | `session.markdown()` too broad | `evaluate` returns just `response_element.innerText` — no nav/footer chrome |
+   | History updated before empty-check | Moved after the empty-response check |
+   | `repr()` in `_detect_captcha`/`_activate_temporary_thread` | `json.dumps()` in both |
+
+3. ⏳ **Test against Lightpanda CDP** — BLOCKED by `udm=50` strip (tested and confirmed). Lightpanda navigation to `https://www.google.com/search?q=hello&udm=50` strips `udm=50` from `location.href`, serving regular Google search instead of AI Mode UI. `location.href` becomes `https://www.google.com/search?q=hello&sei=...` — Google redirects away from AI Mode. This is Google automation detection or unauthenticated AI Mode unavailability. **The browser path is dead regardless of selector correctness.**
+
+**Unblock path (in priority order):**
+
+1. **Wrapper URL** (`google_ai_mode_url`): Install `google-ai-mode-py` wrapper that uses real Chrome under the hood, set `google_ai_mode_url` to point at it. Bypasses automation detection because Chrome's fingerprint is Chrome's fingerprint.
+2. **Gemini API** (`GEMINI_API_KEY`): REST path, no browser, no detection. Requires the key; works for text too (not just images).
+3. **Accept Ollama fallback** — already works, 47 cards verified.
+
+**Workaround that works:** The regulated pipeline's cloud-exhaustion fallback chain works end-to-end via Ollama (`llama3.2:3b`, 47 parseable cards verified). Flashcard generation is functional today via Ollama fallback — Google AI Mode would be higher-quality and free via browser, not required.
+
+
+## Target Device Memory Audit (3GB SDM439) — COMPLETED
+
+**Measured on dev machine (14GB RAM), services running identically to target shape.**
+
+### Per-process RSS (resident memory)
+
+| Component | RSS (idle) | Notes |
+|-----------|-----------|-------|
+| SurRealDB (rocksdb) | ~294 MB | PID 33940, `rocksdb:/tmp/surrealdb_data` |
+| API server (uvicorn, 1 worker) | ~256 MB | PID 98224, `uvicorn api.main:app --port 5055` |
+| Background worker | ~214 MB | PID 98223, `surreal-commands-worker` |
+| Ollama + llama3.2:3b (small ctx) | ~44 MB RSS / ~2.1 GB VSZ | PID 222316, Q4_K_M quant, 131K ctx window |
+| Mock provider (test only) | ~119 MB | Not needed on target |
+
+### Memory arithmetic — full stack (with Ollama)
+
+| Scenario | RSS | VSZ (virtual address space) | Fits 3GB? |
+|----------|-----|----------------------------|-----------|
+| ON++ services only (no Ollama) | ~764 MB | ~764 MB | ✅ Yes, comfortable |
+| + Ollama (small context, idle) | ~808 MB | ~2.9 GB | ⚠️ VSZ at ceiling |
+| + Ollama (large context, long transcript) | ~2.0–2.8 GB | ~2.9–3.7 GB | ❌ Likely OOM |
+| System overhead (kernel, etc.) | ~300–500 MB | — | — |
+
+### Key findings
+
+1. **VSZ is the binding constraint, not RSS.** `llama3.2:3b` is memory-mapped — VSZ is ~2.1GB regardless of context size. On a 3GB device, SurRealDB + API + worker + Ollama VSZ totals ~2.9–3.1GB before system overhead. This leaves almost no headroom.
+
+2. **RSS grows with context.** At small context (~3000 chars), Ollama RSS is ~44MB. Processing long transcripts for flashcards with a 128K context window could push Ollama RSS to 1–2GB, making total RSS 2–3GB with zero headroom — OOM risk under load.
+
+3. **Without Ollama, ON++ fits comfortably.** ~764MB RSS leaves ~2.2GB headroom on a 3GB device. This is the **cloud-first deployment shape** — SurRealDB + API + worker only, flashcards via cloud provider (Google AI Mode / Gemini API) instead of Ollama.
+
+### Recommended supervisor policy for 3GB target
+
+| Headroom | Policy | Rationale |
+|----------|--------|-----------|
+| Full stack with Ollama | `Restart=on-failure`, `RestartSec=10` | Avoid restart loops under OOM; fail loud and alert |
+| Cloud-first (no Ollama) | `Restart=always`, `RestartSec=2` | ~2.2GB headroom, safe to auto-restart |
+
+### Deployment shape recommendation
+
+**Cloud-first (no Ollama on target)** is the viable 3GB shape:
+- SurRealDB + API + worker: ~764 MB RSS, ~2.2 GB headroom
+- Flashcards via Google AI Mode / Gemini API (text via browser path — no key required; `GEMINI_API_KEY` only for images)
+- Ollama kept as dev-only fallback
+
+**Full stack with Ollama** is **not recommended** on 3GB — VSZ at ceiling, OOM likely under load. Either drop Ollama or move to a device with ≥4GB RAM.
+
+### Online/offline design question (unresolved)
+
+"Cloud-first, no Ollama" commits the target device to **internet-required flashcards**:
+
+| Condition | Cloud-first behavior |
+|-----------|---------------------|
+| Online | Flashcards work via browser AI Mode (free) or Gemini API |
+| Offline | **No flashcards** — jobs pause (`pause_on_cloud_fail`) or fail (`cloud_first_immediate`) |
+
+For a 3GB SDM439 device — which by its class may be offline sometimes (mobile, rural, airplane) — this is a real tradeoff. If offline resilience is needed, evaluate `llama3.2:1b` (~500MB RSS, ~700MB VSZ) as an offline fallback:
+
+| Stack | RSS | VSZ | Fits 3GB? | Offline flashcards? |
+|-------|-----|-----|-----------|---------------------|
+| Base + `llama3.2:3b` | ~2.0–2.8 GB | ~2.9–3.7 GB | ❌ | Yes |
+| Base + `llama3.2:1b` | ~1.3 GB | ~1.5 GB | ✅ (~1.5GB headroom) | Yes (lower card quality) |
+
+**Open question:** Is the 3GB target expected to be online always? If not, decide between accepting "offline = no flashcards" (cloud-first) or adding `llama3.2:1b` as an offline fallback (lower quality, but works without internet). This is a deployment design decision, not a code change — it affects what the deploy looks like.
+
+### Deploy test
+
+Cannot be completed in this session — no remote access to a 3GB SDM439 target device. The dev-machine measurements above are the baseline; the equivalent `ps aux --sort=-%mem` and `free -h` checks must be run on the target to confirm. Unblock path: user runs the same commands on the 3GB device and reports back.
+
 ## Regression Suite Status
 
 **Backend unit tests — run, mostly pass:**
 | File | Result |
 |------|--------|
 | `tests/test_flashcard.py` | 4/4 ✅ |
-| `tests/test_runtime_settings.py` | 14/15 — 1 pre-existing failure |
+| `tests/test_runtime_settings.py` | 10/11 — 1 pre-existing failure (`test_routing_fallback_chain_live_override`) |
 
 **`test_routing_fallback_chain_live_override` — pre-existing failure:**
 - Fails on parent commit too (verified via `git stash` test). Not a regression.

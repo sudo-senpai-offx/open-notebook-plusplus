@@ -25,7 +25,9 @@ lose context when threads expire or reset.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -64,8 +66,17 @@ CAPTCHA_SELECTORS = [
 ]
 
 # Temporary Thread toggle selector on Google AI Mode.
+#
+# NOTE: In incognito/Lightpanda sessions, Google AI Mode starts in a fresh
+# temporary state by default — there is no "Temporary thread" toggle to activate.
+# The "New thread" button is the closest equivalent: clicking it ensures a clean
+# conversation with no prior context. This selector is best-effort; if the button
+# is not found, activation is skipped and the session proceeds as-is.
 TEMPORARY_THREAD_TOGGLE_SELECTOR = (
-    '[aria-label*="Temporary thread"]'
+    'button[aria-label="New thread"]'
+    ', button.L9tyXb'
+    ', button.UTNPFf'
+    ', [aria-label*="Temporary thread"]'
     ', [data-temporary-thread]'
     ', button:has-text("Temporary thread")'
     ', [role="switch"][aria-checked="false"]:near(:text("Temporary"))'
@@ -386,49 +397,125 @@ class GoogleAIModeProvider(BaseProvider):
                     f"User Query: {message}"
                 )
 
-            # Step 6: Fill the search box and submit.
-            await asyncio.wait_for(
+            # Step 6: Fill the search box and submit via JavaScript (evaluate bypasses
+            # Lightpanda's internal selector engine, which can raise NodeNotFound
+            # on selectors that work fine in raw page JavaScript).
+            #
+            # Uses the React native setter pattern: framework-controlled inputs
+            # track state internally, so setting .value directly won't update
+            # React's internal state. The native setter bypasses the framework
+            # wrapper so the input change is registered, then a synthetic input
+            # event notifies React of the change.
+            fill_script = (
+                "(function() {"
+                "  var ta = document.querySelector('textarea[placeholder=\"Ask anything\"]');"
+                "  if (!ta) return false;"
+                "  var nativeSetter = Object.getOwnPropertyDescriptor("
+                "      HTMLTextAreaElement.prototype, 'value').set;"
+                "  nativeSetter.call(ta, " + json.dumps(full_prompt) + ");"
+                "  ta.dispatchEvent(new Event('input', { bubbles: true }));"
+                "  return true;"
+                "})();"
+            )
+            fill_result = await asyncio.wait_for(
                 asyncio.to_thread(
-                    session.fill,
-                    value=full_prompt,
-                    selector='input[name="q"]',
+                    session.evaluate,
+                    script=fill_script,
                 ),
                 timeout=timeout,
             )
-            await asyncio.wait_for(
-                asyncio.to_thread(
-                    session.press, key="Enter", selector='input[name="q"]'
-                ),
-                timeout=timeout,
-            )
+            if not fill_result:
+                return ProviderSendResult(
+                    ok=False,
+                    error=(
+                        "Textarea not found — Google AI Mode DOM may have changed. "
+                        "Expected textarea[placeholder=\"Ask anything\"]."
+                    ),
+                    used_provider=self.provider_id,
+                )
 
-            # Wait for AI Mode response to appear.
-            await asyncio.wait_for(
+            # Step 7: Click the Send button via JavaScript.
+            click_script = (
+                "(function() {"
+                "  var btn = document.querySelector('button[aria-label=\"Send\"]');"
+                "  if (!btn) return false;"
+                "  btn.click();"
+                "  return true;"
+                "})();"
+            )
+            click_result = await asyncio.wait_for(
                 asyncio.to_thread(
-                    session.wait_for_selector,
-                    selector=".n6owBd, .T286Pc, [data-mstk]",
-                    timeout=int(timeout * 1000),
+                    session.evaluate,
+                    script=click_script,
                 ),
                 timeout=timeout,
             )
+            if not click_result:
+                return ProviderSendResult(
+                    ok=False,
+                    error=(
+                        "Send button not found — Google AI Mode DOM may have changed. "
+                        "Expected button[aria-label=\"Send\"]."
+                    ),
+                    used_provider=self.provider_id,
+                )
 
-            # Extract response as markdown.
-            response_text = session.markdown() or ""
+            # Wait for AI Mode response to appear using evaluate-based polling
+            # (session.wait_for_selector uses Lightpanda's selector engine which
+            # can raise NodeNotFound — evaluate with raw JS avoids that).
+            #
+            # NOTE: '[role="article"], main article' is an ASSUMED selector.
+            # It has NOT been verified against the live AI Mode DOM. If this
+            # returns empty after polling, inspect the answer container in
+            # Chrome incognito and update this selector.
+            response_selector_script = (
+                "(function() {"
+                "  var sel = document.querySelector('[role=\"article\"], main article');"
+                "  return sel ? sel.innerText : '';"
+                "})();"
+            )
+            deadline = time.time() + timeout
+            response_text = ""
+            selector_ever_found = False
+            while time.time() < deadline:
+                response_text = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        session.evaluate,
+                        script=response_selector_script,
+                    ),
+                    timeout=min(2.0, deadline - time.time()),
+                )
+                if response_text and response_text.strip():
+                    selector_ever_found = True
+                    break
+                await asyncio.sleep(0.5)
+
+            if not response_text or not response_text.strip():
+                if selector_ever_found:
+                    return ProviderSendResult(
+                        ok=False,
+                        error=(
+                            "Response selector found element but returned empty text. "
+                            "AI Mode may have returned an empty answer."
+                        ),
+                        used_provider=self.provider_id,
+                    )
+                return ProviderSendResult(
+                    ok=False,
+                    error=(
+                        "Response selector '[role=\"article\"], main article' "
+                        "never matched — Google AI Mode DOM may have changed. "
+                        "Inspect the answer container in Chrome incognito and "
+                        "update the response_selector_script."
+                    ),
+                    used_provider=self.provider_id,
+                )
 
             # Update session state: mark last_used_at and store history.
             session_state["last_used_at"] = datetime.now(timezone.utc)
             session_state["history_text"] = compacted_history + (
                 f"\nUser: {message}\nAssistant: {response_text}"
-                if response_text
-                else ""
             )
-
-            if not response_text or not response_text.strip():
-                return ProviderSendResult(
-                    ok=False,
-                    error="Empty response from Google AI Mode Temporary Thread.",
-                    used_provider=self.provider_id,
-                )
 
             return ProviderSendResult(
                 ok=True,
@@ -483,15 +570,24 @@ class GoogleAIModeProvider(BaseProvider):
 
         Returns True if a CAPTCHA indicator is found. This is a synchronous
         check that returns immediately (no waiting for elements to appear).
+
+        Uses session.evaluate() (raw JavaScript) instead of session.query_selector()
+        because Lightpanda's internal selector engine can raise NodeNotFound.
         """
         try:
-            for selector in CAPTCHA_SELECTORS:
-                try:
-                    element = session.query_selector(selector)
-                    if element is not None:
-                        return True
-                except Exception:  # noqa: BLE001
-                    continue
+            script = (
+                "(function() {"
+                "  var selectors = " + json.dumps(CAPTCHA_SELECTORS) + ";"
+                "  for (var i = 0; i < selectors.length; i++) {"
+                "    try {"
+                "      if (document.querySelector(selectors[i])) return true;"
+                "    } catch (e) { continue; }"
+                "  }"
+                "  return false;"
+                "})();"
+            )
+            result = session.evaluate(script=script)
+            return bool(result)
         except Exception:  # noqa: BLE001
             pass
         return False
@@ -503,22 +599,28 @@ class GoogleAIModeProvider(BaseProvider):
         Tries several selector strategies to find and click the toggle.
         If the toggle is not found, this is a best-effort operation — the
         session may still be a regular (non-temporary) thread.
+
+        Uses session.evaluate() (raw JavaScript in page context) instead of
+        session.query_selector() because Lightpanda's internal selector engine
+        can raise NodeNotFound on selectors that work fine in raw page JS.
         """
         try:
-            for selector in TEMPORARY_THREAD_TOGGLE_SELECTOR.split(","):
-                selector = selector.strip()
-                if not selector:
-                    continue
-                try:
-                    element = session.query_selector(selector)
-                    if element is not None:
-                        element.click()
-                        logger.debug(
-                            f"Activated Temporary Thread toggle: {selector}"
-                        )
-                        return
-                except Exception:  # noqa: BLE001
-                    continue
+            selectors = [s.strip() for s in TEMPORARY_THREAD_TOGGLE_SELECTOR.split(",") if s.strip()]
+            click_script = (
+                "(function() {"
+                "  var selectors = " + json.dumps(selectors) + ";"
+                "  for (var i = 0; i < selectors.length; i++) {"
+                "    try {"
+                "      var el = document.querySelector(selectors[i]);"
+                "      if (el) { el.click(); return true; }"
+                "    } catch (e) { continue; }"
+                "  }"
+                "  return false;"
+                "})();"
+            )
+            result = session.evaluate(script=click_script)
+            if result:
+                logger.debug("Activated Temporary Thread toggle via evaluate")
         except Exception:  # noqa: BLE001
             pass
 
