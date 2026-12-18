@@ -147,7 +147,7 @@ With the command submission fix, the background pipeline can now receive jobs. H
 |-----------|--------|-------|
 | Text (PDF/DOCX/PPTX → MD via Docling) | ✅ Works | Requires Docling installed |
 | Audio (whisper STT → MD) | ✅ Works | Via stt_service, depends on whisper-cli |
-| Images (OCR + caption) | ❌ Placeholder | `pytesseract`/`easyocr` not installed; SmolVLM not installed → returns "No OCR engine installed" / "pending visual-model install" |
+| Images (OCR + caption) | ⚠️ Partial — OCR works | OCR wired to existing tesseract wrapper (`open_notebook/preprocess/tools/tesseract.py` → `extract_ocr`). Confidence gating, DPI caps, 500MB VM limits inherited. SmolVLM captioning still placeholder ("pending visual-model install"). Requires `tesseract` + `pdftoppm` system binaries (apt install tesseract-ocr poppler-utils) — verified working on dev machine. |
 | Video (STT only) | ⚠️ Partial | Audio transcribed via STT; **no visual frame analysis, no frame summarization** |
 | Diagrams/Flowcharts | ❌ Missing | Not implemented anywhere |
 | Customizable transcript per message | ❌ Missing | No feature to select which transcripts to feed per message |
@@ -156,12 +156,19 @@ With the command submission fix, the background pipeline can now receive jobs. H
 | Focus management architecture | ❌ Missing | Not implemented |
 | Token counter UI | ⚠️ Partial | Service exists (context_counter_service.py), UI not confirmed |
 
-## Scope Decision Required
+## Scope Decision — RESOLVED
 
 **Question:** Are image and video sources in scope, or is text + audio STT sufficient?
 
-- **Text + audio only:** Document image/video placeholders as known limitations, proceed to configure providers and ship.
-- **Image + video too:** Install pytesseract/easyocr + SmolVLM (tight on 3GB RAM), implement video frame extraction + visual summarization — this is days of work, not hours.
+**Decision: Text + audio STT + image OCR.** Image OCR is part of "text" — scanned PDFs and images need OCR to produce text. The existing OCR infrastructure (`open_notebook/ocr/engine.py`, `preprocess/tools/tesseract.py`) was already implemented but not wired into `preprocessor_service.py._ocr_image()`. Wiring it (~20 lines, calls `extract_ocr()` via subprocess) closes the "No OCR engine installed" gap with no new Python dependencies — only `tesseract` + `pdftoppm` system binaries (verified working on dev machine).
+
+**Not in scope (deferred as separate decisions):**
+- **Image generation** (Pollinations REST, etc.) — genuinely new capability, no existing code
+- **Image captioning** (SmolVLM ~250MB) — tight on 3GB RAM, placeholder remains
+- **Video visual analysis** — audio transcribed via STT only, no frame summarization
+
+- **Text + audio + image OCR:** Document image OCR as part of document processing, proceed with existing tesseract wiring.
+- **Image + video too:** Would require SmolVLM, video frame extraction, visual summarization — days of work, tight on 3GB.
 
 ## Q11 — Root Cleanup (completed in 5b2c39c3)
 

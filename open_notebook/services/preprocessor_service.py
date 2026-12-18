@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import mimetypes
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Sequence
@@ -271,8 +272,31 @@ class PreprocessorService:
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Docling failed for {source}: {exc}")
 
-        # Fallback: raw OCR text via pytesseract / easyocr placeholder.
-        return f"# {source.name}\n\n_Extraction unavailable: Docling not installed._\n"
+        # Fallback: raw OCR text via the existing tesseract wrapper
+        # (scanned PDFs are exactly what tesseract is for).
+        from open_notebook.preprocess.tools.tesseract import (
+            PDFFTOPM_BINARY,
+            TESSERACT_BINARY,
+            extract_ocr,
+        )
+
+        if not shutil.which(TESSERACT_BINARY) or not shutil.which(PDFFTOPM_BINARY):
+            return (
+                f"# {source.name}\n\n"
+                f"_Docling not installed and tesseract/pdftoppm binaries not found "
+                f"on PATH (apt install tesseract-ocr poppler-utils)._\n"
+            )
+
+        ocr_result = await extract_ocr(
+            command_id=None,
+            file_path=str(source),
+            page_count=1,
+            language=language,
+        )
+        ocr_text = ocr_result.get("text", "").strip()
+        if not ocr_text:
+            return f"# {source.name}\n\n_OCR produced no text for {source.name}._\n"
+        return f"# {source.name}\n\n{ocr_text}\n"
 
     async def _preprocess_audio(self, source: Path, *, language: Optional[str]) -> str:
         """Transcribe audio → Markdown via STT abstraction."""
@@ -287,8 +311,8 @@ class PreprocessorService:
 
     async def _preprocess_image(self, source: Path, *, language: Optional[str]) -> str:
         """OCR text + SmolVLM captioning → Markdown."""
-        # OCR text first.
-        ocr_text = await self._ocr_image(source)
+        # OCR text first (wires the existing tesseract wrapper).
+        ocr_text = await self._ocr_image(source, language=language)
         # Caption via SmolVLM (researched: HuggingFaceTB/SmolVLM-256M-Instruct).
         # Captioning is a separate visual-model step; here we note it.
         caption = "_Image captioning via SmolVLM pending visual-model install._\n"
@@ -309,23 +333,46 @@ class PreprocessorService:
             return f"# {source.name}\n\n_Video transcription failed: {result.error}_\n"
         return f"# {source.name}\n\n{result.text}\n"
 
-    async def _ocr_image(self, source: Path) -> str:
-        """OCR an image file to text. Placeholder for EasyOCR/Tesseract."""
-        # Researched: EasyOCR (PyTorch, 80+ languages) / Tesseract (lightest).
-        # Actual OCR integration requires easyocr or pytesseract installed.
-        try:
-            import pytesseract  # noqa: F401
+    async def _ocr_image(
+        self, source: Path, language: Optional[str] = None
+    ) -> str:
+        """OCR an image file to text using the existing tesseract wrapper.
 
-            return f"_OCR text for {source.name} (pytesseract integration pending)._\n"
-        except ImportError:
-            pass
-        try:
-            import easyocr  # noqa: F401
+        Wires `open_notebook.preprocess.tools.tesseract.extract_ocr` — a
+        subprocess-based wrapper around the `tesseract` binary with DPI caps,
+        confidence gating, and 500 MB virtual-memory limits. No Python OCR
+        packages (pytesseract/easyocr) are required; only the `tesseract`
+        and `pdftoppm` system binaries.
+        """
+        from open_notebook.preprocess.tools.tesseract import (
+            PDFFTOPM_BINARY,
+            TESSERACT_BINARY,
+            extract_ocr,
+        )
 
-            return f"_OCR text for {source.name} (EasyOCR integration pending)._\n"
-        except ImportError:
-            pass
-        return f"_No OCR engine installed for {source.name}._\n"
+        # Guard: tesseract binary must be on PATH (system package, not Python).
+        if not shutil.which(TESSERACT_BINARY):
+            return (
+                f"_Tesseract binary not found on PATH; "
+                f"install with: apt install tesseract-ocr_\n"
+            )
+        if not shutil.which(PDFFTOPM_BINARY):
+            return (
+                f"_pdftoppm binary not found on PATH; "
+                f"install with: apt install poppler-utils_\n"
+            )
+
+        result = await extract_ocr(
+            command_id=None,
+            file_path=str(source),
+            page_count=1,  # standalone image = single page
+            language=language,
+        )
+
+        text = result.get("text", "").strip()
+        if not text:
+            return f"_OCR produced no text for {source.name}._\n"
+        return text
 
     # ------------------------------------------------------------------
     # Batch
