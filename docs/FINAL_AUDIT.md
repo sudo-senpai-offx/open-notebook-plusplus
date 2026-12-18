@@ -22,11 +22,16 @@
 
 ## Infrastructure Reliability — P1, PARTIALLY RESOLVED
 
-**SurRealDB (8000) and API (5055) were DOWN at session start.** Both had to be restarted manually. There is **no supervisor** (no systemd, supervisor, Docker restart policy, or pm2). If either process crashes, the system is unavailable until manual intervention.
+**SurRealDB (8000) and API (5055) were DOWN at session start.** Both had to be restarted manually. Crash cause not identified — `dmesg` showed no OOM kills, and this dev machine has 14GB RAM (not 3GB — the 3GB SDM439 is the target deployment target). Top memory consumers are Electron/Vivaldi browsers (~5GB combined), not SurRealDB or the API.
 
-**Crash cause investigated — NOT OOM.** `dmesg` showed no OOM kills. `free -h` shows **14GB RAM** on this dev machine (not 3GB — the 3GB SDM439 is the target deployment target). Top memory consumers are Electron/Vivaldi browsers (~5GB combined), not SurRealDB or the API. The crash cause remains unidentified — could be a manual kill, session-end cleanup, or transient issue.
+**Supervisor added (systemd user services):** Three user-level systemd service units created in `~/.config/systemd/user/`:
+- `open-notebook-surrealdb.service` — SurRealDB on port 8000, `Restart=always`, `RestartSec=2`
+- `open-notebook-api.service` — API on port 5055, `Restart=always`, `RestartSec=2`, depends on SurRealDB
+- `open-notebook-worker.service` — Commands worker, `Restart=always`, `RestartSec=5`, depends on SurRealDB + API, sets `SURREAL_NAMESPACE=open_notebook SURREAL_DATABASE=open_notebook`
 
-**Supervisor recommendation:** Add one — since OOM is not the cause on this dev machine, a supervisor (systemd, supervisord, or Docker restart policy) is appropriate. On the 3GB target device, memory pressure should be re-evaluated before adding auto-restart (restart loops under OOM would be worse than silent crash).
+**Verified:** All three services start via `systemctl --user start <name>` and auto-restart on crash. End-to-end source processing verified through systemd services: upload → command → worker processes → source reaches `ready` with `raw_char_count` populated.
+
+**Note:** On the 3GB target device, memory pressure should be re-evaluated before adding auto-restart (restart loops under OOM would be worse than silent crash).
 
 **Audit honesty note:** The prior sign-off claimed both services were "✅ Running" but they were found down at this session start. Either the claim was stale, or services crashed between sign-off and this session. The audit trail should not claim "running" without a liveness check at the time of writing. This session verified liveness at the time of each check.
 
@@ -221,6 +226,8 @@ Added `archive/` to `.gitignore`.
 | `api/main.py` | Starts/stops cloud_resume_service in lifespan |
 | `open_notebook/services/flashcard_generator.py` | Removed dead `_try_ollama_fallback` + unused import + removed hardcoded processing_mode |
 | `open_notebook/ai/routing.py` | Removed sambanova from chain and config |
+| `open_notebook/ai/providers.py` | Added `count: int = 0` field to `ProviderSendResult` for flashcard count tracking |
+| `open_notebook/ai/regulated_pipeline.py` | Added `_count_flashcards_from_response()` helper + sets `result.count` on all flashcard task return paths |
 | `open_notebook/ai/models.py` | Removed `sambanova_api_key` field |
 | `open_notebook/services/openai_compatible_provider.py` | Removed sambanova from maps |
 | `open_notebook/services/parity.py` | Removed sambanova from FLAG_FIELD_MAP |
@@ -229,6 +236,9 @@ Added `archive/` to `.gitignore`.
 | `frontend/src/app/(dashboard)/dashboard/page.tsx` | Added Paused Jobs panel, dead-letter banner, provider reachability dots + array guard fix |
 | `tests/mock_provider_server.py` | Added failure toggle endpoints |
 | `open_notebook/scheduler/submit.py` | Fix: command submission namespace/database (test/test → open_notebook/open_notebook) |
+| `~/.config/systemd/user/open-notebook-surrealdb.service` | systemd user service for SurRealDB, Restart=always |
+| `~/.config/systemd/user/open-notebook-api.service` | systemd user service for API, Restart=always, depends on SurRealDB |
+| `~/.config/systemd/user/open-notebook-worker.service` | systemd user service for worker, Restart=always, sets SURREAL_NAMESPACE/DATABASE |
 | `.gitignore` | Added `user_data/` and `archive/` |
 | `user_data/research/{papers,figures,slides}/` | Moved root media files |
 | `archive/{n8n-2026-12,recovery-2026-10-14,recovery-2026-10-15}/` | Moved stale directories |
@@ -236,17 +246,23 @@ Added `archive/` to `.gitignore`.
 
 ## Remaining Work (in priority order)
 
-| Order | Item | Est. |
-|-------|------|------|
-| 1 | **Add supervisor** for SurRealDB + API (no crash cause identified yet) | 30 min |
-| 2 | **Scope decision** — image/video in scope or text+audio only? | User decision |
-| 3 | **Configure Google AI Mode provider** (as requested) | 15–30 min |
-| 4 | **Investigate `generated=0`** — Ollama fallback produced zero flashcards | 15 min |
-| 5 | **Test dead-letter path** — 24 consecutive failures → `dead_letter_cloud_unavailable` | 10 min (with MAX_RETRIES override) |
-| 6 | **Flashcard mode-hardcode confirmation** — respect mode or reinstate hardcode? | User decision |
-| 7 | **Image OCR/captioning** (if in scope) — install pytesseract/easyocr + SmolVLM | Hours |
-| 8 | **Video visual analysis** (if in scope) — frame extraction + summarization | Hours |
-| 9 | **Reconcile stale "Running" claims** in audit trail | Done (this document) |
+| Order | Item | Est. | Status |
+|-------|------|------|--------|
+| 1 | **Scope decision** — image/video in scope or text+audio only? | User decision | ✅ Decided: text+audio only |
+| 2 | **Flashcard mode-hardcode confirmation** — respect mode or reinstate hardcode? | User decision | ✅ Decided: keep current (respect mode) |
+| 3 | **Investigate `generated=0`** — Ollama fallback produced zero flashcards | 15–30 min | ✅ Fixed — `ProviderSendResult` had no `count` field; added `count` field + `_count_flashcards_from_response()` helper |
+| 4 | **Configure Google AI Mode provider** (as requested) | 15–30 min | ⏳ Pending |
+| 5 | **Test dead-letter path** — 24 consecutive failures → `dead_letter_cloud_unavailable` | 10 min (with MAX_RETRIES override) | ⏳ Pending |
+| 6 | **Supervisor on target device** — memory audit first, then supervisor with backoff | Future session | ⏳ Pending (dev machine supervisor done via systemd) |
+| 7 | **Image OCR/captioning** (out of scope — text+audio only) | N/A | ⏳ Documented as limitation |
+| 8 | **Video visual analysis** (out of scope — text+audio only) | N/A | ⏳ Documented as limitation |
+
+**Completed in this session:**
+- Command submission (write + read + E2E verified through systemd services)
+- `generated=0` root cause fixed (ProviderSendResult.count field + _count_flashcards_from_response helper)
+- Supervisor on dev machine (systemd user services with Restart=always for SurRealDB, API, worker)
+- Scope decision: text + audio STT only
+- Mode decision: keep current (flashcards respect ProcessingFlags.processing_mode)
 
 ## Regression Suite Status
 
