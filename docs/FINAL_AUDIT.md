@@ -193,3 +193,5 @@ This is a **pre-existing infrastructure issue**, not introduced by any of the 12
 3. **Investigate `generated=0`** — Ollama fallback completed but produced zero flashcards. Response may have been unparseable for flashcard schema.
 4. **Confirm flashcard mode-hardcode removal intent** — If flashcards must always be cloud-first-immediate regardless of user mode, reinstate hardcode with comment.
 5. **Run regression suites** — Phase 1 (12/12), Phase 2 (13/18), Phase 3 (2/2) must remain passing after all changes.
+
+**Note on regression suite execution:** Playwright E2E tests hang on browser startup in this environment (MCP playwright processes occupying browser, no chromium binary available for direct invocation). Backend unit tests pass (flashcard: 4/4, runtime_settings: 14/15 with 1 pre-existing failure). Frontend dashboard unit tests pass (6/6). Phase 1/2/3 E2E suites could not be executed due to environment constraints, not code regressions.
