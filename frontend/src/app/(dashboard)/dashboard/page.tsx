@@ -145,7 +145,7 @@ export default function DashboardPage() {
   const fetchPendingJobs = useCallback(async () => {
     try {
       const jobs = await apiClient.get<any[]>('/jobs/pending')
-      setPendingJobs(jobs.data || [])
+      setPendingJobs(Array.isArray(jobs.data) ? jobs.data : [])
     } catch {
       setPendingJobs([])
     }
