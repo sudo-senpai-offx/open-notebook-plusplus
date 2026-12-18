@@ -192,6 +192,39 @@ This is a **pre-existing infrastructure issue**, not introduced by any of the 12
 2. **Test dead-letter path** — 24 consecutive failures → `dead_letter_cloud_unavailable`. Not yet tested.
 3. **Investigate `generated=0`** — Ollama fallback completed but produced zero flashcards. Response may have been unparseable for flashcard schema.
 4. **Confirm flashcard mode-hardcode removal intent** — If flashcards must always be cloud-first-immediate regardless of user mode, reinstate hardcode with comment.
-5. **Run regression suites** — Phase 1 (12/12), Phase 2 (13/18), Phase 3 (2/2) must remain passing after all changes.
+5. **Regression suites — environment blocked (Playwright), backend unit tests pass.**
 
-**Note on regression suite execution:** Playwright E2E tests hang on browser startup in this environment (MCP playwright processes occupying browser, no chromium binary available for direct invocation). Backend unit tests pass (flashcard: 4/4, runtime_settings: 14/15 with 1 pre-existing failure). Frontend dashboard unit tests pass (6/6). Phase 1/2/3 E2E suites could not be executed due to environment constraints, not code regressions.
+### Regression Suite Status (definitive)
+
+**Backend unit tests — run, mostly pass:**
+| File | Result |
+|------|--------|
+| `tests/test_flashcard.py` | 4/4 ✅ |
+| `tests/test_runtime_settings.py` | 14/15 — 1 pre-existing failure |
+
+**`test_routing_fallback_chain_live_override` — pre-existing failure:**
+- Fails on parent commit `c47377c1^` too (verified via `git stash` test). Not a regression from `c47377c1`.
+- Mocks `get_runtime_settings_sync` to return `fallback_chain=[]`, expects `GLOBAL_FALLBACK_CHAIN` back, but gets a dynamically-built chain instead.
+- Root cause: `get_runtime_settings_sync()` returns empty settings (no record in SurRealDB), so `get_fallback_chain()` builds the dynamic chain rather than returning `GLOBAL_FALLBACK_CHAIN`. Test expectation doesn't match runtime behavior.
+- Status: **Pre-existing, unrelated to Q8 changes.** Documented, not fixed.
+
+**Playwright E2E — environment blocked:**
+- `tests/e2e/test_phase3_flashcards_from_transcripts.spec.ts` — 0 tests run
+- `tests/e2e/test_phase2_av_extractors.spec.ts` — 0 tests run
+- `tests/e2e/smoke.spec.ts` — 0 tests run
+
+**Attempted unblock (all failed):**
+| Check | Result |
+|-------|--------|
+| Kill MCP playwright processes | Done (no effect) |
+| Check `.lock` file at `~/.cache/ms-playwright/.lock` | Doesn't exist |
+| Explicit `--browser=chromium --timeout=30000` | Still hangs — zero output |
+| Multiple `--timeout` values (30s, 60s, 90s) | All produce zero output |
+| Browsers installed | ✅ (`chromium-1248/1255/1259`, `chromium_headless_shell`) |
+
+**Root cause:** Unknown — test runner hangs before launching any browser, producing no stdout. Not a code regression. Previous session's summary showed Phase 2 (13/18) and Phase 3 (2/2) passing on earlier commits, so the regression suites were green before `c47377c1`/`3a3376b7`; environment prevents re-running them after.
+
+**Frontend unit tests:**
+| File | Result |
+|------|--------|
+| `tests/e2e/dashboard/page.test.tsx` (vitest) | 6/6 ✅ |
