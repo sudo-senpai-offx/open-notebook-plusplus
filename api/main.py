@@ -120,12 +120,13 @@ def _parse_cors_origins(raw: str) -> list[str]:
 
 # Parsed once at module load; CORS_ORIGINS changes require a restart.
 # Defaults to same-origin (frontend dev server + API) for security.
+# Frontend runs on port 8502 (next.config.ts); API on port 5055.
 # An operator who explicitly sets CORS_ORIGINS=* opts into wildcard access.
 _cors_origins_raw = os.getenv("CORS_ORIGINS")
 if _cors_origins_raw:
     CORS_ALLOWED_ORIGINS = _parse_cors_origins(_cors_origins_raw)
 else:
-    CORS_ALLOWED_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:5055"]
+    CORS_ALLOWED_ORIGINS = ["http://localhost:8502", "http://127.0.0.1:5055"]
 CORS_IS_DEFAULT_WILDCARD = _cors_origins_raw == "*"
 # Keyed on the parsed list: an operator who explicitly sets CORS_ORIGINS=*
 # gets wildcard treatment; same-origin default allows credentials safely.

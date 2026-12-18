@@ -103,7 +103,7 @@ def get_fallback_chain() -> List[str]:
 
     accountless = ["ai-horde", "pollinations"]
     account_dep_apiless = ["deepseek-web", "google-ai-mode", "duck-ai"]
-    api_dep_all = ["groq", "nvidia", "openrouter", "gemini", "cloudflare-workers"]
+    api_dep_all = ["groq", "gemini", "cloudflare-workers", "nvidia", "openrouter"]
     unconfigured = ["ovhcloud", "kilo", "blockrun", "meganova"]
     local = ["ollama"]
 
