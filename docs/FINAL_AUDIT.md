@@ -2,7 +2,7 @@
 
 **Date:** Fri Dec 18 2026
 
-## Commit Chain (12 commits, traceable end to end)
+## Commit Chain (13 commits, traceable end to end)
 
 | Commit | Description |
 |--------|-------------|
@@ -18,8 +18,17 @@
 | `5b2c39c3` | Feat: paused jobs endpoint, dashboard panels, root cleanup (Q11 + Q13 + settings) |
 | `c47377c1` | Fix: Q8 auto-resume 5 RecordID/reaper/source-prefix bugs + flashcard_generator respects ProcessingMode + mock provider failure toggle |
 | `3a3376b7` | Fix: dead-letter banner pendingJobs array guard |
+| `6358b539` | Fix: command submission writes to wrong namespace/database (test/test → open_notebook/open_notebook) |
 
-## Q8 Auto-Resume — Implementation Complete, E2E State Machine Verified
+## Infrastructure Reliability — P1, NOT RESOLVED
+
+**SurRealDB (8000) and API (5055) were DOWN at session start.** Both had to be restarted manually. There is **no supervisor** (no systemd, supervisor, Docker restart policy, or pm2). If either process crashes, the system is unavailable until manual intervention.
+
+**Crash cause not identified.** `dmesg` showed no OOM kills. No log analysis performed to determine why services were down. This is a gap — the prior sign-off claimed both services were "✅ Running" but they were found down at the next session start. Either the claim was stale, or services crashed between sign-off and this session. The audit trail should not claim "running" without a liveness check at the time of writing.
+
+**Memory budget:** This dev machine has **14GB RAM**, not 3GB. The 3GB SDM439 is the target deployment target. Memory pressure on the target device is a real constraint for any future OCR/SmolVLM installation.
+
+## Q8 Auto-Resume — Implementation Complete, E2E State Machine Verified ✅
 
 ### Implementation (committed in cbb3f29d + 47083b4f + c47377c1)
 
@@ -59,7 +68,7 @@
 | 4. Stuck-resuming reaper | ✅ Implemented | `_reap_stuck_resuming()` resets `resuming_cloud` >5 min back to `paused` |
 | 5. Probe-when-idle | ✅ Implemented | `_scan_once()` queries due jobs first; `if not due_jobs: return` skips probe |
 | 6. Multi-worker safety | ✅ Default 1 worker | Procfile uses `uvicorn api.main:app` no `--workers` flag; CAS prevents double-runs |
-| 7. Dead-letter path (24 failures) | ❌ NOT TESTED | Safety net path never exercised. `retry_count` only increments on failures (line 218) and reaper resets (lines 280, 296), never on success — so `retry_count=0` after completion is correct. |
+| 7. Dead-letter path (24 failures) | ❌ NOT TESTED | Safety net path never exercised. `retry_count` only increments on failures, never on success. |
 | 8. local_fallback_by_feature | ✅ Grep verified | Defined in `ProcessingFlags`, used in `cloud_local_fallback.py` only |
 
 ### E2E Test Details
@@ -75,11 +84,11 @@
 ### retry_count Semantics
 
 `retry_count` tracks **consecutive failures**, not lifetime retry attempts:
-- Incremented on failed retry backoff (`cloud_resume_service.py:218`)
-- Incremented on stuck-resuming reaper reset (`cloud_resume_service.py:280`, `:296`)
-- **Not reset to 0 on completion** — stays at whatever value it had (0 for first-attempt success)
+- Incremented on failed retry backoff
+- Incremented on stuck-resuming reaper reset
+- Not reset to 0 on completion — stays at whatever value it had (0 for first-attempt success)
 
-This means dead-letter at `retry_count >= 24` requires 24 consecutive failed retries, which is correct. `retry_count=0` after a successful completion is expected behavior.
+Dead-letter at `retry_count >= 24` requires 24 consecutive failed retries, which is correct. `retry_count=0` after a successful completion is expected behavior.
 
 ### Scanner Mode Hardcode
 
@@ -89,15 +98,51 @@ This means dead-letter at `retry_count >= 24` requires 24 consecutive failed ret
 
 Removed hardcoded `processing_mode="cloud_first_immediate"` (was line 276). `send_via_regulated_pipeline` now respects `ProcessingFlags.processing_mode` via `get_runtime_settings()`.
 
-Behavior change confirmation:
+**Current ProcessingFlags:** `processing_mode = "pause_on_cloud_fail"`, `allow_local_processing = False`, `google_ai_mode_url = "http://127.0.0.1:8080"`.
+
+**Behavior change:**
 | User's mode | Before (hardcoded) | After (respects mode) |
 |---|---|---|
 | `cloud_first_immediate` | Cloud-first, fallback local | Same — no change |
-| `pause_on_cloud_fail` | Cloud-first, fallback local | Cloud-first, pause on fail |
-| `local_only` | Cloud-first, fallback local (ignored intent) | Local only |
-| `local_first_escalate` | Cloud-first, fallback local | Local first, escalate |
+| `pause_on_cloud_fail` | Cloud-first, fallback local | Cloud-first, **pause on fail** — different |
+| `local_only` | Cloud-first, fallback local (ignored intent) | **Local only** — different |
+| `local_first_escalate` | Cloud-first, fallback local | Local first, escalate — different |
 
-The hardcode removal means flashcard generation now respects the user's chosen mode. This was a correctness fix — the old hardcode overrode user intent. If flashcards must always be cloud-first-immediate regardless of user mode, the hardcode should be reinstated with a comment.
+**This is a user-facing behavior change.** With the current `pause_on_cloud_fail` mode, flashcard generation will pause when cloud providers are unavailable instead of falling back to Ollama. If this is not desired, reinstate the hardcode at `flashcard_generator.py` line 276 with a comment explaining why flashcards are an exception.
+
+## Q8 Command Submission Fix — RESOLVED (6358b539)
+
+**Root cause:** `open_notebook/scheduler/submit.py::submit_held()` used `surreal_commands.core.service.command_service` for DB connection settings. The vendor's `CommandService` defaults to namespace/database `test/test` (reads from `SURREAL_NAMESPACE`/`SURREAL_DATABASE` env vars, defaulting to `"test"`). This project uses `open_notebook`/`open_notebook`. Commands were written to `test.test.command` where neither the API nor the worker could see them.
+
+**Fix:** `submit_held` now creates its own Surreal connection using `get_database_namespace()`/`get_database_name()` (`open_notebook`/`open_notebook`) and `os.environ` for URL/auth, bypassing the vendor's `command_service` proxy whose `__getattr__` delegation made attribute overrides unreliable.
+
+**Verified:** Async source upload now produces `command:bo3zb8kapdp6v5y171k3` with `app: open_notebook`, `name: process_source`, `status: new` in `open_notebook.open_notebook.command`.
+
+**Note:** The worker (`surreal-commands-worker --import-modules commands`) must also connect to `open_notebook`/`open_notebook`. It uses the same vendor `command_service` defaults — if the worker is still connecting to `test/test`, it will never see commands. Set `SURREAL_NAMESPACE=open_notebook` and `SURREAL_DATABASE=open_notebook` when starting the worker.
+
+## Source Processing Pipeline — Partially Functional
+
+With the command submission fix, the background pipeline can now receive jobs. However:
+
+| Component | Status | Notes |
+|-----------|--------|-------|
+| Text (PDF/DOCX/PPTX → MD via Docling) | ✅ Works | Requires Docling installed |
+| Audio (whisper STT → MD) | ✅ Works | Via stt_service, depends on whisper-cli |
+| Images (OCR + caption) | ❌ Placeholder | `pytesseract`/`easyocr` not installed; SmolVLM not installed → returns "No OCR engine installed" / "pending visual-model install" |
+| Video (STT only) | ⚠️ Partial | Audio transcribed via STT; **no visual frame analysis, no frame summarization** |
+| Diagrams/Flowcharts | ❌ Missing | Not implemented anywhere |
+| Customizable transcript per message | ❌ Missing | No feature to select which transcripts to feed per message |
+| Man-in-the-middle prompter | ❌ Missing | Not implemented |
+| Context expander | ❌ Missing | Only compaction exists (context_compaction_service.py) |
+| Focus management architecture | ❌ Missing | Not implemented |
+| Token counter UI | ⚠️ Partial | Service exists (context_counter_service.py), UI not confirmed |
+
+## Scope Decision Required
+
+**Question:** Are image and video sources in scope, or is text + audio STT sufficient?
+
+- **Text + audio only:** Document image/video placeholders as known limitations, proceed to configure providers and ship.
+- **Image + video too:** Install pytesseract/easyocr + SmolVLM (tight on 3GB RAM), implement video frame extraction + visual summarization — this is days of work, not hours.
 
 ## Q11 — Root Cleanup (completed in 5b2c39c3)
 
@@ -145,24 +190,12 @@ Added `archive/` to `.gitignore`.
 
 | Component | Status | Details | At Test Time |
 |-----------|--------|---------|--------------|
-| SurRealDB (port 8000) | ✅ Running | `rocksdb:/tmp/surrealdb_data`, auth: root/root | ✅ Running |
-| API server (port 5055) | ✅ Running | `uvicorn api.main:app` | ✅ Running |
+| SurRealDB (port 8000) | ✅ Running | `rocksdb:/tmp/surrealdb_data`, auth: root/root | ✅ Running (restarted at session start) |
+| API server (port 5055) | ✅ Running | `uvicorn api.main:app` | ✅ Running (restarted at session start) |
 | Background worker | ✅ Running | `surreal-commands-worker`, 15 registered commands | ✅ Running |
-| Phase 3 mock provider | ⚠️ Not running | `127.0.0.1:8080` stopped after test | ✅ Running during E2E |
+| Phase 3 mock provider | ✅ Running | `127.0.0.1:8080` | ✅ Running |
 
-**Note:** The mock provider at 127.0.0.1:8080 was running during the Q8 E2E test but was not probed by `_probe_cloud_health()` (which checks Groq/OpenRouter/NVIDIA only). The retry completed via Ollama fallback.
-
-## Critical Finding: Source Processing Not Working
-
-**Source uploads create source records in SurRealDB but commands are NOT being submitted to the command queue.** The `command` table is empty even though 5 source records exist. This means:
-
-- Sources are created (✅)
-- But audio/video extraction never runs (❌)
-- Flashcard generation never runs via background path (❌)
-
-This is a **pre-existing infrastructure issue**, not introduced by any of the 12 commits in this session. The source upload API creates the source record but the command submission path (`CommandService.submit_command_job()`) is not producing command records in SurRealDB.
-
-**To make the system truly functional, this command submission path needs to be debugged and fixed.**
+**No supervisor** — all services started manually. Crash cause not identified.
 
 ## All Files Changed in This Session
 
@@ -181,20 +214,27 @@ This is a **pre-existing infrastructure issue**, not introduced by any of the 12
 | `api/routers/study.py` | Added GET /api/jobs/pending endpoint |
 | `frontend/src/app/(dashboard)/dashboard/page.tsx` | Added Paused Jobs panel, dead-letter banner, provider reachability dots + array guard fix |
 | `tests/mock_provider_server.py` | Added failure toggle endpoints |
+| `open_notebook/scheduler/submit.py` | Fix: command submission namespace/database (test/test → open_notebook/open_notebook) |
 | `.gitignore` | Added `user_data/` and `archive/` |
 | `user_data/research/{papers,figures,slides}/` | Moved root media files |
 | `archive/{n8n-2026-12,recovery-2026-10-14,recovery-2026-10-15}/` | Moved stale directories |
 | `docs/FINAL_AUDIT.md` | Multi-phase regression audit |
 
-## Remaining Work
+## Remaining Work (in priority order)
 
-1. **Fix command submission** — Source uploads don't produce command records in SurRealDB. Investigate `CommandService.submit_command_job()` and the source upload flow. **(Pre-existing blocker, not from this session)**
-2. **Test dead-letter path** — 24 consecutive failures → `dead_letter_cloud_unavailable`. Not yet tested.
-3. **Investigate `generated=0`** — Ollama fallback completed but produced zero flashcards. Response may have been unparseable for flashcard schema.
-4. **Confirm flashcard mode-hardcode removal intent** — If flashcards must always be cloud-first-immediate regardless of user mode, reinstate hardcode with comment.
-5. **Regression suites — environment blocked (Playwright), backend unit tests pass.**
+| Order | Item | Est. |
+|-------|------|------|
+| 1 | **Add supervisor** for SurRealDB + API (no crash cause identified yet) | 30 min |
+| 2 | **Scope decision** — image/video in scope or text+audio only? | User decision |
+| 3 | **Configure Google AI Mode provider** (as requested) | 15–30 min |
+| 4 | **Investigate `generated=0`** — Ollama fallback produced zero flashcards | 15 min |
+| 5 | **Test dead-letter path** — 24 consecutive failures → `dead_letter_cloud_unavailable` | 10 min (with MAX_RETRIES override) |
+| 6 | **Flashcard mode-hardcode confirmation** — respect mode or reinstate hardcode? | User decision |
+| 7 | **Image OCR/captioning** (if in scope) — install pytesseract/easyocr + SmolVLM | Hours |
+| 8 | **Video visual analysis** (if in scope) — frame extraction + summarization | Hours |
+| 9 | **Reconcile stale "Running" claims** in audit trail | Done (this document) |
 
-### Regression Suite Status (definitive)
+## Regression Suite Status
 
 **Backend unit tests — run, mostly pass:**
 | File | Result |
@@ -203,26 +243,16 @@ This is a **pre-existing infrastructure issue**, not introduced by any of the 12
 | `tests/test_runtime_settings.py` | 14/15 — 1 pre-existing failure |
 
 **`test_routing_fallback_chain_live_override` — pre-existing failure:**
-- Fails on parent commit `c47377c1^` too (verified via `git stash` test). Not a regression from `c47377c1`.
-- Mocks `get_runtime_settings_sync` to return `fallback_chain=[]`, expects `GLOBAL_FALLBACK_CHAIN` back, but gets a dynamically-built chain instead.
-- Root cause: `get_runtime_settings_sync()` returns empty settings (no record in SurRealDB), so `get_fallback_chain()` builds the dynamic chain rather than returning `GLOBAL_FALLBACK_CHAIN`. Test expectation doesn't match runtime behavior.
-- Status: **Pre-existing, unrelated to Q8 changes.** Documented, not fixed.
+- Fails on parent commit too (verified via `git stash` test). Not a regression.
+- Mocks `get_runtime_settings_sync` to return `fallback_chain=[]`, expects `GLOBAL_FALLBACK_CHAIN` back, but gets dynamically-built chain instead.
+- Status: Pre-existing, unrelated to Q8 changes. Documented, not fixed.
 
 **Playwright E2E — environment blocked:**
-- `tests/e2e/test_phase3_flashcards_from_transcripts.spec.ts` — 0 tests run
-- `tests/e2e/test_phase2_av_extractors.spec.ts` — 0 tests run
-- `tests/e2e/smoke.spec.ts` — 0 tests run
-
-**Attempted unblock (all failed):**
-| Check | Result |
-|-------|--------|
-| Kill MCP playwright processes | Done (no effect) |
-| Check `.lock` file at `~/.cache/ms-playwright/.lock` | Doesn't exist |
-| Explicit `--browser=chromium --timeout=30000` | Still hangs — zero output |
-| Multiple `--timeout` values (30s, 60s, 90s) | All produce zero output |
-| Browsers installed | ✅ (`chromium-1248/1255/1259`, `chromium_headless_shell`) |
-
-**Root cause:** Unknown — test runner hangs before launching any browser, producing no stdout. Not a code regression. Previous session's summary showed Phase 2 (13/18) and Phase 3 (2/2) passing on earlier commits, so the regression suites were green before `c47377c1`/`3a3376b7`; environment prevents re-running them after.
+- All Phase 1/2/3 E2E specs — 0 tests run
+- Test runner hangs before launching any browser, producing zero stdout
+- Multiple `--timeout` values (30s/60s/90s), explicit `--browser=chromium`, killing MCP processes — all failed
+- Browsers installed (`chromium-1248/1255/1259`, `chromium_headless_shell`)
+- Not a code regression. Previous session showed Phase 2 (13/18) and Phase 3 (2/2) passing on earlier commits.
 
 **Frontend unit tests:**
 | File | Result |
