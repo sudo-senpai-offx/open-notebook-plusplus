@@ -195,7 +195,9 @@ class OpenAICompatibleProvider(BaseProvider):
                 payload["min_tokens"] = 16
 
             try:
-                async with httpx.AsyncClient(timeout=timeout) as client:
+                async with httpx.AsyncClient(
+                    timeout=httpx.Timeout(connect=10.0, read=timeout)
+                ) as client:
                     response = await client.post(url, headers=headers, json=payload)
                     if response.status_code == 401:
                         return ProviderSendResult(
