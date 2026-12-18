@@ -60,6 +60,7 @@ class OpenAICompatibleProvider(BaseProvider):
             "groq": "groq_api_key",
             "nvidia": "nvidia_api_key",
             "openrouter": "openrouter_api_key",
+            "gemini": "gemini_api_key",
         }
         flag_field = flag_field_map.get(self.provider_id)
         if flag_field:
@@ -131,6 +132,7 @@ class OpenAICompatibleProvider(BaseProvider):
             "openrouter": "https://openrouter.ai/api/v1",
             "ai-horde": "https://oai.aihorde.net/v1",
             "pollinations": "https://text.pollinations.ai/v1",
+            "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
         }
         return defaults.get(self.provider_id, "").rstrip("/")
 
@@ -196,7 +198,9 @@ class OpenAICompatibleProvider(BaseProvider):
 
             try:
                 async with httpx.AsyncClient(
-                    timeout=httpx.Timeout(connect=10.0, read=timeout)
+                    timeout=httpx.Timeout(
+                        connect=10.0, read=timeout, write=timeout, pool=timeout
+                    )
                 ) as client:
                     response = await client.post(url, headers=headers, json=payload)
                     if response.status_code == 401:
