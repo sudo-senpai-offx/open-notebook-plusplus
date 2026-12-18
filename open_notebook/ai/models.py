@@ -255,6 +255,10 @@ class ProcessingFlags(RecordModel):
     nvidia_api_key: Optional[str] = None
     # OpenRouter API key (OpenAI-compatible: https://openrouter.ai/api/v1).
     openrouter_api_key: Optional[str] = None
+    # Cloudflare Workers AI API key and account ID.
+    # Base URL: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/
+    cloudflare_api_key: Optional[str] = None
+    cloudflare_base_url: Optional[str] = None
     # Default Duck.ai model (one of: gpt-6-luna, claude-haiku-5.5, gpt-5.4-mini,
     # mistral-small-4, gpt-oss-120b, gemma-4-31b).
     duck_ai_default_model: Optional[str] = "gpt-6-luna"

@@ -61,6 +61,7 @@ class OpenAICompatibleProvider(BaseProvider):
             "nvidia": "nvidia_api_key",
             "openrouter": "openrouter_api_key",
             "gemini": "gemini_api_key",
+            "cloudflare-workers": "cloudflare_api_key",
         }
         flag_field = flag_field_map.get(self.provider_id)
         if flag_field:
@@ -136,6 +137,18 @@ class OpenAICompatibleProvider(BaseProvider):
         }
         return defaults.get(self.provider_id, "").rstrip("/")
 
+    async def _base_url_async(self) -> str:
+        """Async version that can read ProcessingFlags for provider-specific URLs."""
+        # Cloudflare Workers AI base URL from ProcessingFlags
+        if self.provider_id == "cloudflare-workers":
+            try:
+                flags = await ProcessingFlags.get_instance()
+                if flags.cloudflare_base_url:
+                    return flags.cloudflare_base_url.rstrip("/")
+            except Exception:
+                pass
+        return self._base_url()
+
     async def _send_message_impl(
         self,
         message: str,
@@ -185,7 +198,7 @@ class OpenAICompatibleProvider(BaseProvider):
                 )
 
             headers = self._build_headers(api_key)
-            url = f"{self._base_url()}/chat/completions"
+            url = f"{await self._base_url_async()}/chat/completions"
 
             payload: Dict[str, Any] = {
                 "model": model_name,
