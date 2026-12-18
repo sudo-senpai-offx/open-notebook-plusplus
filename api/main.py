@@ -18,26 +18,21 @@ try:
 except Exception:
     pass
 
-from open_notebook.preprocess.capabilities import get_capability_status
-
 import asyncio
 import os
 import subprocess
 import sys
 import time
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional
+from typing import Optional
 
-from fastapi import FastAPI, Request, HTTPException
+import httpx
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from loguru import logger
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
-
-from open_notebook.sync.scheduler import start_scheduler, stop_scheduler
-
-import httpx
 
 from api.auth import PasswordAuthMiddleware, enforce_require_auth
 from api.middleware import MaxBodySizeMiddleware, get_max_upload_size_bytes
@@ -54,8 +49,9 @@ from api.routers import (
     deepseek_web,
     embedding,
     embedding_rebuild,
-    errors,
     episode_profiles,
+    errors,
+    export,
     flashcards,
     focus,
     governor,
@@ -63,11 +59,11 @@ from api.routers import (
     languages,
     metrics,
     models,
-    notebooks,
-    notebooks,
+    notebook_graph,
+    notebook_merge,
     notebook_templates,
     notebook_versions,
-    notebook_merge,
+    notebooks,
     notes,
     podcasts,
     preprocessor,
@@ -77,24 +73,22 @@ from api.routers import (
     review,
     search,
     search_history,
-    sessions,
     services,
+    sessions,
     settings,
     sites,
     social,
     source_chat,
-    storytelling,
-    style,
-    study,
+    source_links,
     sources,
     speaker_profiles,
-    source_links,
+    storytelling,
+    study,
+    style,
     sync,
     transformations,
-    notebook_graph,
     tts_stt,
     webhooks,
-    export,
 )
 from api.routers import commands as commands_router
 from open_notebook.database.async_migrate import AsyncMigrationManager
@@ -110,8 +104,10 @@ from open_notebook.exceptions import (
     RateLimitError,
     UnsupportedTypeException,
 )
-from open_notebook.utils.encryption import get_secret_from_env
+from open_notebook.preprocess.capabilities import get_capability_status
 from open_notebook.services.cloud_resume_service import cloud_resume_service
+from open_notebook.sync.scheduler import start_scheduler, stop_scheduler
+from open_notebook.utils.encryption import get_secret_from_env
 
 
 def _parse_cors_origins(raw: str) -> list[str]:
@@ -123,13 +119,16 @@ def _parse_cors_origins(raw: str) -> list[str]:
 
 
 # Parsed once at module load; CORS_ORIGINS changes require a restart.
+# Defaults to same-origin (frontend dev server + API) for security.
+# An operator who explicitly sets CORS_ORIGINS=* opts into wildcard access.
 _cors_origins_raw = os.getenv("CORS_ORIGINS")
-CORS_ALLOWED_ORIGINS = _parse_cors_origins(_cors_origins_raw or "*")
-CORS_IS_DEFAULT_WILDCARD = _cors_origins_raw is None
-# Keyed on the parsed list, not on whether the env var was set: an operator
-# who explicitly sets CORS_ORIGINS=* must get the same wildcard treatment as
-# the default, or credentials would combine with a wildcard origin - the
-# exact reflect-any-Origin behavior this flag exists to prevent.
+if _cors_origins_raw:
+    CORS_ALLOWED_ORIGINS = _parse_cors_origins(_cors_origins_raw)
+else:
+    CORS_ALLOWED_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:5055"]
+CORS_IS_DEFAULT_WILDCARD = _cors_origins_raw == "*"
+# Keyed on the parsed list: an operator who explicitly sets CORS_ORIGINS=*
+# gets wildcard treatment; same-origin default allows credentials safely.
 CORS_ALLOW_CREDENTIALS = "*" not in CORS_ALLOWED_ORIGINS
 
 # Parsed once at module load; OPEN_NOTEBOOK_MAX_UPLOAD_SIZE_MB changes require a restart.
@@ -246,12 +245,13 @@ async def lifespan(app: FastAPI):
     # misconfigured deployment never comes up serving unauthenticated requests.
     enforce_require_auth()
 
-    # Security check: Encryption key
+    # Security check: Encryption key — fail loud if missing, since credential
+    # storage silently falls back to plaintext without it (a security hazard).
     if not get_secret_from_env("OPEN_NOTEBOOK_ENCRYPTION_KEY"):
-        logger.warning(
-            "OPEN_NOTEBOOK_ENCRYPTION_KEY not set. "
-            "API key encryption will fail until this is configured. "
-            "Set OPEN_NOTEBOOK_ENCRYPTION_KEY to any secret string."
+        raise RuntimeError(
+            "OPEN_NOTEBOOK_ENCRYPTION_KEY is not set. "
+            "Credential encryption requires this key. "
+            "Set OPEN_NOTEBOOK_ENCRYPTION_KEY to any secret string and restart."
         )
 
     # Run database migrations
@@ -367,6 +367,7 @@ async def lifespan(app: FastAPI):
         while True:
             try:
                 from datetime import datetime, timedelta, timezone
+
                 from open_notebook.database.repository import repo_query
                 cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
                 to_prune = await repo_query(
@@ -1029,7 +1030,7 @@ async def ollama_unload_model(req: _OllamaUnloadRequest):
     try:
         from open_notebook.services.ollama_provider import ollama_provider
         success = await ollama_provider.unload_model(req.model)
-        return {"status": "unloaded" if success == True else "failed", "model": req.model}
+        return {"status": "unloaded" if success else "failed", "model": req.model}
     except Exception as e:
         logger.error(f"Error unloading Ollama model: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
