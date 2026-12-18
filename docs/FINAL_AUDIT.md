@@ -88,7 +88,7 @@
 4. Cloud resume scanner retried job → cloud chain fell back to Ollama → job completed
 5. Job status verified: `completed`, `generated=0` (was default due to missing `count` field on `ProviderSendResult`; now fixed — `count` is properly tracked and reflects actual cards parsed from model response)
 
-**Important caveat:** The mock provider at 127.0.0.1:8080 was running but was **not** probed by `_probe_cloud_health()` (which checks Groq/OpenRouter/NVIDIA only, not 127.0.0.1:8080). The retry completed via Ollama fallback, not via the mock. Ollama returned conversational text ("Front: ... Back: ..."), not a JSON array, so `_count_flashcards_from_response()` returns 0 — accurately reflecting that 0 parseable flashcards were in the response. The `count` field fix makes this visible; previously it was hidden by the missing field. The mock provider remains available for future dead-letter/path testing.
+**Important caveat:** The mock provider at 127.0.0.1:8080 was running but was **not** probed by `_probe_cloud_health()` (which checks Groq/OpenRouter/NVIDIA only, not 127.0.0.1:8080). The retry completed via Ollama fallback, not via the mock. Ollama originally returned conversational text ("Front: ... Back: ..."), not a JSON array — fixed by moving the JSON-only output instructions to the TOP of the flashcard prompt template (`open_notebook/services/flashcard_generator.py:_PROMPT_TEMPLATE`). Ollama now returns valid JSON arrays with 47 parseable cards. The `count` field on `ProviderSendResult` makes this visible; previously it was hidden by the missing field. The mock provider remains available for future dead-letter/path testing.
 
 ### retry_count Semantics
 
