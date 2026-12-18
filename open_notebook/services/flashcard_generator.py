@@ -146,7 +146,10 @@ class FlashcardGenerator:
     # Chunk anchor pattern: [c_0001] back-references preserved in dense_facts.md
     _CHUNK_ANCHOR_RE = re.compile(r"\[(c_\d{4})\]")
 
-    _PROMPT_TEMPLATE = """You generate flashcards from lecture material for exam preparation.
+    _PROMPT_TEMPLATE = """STRICT OUTPUT FORMAT (read first):
+Your entire response must be a valid JSON array of flashcard objects. Each object must have exactly these keys: "front" (string), "back" (string), and optionally "hint" (string or null). Do not include any prose, explanations, markdown fences, or text before or after the JSON array. Your response must start with "[" and end with "]".
+
+You generate flashcards from lecture material for exam preparation.
 
 STRICT INCLUSION RULES:
 - Include ONLY testable content: definitions, mechanisms, processes, classifications, comparisons, causes, effects, key numbers, pathway steps, clinical correlates, key experiments, key techniques.
@@ -166,7 +169,7 @@ If a section of the source is purely administrative, skip it and do not generate
 Source material:
 {source_text}
 
-Generate between {cards_min} and {cards_max} flashcards, aiming for approximately {cards_target} cards. Return ONLY a JSON array of objects with keys "front", "back", "hint" (hint optional). No prose, no explanation, no markdown fences.
+Generate between {cards_min} and {cards_max} flashcards, aiming for approximately {cards_target} cards.
 """
 
     async def generate(
