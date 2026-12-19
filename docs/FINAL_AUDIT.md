@@ -2,7 +2,7 @@
 
 **Date:** Fri Dec 18 2026
 
-## Commit Chain (15 commits, traceable end to end)
+## Commit Chain (16 commits, traceable end to end)
 
 | Commit | Description |
 |--------|-------------|
@@ -21,6 +21,7 @@
 | `6372cc0a` | Fix circuit breaker to trip on permanent provider failures (401/403/410) |
 | `22e2ca84` | Update NVIDIA deprecated model → nemotron VL + audit consistency |
 | `563b0faf` | Q1+Q2: OpenRouter 403 quota as transient + NVIDIA VL image captioning |
+| `58332af2` | Q3 pre-checks: httpx read/write/pool inflate + whisper timeout + TEST_SIDECARS guardrail + Ollama-absent docs |
 
 ## Infrastructure Reliability — P1, PARTIALLY RESOLVED
 
