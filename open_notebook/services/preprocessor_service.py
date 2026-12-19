@@ -339,17 +339,103 @@ class PreprocessorService:
         return f"# {source.name}\n\n{result.text}\n"
 
     async def _preprocess_image(self, source: Path, *, language: Optional[str]) -> str:
-        """OCR text + SmolVLM captioning → Markdown."""
+        """OCR text + NVIDIA Nemotron VL captioning → Markdown."""
         # OCR text first (wires the existing tesseract wrapper).
         ocr_text = await self._ocr_image(source, language=language)
-        # Caption via SmolVLM (researched: HuggingFaceTB/SmolVLM-256M-Instruct).
-        # Captioning is a separate visual-model step; here we note it.
-        caption = "_Image captioning via SmolVLM pending visual-model install._\n"
+        # Caption via NVIDIA Nemotron-3.5-Super-VL-120B-A12B (no local model,
+        # zero footprint on 3GB target — goes through the same NIM API as
+        # text-only NVIDIA calls).
+        caption = await self._caption_image_via_nvidia(source)
         parts = [f"# {source.name}\n"]
         if ocr_text.strip():
             parts.append("## OCR Text\n\n" + ocr_text + "\n")
         parts.append("## Caption\n\n" + caption)
         return "\n".join(parts)
+
+    # ------------------------------------------------------------------
+    # Image captioning via NVIDIA NIM VL (zero local footprint)
+    # ------------------------------------------------------------------
+
+    async def _caption_image_via_nvidia(self, source: Path) -> str:
+        """Caption an image using NVIDIA Nemotron-3.5-Super-VL-120B-A12B via NIM.
+
+        Sends the image as a base64 data-URL content block through NIM's
+        OpenAI-compatible /v1/chat/completions endpoint. No local model,
+        no new Python dependencies, no new provider config — just an API key
+        already stored in ProcessingFlags.nvidia_api_key.
+
+        Returns the caption text, or a placeholder if no key is configured
+        or the API call fails (never breaks the overall preprocessing flow).
+        """
+        from open_notebook.ai.models import ProcessingFlags
+
+        flags = await ProcessingFlags.get_instance()
+        api_key = flags.nvidia_api_key
+        if not api_key:
+            return (
+                "_Image captioning unavailable: no NVIDIA API key configured._\n"
+            )
+
+        try:
+            import base64
+
+            b64 = base64.b64encode(source.read_bytes()).decode()
+            ext = source.suffix.lower().lstrip(".") or "jpeg"
+            if ext in ("jpg", "jpeg"):
+                mime = "image/jpeg"
+            elif ext == "png":
+                mime = "image/png"
+            else:
+                mime = f"image/{ext}"
+
+            payload = {
+                "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "Describe this image concisely.",
+                            },
+                            {
+                                "type": "image_url",
+                                "image_url": {
+                                    "url": f"data:{mime};base64,{b64}"
+                                },
+                            },
+                        ],
+                    }
+                ],
+                "max_tokens": 300,
+                "stream": False,
+            }
+            headers = {
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            }
+
+            import httpx
+
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(connect=10.0, read=60.0, write=60.0, pool=60.0)
+            ) as client:
+                resp = await client.post(
+                    "https://integrate.api.nvidia.com/v1/chat/completions",
+                    json=payload,
+                    headers=headers,
+                )
+                if resp.status_code != 200:
+                    return (
+                        f"_Caption failed: HTTP {resp.status_code} "
+                        f"{resp.text[:120]}._\n"
+                    )
+                data = resp.json()
+                content = data["choices"][0]["message"]["content"]
+                return content.strip() + "\n"
+        except Exception as exc:  # noqa: BLE001 — caption failure is non-fatal
+            logger.warning(f"NVIDIA VL caption failed for {source}: {exc}")
+            return f"_Caption failed: {exc}._\n"
 
     async def _preprocess_video(self, source: Path, *, language: Optional[str]) -> str:
         """Extract audio + transcribe → Markdown."""

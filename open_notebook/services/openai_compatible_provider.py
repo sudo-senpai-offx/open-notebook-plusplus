@@ -294,15 +294,29 @@ class OpenAICompatibleProvider(BaseProvider):
                 # Permanent client errors (4xx except 429 rate limit) trip
                 # the circuit breaker so subsequent requests fail fast
                 # instead of repeatedly hitting a dead provider.
-                if e.response is not None and e.response.status_code in (
-                    401,
-                    403,
-                    410,
-                ):
+                #
+                # Exception: 403 can be either auth failure (permanent) or
+                # quota exhaustion (transient). OpenRouter returns 403 with
+                # a body like {"error":{"message":"Key limit exceeded..."}}
+                # when quota is exhausted — treat those as rate_limited so
+                # the breaker doesn't trip during a temporary quota window.
+                status = e.response.status_code if e.response is not None else 0
+                body = e.response.text.lower() if e.response is not None else ""
+                quota_keywords = ("quota", "limit exceeded", "rate limit", "throttle")
+                is_quota_403 = status == 403 and any(k in body for k in quota_keywords)
+
+                if status in (401, 410) or (status == 403 and not is_quota_403):
                     raise
+                if is_quota_403:
+                    return ProviderSendResult(
+                        ok=False,
+                        error=f"Provider {self.provider_id} quota exhausted (403).",
+                        rate_limited=True,
+                        used_provider=self.provider_id,
+                    )
                 return ProviderSendResult(
                     ok=False,
-                    error=f"Provider {self.provider_id} returned HTTP {e.response.status_code}.",
+                    error=f"Provider {self.provider_id} returned HTTP {status}.",
                     used_provider=self.provider_id,
                 )
             except Exception as e:  # noqa: BLE001
