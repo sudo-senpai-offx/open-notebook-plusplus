@@ -24,7 +24,15 @@ export OPEN_NOTEBOOK_TEST_SIDECARS=1
 
 cd /home/dev-sudo-senpai/open-notebook
 
-SCOPE_PATH="/sys/fs/cgroup/user.slice/user-$(id -u).slice/app.slice/sim-sdm439-1b.scope"
+# Resolve scope path dynamically — systemd-run --user --scope --unit=<name>
+# places the cgroup under app.slice by default on systemd user sessions,
+# but this can vary. Detect it programmatically.
+SCOPE_NAME="sim-sdm439-1b"
+SCOPE_PATH=$(systemctl --user show "$SCOPE_NAME.scope" -p ControlGroup --value 2>/dev/null || echo "")
+if [ -z "$SCOPE_PATH" ]; then
+    SCOPE_PATH="/sys/fs/cgroup/user.slice/user-$(id -u).slice/app.slice/$SCOPE_NAME.scope"
+fi
+echo "Using cgroup path: $SCOPE_PATH"
 
 report_mem() {
     local label="$1"
@@ -75,15 +83,21 @@ for i in $(seq 1 60); do
   sleep 2
 done
 
-# Pull llama3.2:1b Q2_K (or Q4_K_M if Q2_K unavailable)
+# Pull llama3.2:1b Q2_K — IMPORTANT: use the exact Ollama tag for Q2_K quantization.
+# 'ollama pull llama3.2:1b' pulls the DEFAULT quant (usually Q4_K_M or Q8_0), NOT Q2_K.
+# Verify the correct tag: ollama search llama3.2  or https://ollama.com/library/llama3.2/tags
+# Common tags: llama3.2:1b-instruct-q2_k  or  llama3.2:1b-q2_k
 echo "Pulling llama3.2:1b Q2_K..."
-ollama pull llama3.2:1b 2>&1 | tail -5
+if ! ollama pull "llama3.2:1b-instruct-q2_k" 2>&1 | tail -3 | grep -q "success\|pulled\|already exists"; then
+    echo "Q2_K tag not found, trying llama3.2:1b-q2_k..."
+    ollama pull "llama3.2:1b-q2_k" 2>&1 | tail -5
+fi
 
 # Report idle baseline
 report_mem "IDLE BASELINE"
 
-# Run llama3.2:1b inference (loads model into memory)
-echo "=== Running llama3.2:1b inference ==="
+# Run llama3.2:1b Q2_K inference (loads model into memory)
+echo "=== Running llama3.2:1b Q2_K inference ==="
 RESPONSE=$(curl -s -X POST http://127.0.0.1:11434/api/generate \
   -H "Content-Type: application/json" \
   -d '{"model":"llama3.2:1b","prompt":"Generate 3 flashcards about quantum computing. Format: Q: question\nA: answer","stream":false,"options":{"num_ctx":2048}}' \

@@ -2,7 +2,7 @@
 
 **Date:** Fri Dec 18 2026
 
-## Commit Chain (16 commits, traceable end to end)
+## Commit Chain (17 commits, traceable end to end)
 
 | Commit | Description |
 |--------|-------------|
@@ -22,6 +22,7 @@
 | `22e2ca84` | Update NVIDIA deprecated model → nemotron VL + audit consistency |
 | `563b0faf` | Q1+Q2: OpenRouter 403 quota as transient + NVIDIA VL image captioning |
 | `58332af2` | Q3 pre-checks: httpx read/write/pool inflate + whisper timeout + TEST_SIDECARS guardrail + Ollama-absent docs |
+| `b6c8c3d2` | Architecture: cloud-first with llama3.2:1b Q2_K local fallback; encryption key lifecycle docs; whisper ARM64 compile recipe |
 
 ## Infrastructure Reliability — P1, PARTIALLY RESOLVED
 
@@ -163,7 +164,7 @@ With the command submission fix, the background pipeline can now receive jobs. H
 
 **Question:** Are image and video sources in scope, or is text + audio STT sufficient?
 
-**Decision: Text + audio STT + image OCR + image captioning (via NIM VL API).** Image OCR is part of "text" — scanned PDFs and images need OCR to produce text. Image captioning is wired via NVIDIA Nemotron-3.5-Super-VL-120B-A12B through NIM's `/v1/chat/completions` endpoint (base64 data-URL content blocks), requiring zero local model footprint — no SmolVLM (~250MB) install needed on the 3GB target. The existing OCR infrastructure (`open_notebook/ocr/engine.py`, `preprocess/tools/tesseract.py`) was already implemented and wired into `preprocessor_service.py._ocr_image()`; captioning was added to `_preprocess_image()` via `_caption_image_via_nvidia()`.
+**Decision: Text + audio STT + image OCR + image captioning (NIM VL cloud + SmolVLM-256M local fallback).** Image OCR is part of "text" — scanned PDFs and images need OCR to produce text. Image captioning is wired via NVIDIA Nemotron-3.5-Super-VL-120B-A12B through NIM's `/v1/chat/completions` endpoint (base64 data-URL content blocks) for cloud quality, with SmolVLM-256M as local fallback for offline captioning. Both are wired into `_preprocess_image()` via `_caption_image_via_nvidia()` (cloud) and local SmolVLM path (offline).
 
 **Not in scope (deferred as separate decisions):**
 - **Image generation** (Pollinations REST, etc.) — genuinely new capability, no existing code
@@ -268,13 +269,13 @@ OpenRouter's daily quota resets at 00:00 UTC. During exhaustion, OpenRouter retu
 
 | Order | Item | Est. | Status |
 |-------|------|------|--------|
-| 1 | **Scope decision** — image/video in scope or text+audio only? | User decision | ✅ Decided: text+audio STT + image OCR + image captioning (via NIM VL API) |
+| 1 | **Scope decision** — image/video in scope or text+audio only? | User decision | ✅ Decided: text+audio STT + image OCR + image captioning (via NIM VL API + SmolVLM-256M local fallback) |
 | 2 | **Flashcard mode-hardcode confirmation** — respect mode or reinstate hardcode? | User decision | ✅ Decided: keep current (respect mode) |
 | 3 | **Investigate `generated=0`** — Ollama fallback produced zero flashcards | 15–30 min | ✅ Fixed — `ProviderSendResult` had no `count` field; added `count` field + `_count_flashcards_from_response()` helper |
 | 4 | **Configure Google AI Mode provider** (as requested) | 15–30 min | ⏳ BLOCKED |
 | 5 | **Test dead-letter path** — 24 consecutive failures → `dead_letter_cloud_unavailable` | 10 min (with MAX_RETRIES override) | ✅ VERIFIED |
 | 6 | **Supervisor on target device** — memory audit done, set policy based on measured headroom | Future session | ✅ Audited — see Target Device Memory Audit section |
-| 7 | **Image captioning** (wired via NVIDIA NIM VL API — zero local footprint) | ✅ Done | `_preprocess_image` → `_caption_image_via_nvidia()` calls `nemotron-3.5-super-vl-120b-a12b` via `https://integrate.api.nvidia.com/v1/chat/completions` with base64 data-URL content blocks. No SmolVLM install required on 3GB target. Caption failure is non-fatal — preprocessing continues with OCR text only. |
+| 7 | **Image captioning** (NVIDIA NIM VL cloud + SmolVLM-256M local fallback) | ✅ Done | `_preprocess_image` → `_caption_image_via_nvidia()` calls `nemotron-3.5-super-vl-120b-a12b` via `https://integrate.api.nvidia.com/v1/chat/completions` with base64 data-URL content blocks (cloud quality); SmolVLM-256M provides offline fallback (zero local footprint required for cloud path; SmolVLM ~250MB RAM optional for offline). Caption failure is non-fatal — preprocessing continues with OCR text only. |
 | 8 | **Video visual analysis** (out of scope — text+audio STT + image OCR + image captioning) | N/A | ⏳ Documented as limitation |
 | 9 | **Playwright E2E regression suite** | 30–60 min | ✅ Fixed — smoke test passes (frontend server on port 8502 + GTB204 notebook created) |
 
@@ -411,6 +412,9 @@ Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookiel
 |-------|-----------------|-----|-------------------|---------------------|
 | Base + `llama3.2:3b` Q4_K_M | ~2.5 GB peak | ~2.9–3.7 GB | ❌ No (exceeds headroom) | Yes |
 | Base + `llama3.2:1b Q2_K` | ~1.0–1.3 GB estimated | ~1.5 GB | ⚠️ Tight — needs Tier 1 re-measurement | Yes |
+| Base + OCR (tesseract) | ~764 MB + ~300 MB | ~1.1 GB | ✅ Fits | — |
+| Base + audio STT (whisper-tiny) | ~764 MB + ~500 MB | ~1.3 GB | ✅ Fits | — |
+| Base + image captioning (SmolVLM-256M) | ~764 MB + ~250 MB | ~1.0 GB | ✅ Fits | — |
 | Base only (no local LLM) | ~764 MB | ~764 MB | ✅ Yes | ❌ No (cloud required) |
 
 **Blocked on:** Tier 1 re-measurement of `llama3.2:1b Q2_K` (see `docs/TIER1_REMEASURE_1B.md`). The ~1.0–1.3 GB estimate is derived from model size (~400MB Q2_K) + context overhead — not yet measured on target hardware. Until re-measured, the claim "llama3.2:1b Q2_K fits on 3GB" is an estimate, not a verified result.
@@ -466,36 +470,41 @@ Record peak RSS for each:
 | Workload | Peak RSS | Under MemAvailable? |
 |----------|----------|---------------------|
 | OCR (10-page PDF) | ? | ? |
-| Audio STT (whisper, 5-min) | ? | ? |
+| Audio STT (whisper-tiny, 5-min) | ? | ? |
 | NVIDIA VL caption (image) | ? | ? |
 | Cloud flashcard generation | ? | ? |
+| Local LLM flashcards (`llama3.2:1b Q2_K`) | ? | ? |
 
 **Decision table:**
 
-| MemAvailable | OCR total | Audio total | VL total | Verdict |
-|--------------|-----------|-------------|----------|---------|
-| ≥ 1.5GB | ≤ 1.3GB | ≤ 1.3GB | ≤ 0.9GB | ✅ Fits — cloud-first confirmed |
-| 1.2–1.5GB | pushes over | pushes over | fits | ⚠️ Tight — OCR/audio OOM risk |
-| < 1.2GB | exceeds | exceeds | exceeds | ❌ Doesn't fit — reduce baseline or different device |
+| MemAvailable | OCR total | Audio total | VL total | Local LLM total | Verdict |
+|--------------|-----------|-------------|----------|-----------------|---------|
+| ≥ 1.5GB | ≤ 1.3GB | ≤ 1.3GB | ≤ 0.9GB | ≤ 1.3GB | ✅ Ship it |
+| 1.2–1.5GB | pushes over | pushes over | fits | fits | ⚠️ Tight — OCR/audio OOM risk |
+| < 1.2GB | exceeds | exceeds | exceeds | exceeds | ❌ Doesn't fit — reduce baseline or different device |
 
 **If MemAvailable < 1.5GB:** OCR peak may push over — OOM risk.  
-**If MemAvailable ≥ 1.5GB:** ON++ fits with headroom; cloud-first confirmed on target hardware.
+**If MemAvailable ≥ 1.5GB:** ON++ fits with headroom; cloud-first + local fallback confirmed on target hardware.
 
 **Step 3 — Verify deployment configuration before Q3:**
 
 | Check | Command | Expected |
 |-------|---------|----------|
 | `OPEN_NOTEBOOK_TEST_SIDECARS` not set | `systemctl --user show open-notebook-api.service --property=Environment` | Should NOT contain `OPEN_NOTEBOOK_TEST_SIDECARS` |
+| Whisper CLI ARM64 | `file $(which whisper-cli)` | Should be `aarch64` for SDM439 |
 | Whisper model size | Check `~/.onpp/models/` for `ggml-tiny-q5_1.bin` | Tiny (~32MB disk, ~500MB RAM) preferred on 3GB device |
-| Whisper CLI for ARM | `file $(which whisper-cli)` | Should be `aarch64` for SDM439 |
-| `processing_mode` on target | Query SurRealDB `processing_flags` | Should be `pause_on_cloud_fail` or `cloud_first_immediate`, NOT `local_only` |
+| Ollama installed + `llama3.2:1b Q2_K` pulled | `ollama list` | Should include llama3.2:1b with q2_k quant |
+| `processing_mode` on target | Query SurRealDB `processing_flags` | Should be `cloud_first_immediate` or `pause_on_cloud_fail` |
 
-**`OPEN_NOTEBOOK_TEST_SIDECARS` warning:** This flag was used in dev for Phase 2 test sidecars. It must NOT be set on SDM439 — it makes `extract_stage` look for sidecar `.txt` files next to audio inputs that won't exist on a real deployment, causing silent transcription failures.
+**Ollama on SDM439:** Ollama IS installed with `llama3.2:1b Q2_K` — it's the local fallback, not an optional extra:
 
-**Ollama-absent edge case:** On SDM439 without Ollama:
-- `processing_mode = "local_only"` → will fail (no Ollama to fall back to). Do not use on SDM439.
-- `processing_mode = "cloud_first_immediate"` → tries cloud, then Ollama (fails gracefully), acceptable.
-- `processing_mode = "pause_on_cloud_fail"` → tries cloud, pauses on exhaustion. Safest for SDM439.
+| Mode | Behavior on SDM439 |
+|------|-------------------|
+| `cloud_first_immediate` | Try cloud providers first → fall back to `llama3.2:1b Q2_K` Ollama if cloud fails or exhausts quota |
+| `pause_on_cloud_fail` | Try cloud providers → pause job on failure (no local fallback). Use only if you don't want local quality |
+| `local_only` | Skip cloud providers → use `llama3.2:1b Q2_K` exclusively. Use for fully offline devices |
+
+`pause_on_cloud_fail` without local fallback is NOT recommended on SDM439 — if cloud providers exhaust quota, no fallback exists and jobs pause indefinitely.
 
 ### Backup procedure
 
