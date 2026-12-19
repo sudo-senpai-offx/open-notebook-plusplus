@@ -32,13 +32,12 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 
 from open_notebook.ai.models import JobCheckpoint
-from open_notebook.database.repository import ensure_record_id, repo_query
 from open_notebook.utils.job_control import report_progress_record
 from open_notebook.utils.retry_classification import should_retry
 from open_notebook.utils.subprocess_utils import run_heavy_operation
 
 PAGES_PER_RANGE = 5
-RANGE_TIMEOUT_SECONDS = 90
+RANGE_TIMEOUT_SECONDS = 900
 STAGE_TIMEOUT_SECONDS = 300
 
 

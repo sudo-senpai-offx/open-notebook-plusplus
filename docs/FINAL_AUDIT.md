@@ -341,7 +341,8 @@ Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookiel
 | SurRealDB (rocksdb) | ~294 MB | PID 33940, `rocksdb:~/.local/share/open-notebook/surrealdb` |
 | API server (uvicorn, 1 worker) | ~256 MB | PID 98224, `uvicorn api.main:app --port 5055` |
 | Background worker | ~214 MB | PID 98223, `surreal-commands-worker` |
-| Ollama + llama3.2:3b (small ctx) | ~44 MB RSS / ~2.1 GB VSZ | PID 222316, Q4_K_M quant, 131K ctx window |
+| Ollama + llama3.2:3b (idle, no model loaded) | ~44 MB | PID 222316, GGUF weights demand-paged, not resident at idle |
+| Ollama + llama3.2:3b (inference, model loaded) | ~1.7 GB | Measured via cgroup simulation: model weights page in during inference |
 | Mock provider (test only) | ~119 MB | Not needed on target |
 
 ### Memory arithmetic — full stack (with Ollama)
@@ -349,33 +350,39 @@ Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookiel
 | Scenario | RSS | VSZ (virtual address space) | Fits 3GB? |
 |----------|-----|----------------------------|-----------|
 | ON++ services only (no Ollama) | ~764 MB | ~764 MB | ✅ Yes, comfortable |
-| + Ollama (small context, idle) | ~808 MB | ~2.9 GB | ⚠️ VSZ at ceiling |
-| + Ollama (large context, long transcript) | ~2.0–2.8 GB | ~2.9–3.7 GB | ❌ Likely OOM |
-| System overhead (kernel, etc.) | ~300–500 MB | — | — |
+| + Ollama idle (no model loaded) | ~808 MB | ~2.9 GB | ✅ RSS under ceiling |
+| + Ollama inference (model loaded) | **~2.5 GB peak** | ~2.9–3.7 GB | ❌ Hits 2.5GB cgroup ceiling |
+| System overhead (kernel, Android) | ~900 MB–1.4 GB | — | Varies by device |
 
 ### Key findings
 
-1. **VSZ is the binding constraint, not RSS.** `llama3.2:3b` is memory-mapped — VSZ is ~2.1GB regardless of context size. On a 3GB device, SurRealDB + API + worker + Ollama VSZ totals ~2.9–3.1GB before system overhead. This leaves almost no headroom.
+1. **RSS during inference is the binding constraint, not VSZ.** Ollama's `llama3.2:3b` GGUF weights are memory-mapped — VSZ is ~2.1GB but only pages in on demand. At idle, Ollama RSS is ~44MB. During inference, weights page in → RSS grows to ~1.7GB, pushing the full stack to **~2.5GB RSS peak** (measured via cgroup simulation with MemoryMax=2560M). The scope hit the ceiling exactly, with **622MB swap current / 1.3GB peak swap**. On SDM439's eMMC storage (10–30× slower than NVMe), this level of swap would make the system unusable or trigger Android LMKD kill before inference completes.
 
-2. **RSS grows with context.** At small context (~3000 chars), Ollama RSS is ~44MB. Processing long transcripts for flashcards with a 128K context window could push Ollama RSS to 1–2GB, making total RSS 2–3GB with zero headroom — OOM risk under load.
+   **Causal correction:** The previous audit attributed the OOM risk to VSZ accounting, which does not cause OOM (Linux overcommit doesn't fail allocation on VSZ; Android LMKD doesn't check VSZ). The actual binding constraint is resident memory during inference workload.
 
-3. **Without Ollama, ON++ fits comfortably.** ~764MB RSS leaves ~2.2GB headroom on a 3GB device. This is the **cloud-first deployment shape** — SurRealDB + API + worker only, flashcards via cloud provider (Google AI Mode / Gemini API) instead of Ollama.
+2. **On a 3GB device with Android, headroom is ~1.6–2.1GB, not 2.5GB.** Android baseline (SystemUI + Launcher + SurfaceFlinger + kernel + optionally Google Mobile Services) consumes ~900MB–1.4GB, not ~500MB as previously assumed. This leaves:
+   - Idle ON++ stack (764MB): ✅ Comfortable (1.3–1.5GB headroom)
+   - OCR peak (+300–500MB): ✅ Tight but fits (1.2–1.7GB used)
+   - Audio ingest (+300–500MB): ✅ Tight but fits
+   - Ollama inference (2.5GB peak): ❌ Does not fit — OOM or LMKD kill
+
+3. **Without Ollama, ON++ fits comfortably.** ~764MB RSS leaves ~1.3–1.5GB headroom on a 3GB device with Android baseline. This is the **cloud-first deployment shape** — SurRealDB + API + worker only, flashcards via cloud provider (Google AI Mode / Gemini API) instead of Ollama.
 
 ### Recommended supervisor policy for 3GB target
 
 | Headroom | Policy | Rationale |
 |----------|--------|-----------|
 | Full stack with Ollama | `Restart=on-failure`, `RestartSec=10` | Avoid restart loops under OOM; fail loud and alert |
-| Cloud-first (no Ollama) | `Restart=always`, `RestartSec=2` | ~2.2GB headroom, safe to auto-restart |
+| Cloud-first (no Ollama) | `Restart=always`, `RestartSec=2` | ~1.3–1.5GB headroom on 3GB device, safe to auto-restart |
 
 ### Deployment shape recommendation
 
 **Cloud-first (no Ollama on target)** is the viable 3GB shape:
-- SurRealDB + API + worker: ~764 MB RSS, ~2.2 GB headroom
+- SurRealDB + API + worker: ~764 MB RSS, ~1.3–1.5 GB headroom on 3GB device
 - Flashcards via Google AI Mode / Gemini API (text via browser path — no key required; `GEMINI_API_KEY` only for images)
 - Ollama kept as dev-only fallback
 
-**Full stack with Ollama** is **not recommended** on 3GB — VSZ at ceiling, OOM likely under load. Either drop Ollama or move to a device with ≥4GB RAM.
+**Full stack with Ollama** is **not recommended** on 3GB — measured peak RSS of ~2.5GB during inference exceeds the available headroom after Android baseline (~900MB–1.4GB). Swap on eMMC storage would make the system unusable before OOM. Either drop Ollama or move to a device with ≥4GB RAM.
 
 ### Online/offline design question (unresolved)
 
@@ -388,16 +395,39 @@ Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookiel
 
 For a 3GB SDM439 device — which by its class may be offline sometimes (mobile, rural, airplane) — this is a real tradeoff. If offline resilience is needed, evaluate `llama3.2:1b` (~500MB RSS, ~700MB VSZ) as an offline fallback:
 
-| Stack | RSS | VSZ | Fits 3GB? | Offline flashcards? |
-|-------|-----|-----|-----------|---------------------|
-| Base + `llama3.2:3b` | ~2.0–2.8 GB | ~2.9–3.7 GB | ❌ | Yes |
-| Base + `llama3.2:1b` | ~1.3 GB | ~1.5 GB | ✅ (~1.5GB headroom) | Yes (lower card quality) |
+| Stack | RSS (inference) | VSZ | Fits 3GB Android? | Offline flashcards? |
+|-------|-----------------|-----|-------------------|---------------------|
+| Base + `llama3.2:3b` | ~2.5 GB peak | ~2.9–3.7 GB | ❌ No (exceeds headroom after Android baseline) | Yes |
+| Base + `llama3.2:1b` | ~1.3 GB | ~1.5 GB | ⚠️ Tight (~1.3GB after Android baseline) | Yes (lower card quality) |
 
 **Open question:** Is the 3GB target expected to be online always? If not, decide between accepting "offline = no flashcards" (cloud-first) or adding `llama3.2:1b` as an offline fallback (lower quality, but works without internet). This is a deployment design decision, not a code change — it affects what the deploy looks like.
 
-### Deploy test
+### Deploy test (Tier 1 — cgroup memory simulation)
 
-Cannot be completed in this session — no remote access to a 3GB SDM439 target device. The dev-machine measurements above are the baseline; the equivalent `ps aux --sort=-%mem` and `free -h` checks must be run on the target to confirm. Unblock path: user runs the same commands on the 3GB device and reports back.
+Measured on dev machine with `MemoryMax=2560M` cgroup ceiling (3GB SDM439 equivalent minus Android baseline):
+
+| Test | Result |
+|------|--------|
+| Idle ON++ stack (SurRealDB + API + worker) | ~802 MB RSS, peak ~824 MB |
+| + Ollama `llama3.2:3b` inference | **~2.5 GB RSS peak** — hits cgroup ceiling exactly |
+| Swap during inference | 622 MB current / 1.3 GB peak |
+| Conclusion | Ollama does not fit practically on 3GB — cloud-first confirmed |
+
+### Deploy test (Tier 2 — Q3, pending)
+
+Cannot be completed in this session — requires physical SDM439 device. Run on target:
+
+```bash
+free -h
+cat /proc/meminfo | grep -E "MemTotal|MemAvailable|Cached|SwapTotal|SwapFree"
+ps aux --sort=-%mem | head -15
+logcat -d | grep -i "lmkd\|low memory\|killed process" | tail -20
+```
+
+**Critical Q3 measurements:** MemAvailable (not MemFree) shows how much Android leaves; `logcat`/`dmesg` shows if LMKD fires during workload; thermal_zone temp shows throttling.
+
+**If MemAvailable < 1.5GB:** OCR peak may push over — OOM risk.  
+**If MemAvailable ≥ 1.5GB:** ON++ fits with headroom; cloud-first confirmed on target hardware.
 
 ### Backup procedure
 

@@ -37,21 +37,23 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
 from open_notebook.ai.models import JobCheckpoint
-from open_notebook.exceptions import PaddleOCREmpty, PaddleOCRFailed, PaddleOCRUnavailable
+from open_notebook.exceptions import (
+    PaddleOCREmpty,
+    PaddleOCRFailed,
+    PaddleOCRUnavailable,
+)
 from open_notebook.utils.job_control import report_progress_record
 
 PAGES_PER_RANGE = 5
-RANGE_TIMEOUT_SECONDS = 120
+RANGE_TIMEOUT_SECONDS = 1200
 STAGE_TIMEOUT_SECONDS = 1800
 
 # Virtual memory cap for paddleocr subprocess on Android (1 GB virtual).

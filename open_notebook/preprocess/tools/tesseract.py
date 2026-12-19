@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
@@ -53,7 +52,7 @@ from open_notebook.ai.models import JobCheckpoint
 from open_notebook.utils.job_control import report_progress_record
 
 PAGES_PER_RANGE = 5
-RANGE_TIMEOUT_SECONDS = 90
+RANGE_TIMEOUT_SECONDS = 900
 STAGE_TIMEOUT_SECONDS = 1800
 
 # Virtual memory cap for tesseract on Android (500 MB).
