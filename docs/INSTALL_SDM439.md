@@ -1,26 +1,41 @@
 # Install ON++ on SDM439-Class Device (3GB ARM64)
 
-**Target:** 3GB RAM Android-class device (SDM439 or equivalent ARM64)
+**Target:** 3GB RAM ARM64 device (SDM439 or equivalent)
 **Architecture:** Cloud-first with `llama3.2:1b Q2_K` local fallback — every feature works offline
-**Prerequisites:** ARM64 Linux (Android with Termux, Debian ARM64, Ubuntu ARM64, etc.)
+**Platform paths:** This doc covers **both** Debian/Ubuntu ARM64 (SBC) and Android with Termux (phone). Pick your target platform at Step 0.
 
 ---
 
-## Overview
+## Step 0 — Pick Your Platform
 
-ON++ runs as a self-hosted stack: SurRealDB (database), FastAPI API, and a background worker. Cloud providers handle LLM/chat/flashcard generation when online; `llama3.2:1b Q2_K` (Ollama) provides offline fallback for flashcards/chat. Audio STT uses whisper.cpp (local) or Groq Whisper (cloud). OCR uses tesseract (local). Image captioning uses NVIDIA VL (cloud) or SmolVLM-256M (local fallback).
+| Platform | Package Manager | Init System | Example Devices |
+|----------|-----------------|-------------|-----------------|
+| **Debian ARM64** | `apt` | systemd (`systemctl --user`) | Pi 4B, Orange Pi 5, RockPi 4, ROCK 5A |
+| **Android + Termux** | `pkg` | termux-services (`sv`) or nohup | Any SDM439 phone with Termux |
+
+**The commands below differ by platform.** Steps marked `[Debian]` or `[Android]` apply to that platform only.
+
+**Recommended:** Debian ARM64 on an SBC — systemd services work as documented, and Ollama's official ARM64 install works out of the box. Android/Termux requires manual supervision setup.
 
 ---
 
 ## Step 1 — Install System Dependencies
 
+**[Debian]**
 ```bash
 sudo apt update && sudo apt install -y \
     tesseract-ocr poppler-utils ffmpeg \
     curl wget gnupg ca-certificates
 ```
 
-**Verify:**
+**[Android/Termux]**
+```bash
+pkg update && pkg install -y \
+    tesseract poppler ffmpeg \
+    curl wget gnupg ca-certificates git
+```
+
+**Verify (both):**
 ```bash
 which tesseract pdftoppm ffmpeg
 # All three should print paths
@@ -28,23 +43,24 @@ which tesseract pdftoppm ffmpeg
 
 ---
 
-## Step 2 — Install SurRealDB
+## Step 2 — Install SurRealDB (ARM64)
 
-**Option A — Debian/Ubuntu package (recommended):**
+**[Debian]**
 ```bash
 # SurRealDB official packages support ARM64
 curl -fsSL https://install.surrealdb.com | sh
 ```
 
-**Option B — Download binary:**
+**[Android/Termux]**
 ```bash
-# Check https://github.com/surrealdb/surrealdb/releases for ARM64 binary
-curl -L -o surrealdb.tar.gz https://github.com/surrealdb/surrealdb/releases/latest/download/surrealdb-linux-arm64.tar.gz
+# Download ARM64 binary directly
+curl -L -o surrealdb.tar.gz https://github.com/surrealdb/surrealdb/releases/latest/download/surrealdb-linux-aarch64.tar.gz
 tar xzf surrealdb.tar.gz
-sudo cp surrealdb /usr/local/bin/
+cp surrealdb $PREFIX/bin/
+chmod +x $PREFIX/bin/surrealdb
 ```
 
-**Verify:**
+**Verify (both):**
 ```bash
 surrealdb --version
 ```
@@ -55,11 +71,22 @@ surrealdb --version
 
 Ollama publishes official ARM64 binaries:
 
+**[Debian]**
 ```bash
 curl -fsSL https://ollama.com/install.sh | sh
 ```
 
-**Verify:**
+**[Android/Termux]**
+```bash
+# Ollama's install.sh requires systemd — not available on Termux
+# Download the ARM64 binary directly instead
+curl -L -o ollama-linux-arm64.zip https://github.com/ollama/ollama/releases/latest/download/ollama-linux-arm64.zip
+unzip ollama-linux-arm64.zip
+cp ollama $PREFIX/bin/
+chmod +x $PREFIX/bin/ollama
+```
+
+**Verify (both):**
 ```bash
 which ollama
 ollama --version
@@ -69,37 +96,33 @@ ollama --version
 
 ## Step 4 — Install whisper.cpp CLI (ARM64)
 
-**whisper.cpp releases are source-only — no prebuilt binaries.** Cross-compile on an x86 dev machine or compile on-device:
+**whisper.cpp releases are source-only** — no prebuilt binaries. See `docs/WHISPER_ARM64_COMPILE.md` for the full cross-compile recipe. Output: `whisper-cli` ARM64 binary (~5-15MB).
 
-**Path A — Cross-compile from x86 dev (recommended):**
-
-See `docs/WHISPER_ARM64_COMPILE.md` for the full recipe. Output: `whisper-cli` ARM64 binary (~5-15MB).
-
+**[Debian]**
 ```bash
-# On SDM439:
+# On SDM439: cross-compiled binary shipped in release assets
 sudo cp whisper-cli-aarch64 /usr/local/bin/whisper-cli
 sudo chmod +x /usr/local/bin/whisper-cli
 ```
 
-**Path B — Compile on-device:**
-
+**[Android/Termux]**
 ```bash
-sudo apt install -y build-essential cmake
-git clone https://github.com/ggml-org/whisper.cpp
-cd whisper.cpp && git checkout v1.9.6
-mkdir build && cd build
+# Cross-compile on x86 dev machine, push to device
+adb push whisper-cli-aarch64 $PREFIX/bin/whisper-cli
+# OR if compiling on-device:
+cd whisper.cpp && mkdir build && cd build
 cmake .. -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF -DGGML_STATIC=ON
-make whisper-cli -j$(nproc)
-sudo cp bin/whisper-cli /usr/local/bin/
-sudo chmod +x /usr/local/bin/whisper-cli
+make whisper-cli
+cp bin/whisper-cli $PREFIX/bin/
+chmod +x $PREFIX/bin/whisper-cli
 ```
 
-**Verify:**
+**Verify (both):**
 ```bash
 file $(which whisper-cli)
 # Should show: aarch64
 whisper-cli --help | head -5
-# Should show usage, not "command not found"
+# Should show usage, not "command not found" or architecture mismatch
 ```
 
 ---
@@ -137,8 +160,15 @@ ollama list
 
 ## Step 6 — Install Python Dependencies
 
+**[Both]**
 ```bash
-cd /home/dev-sudo-senpai/open-notebook  # or wherever you cloned the repo
+# Install uv if not present
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Restart shell or source env
+. $HOME/.local/bin/env
+
+cd "$HOME/open-notebook"  # or wherever you cloned the repo
 uv sync --frozen
 ```
 
@@ -154,8 +184,13 @@ uv run python -c "import open_notebook"  # should not error
 Create `/home/dev-sudo-senpai/.env` or add to systemd unit Environment:
 
 ```bash
-OPEN_NOTEBOOK_ENCRYPTION_KEY=<any-secret-string>
+# Encryption key — generates a random 43-char string
+OPEN_NOTEBOOK_ENCRYPTION_KEY=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+
+# Whisper model
 OPEN_NOTEBOOK_WHISPER_MODEL=ggml-tiny-q5_1.bin
+
+# Provider API keys — get these from each provider dashboard
 NVIDIA_API_KEY=<your-nvidia-key>
 GROQ_API_KEY=<your-groq-key>
 OPENROUTER_API_KEY=<your-openrouter-key>
@@ -168,17 +203,80 @@ CLOUDFLARE_BASE_URL=<your-cloudflare-base-url-with-account-id>
 
 See `docs/ROTATING_KEYS.md` for monthly key rotation procedure.
 
+**[Android/Termux]** — save to `$PREFIX/etc/open-notebook.env` or add to your termux-services run script.
+
+**[Debian]** — add to systemd unit `Environment=` line or source from `.env`.
+
 ---
 
 ## Step 8 — Start Services
 
-```bash
-# Install systemd user units
-# The units live in the repo or are created during setup:
-# ~/.config/systemd/user/open-notebook-surrealdb.service
-# ~/.config/systemd/user/open-notebook-api.service
-# ~/.config/systemd/user/open-notebook-worker.service
+**[Debian — systemd user units]**
 
+The systemd unit files are not bundled in the repo. Create them manually:
+
+`~/.config/systemd/user/open-notebook-surrealdb.service`:
+```ini
+[Unit]
+Description=Open Notebook SurRealDB
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/surrealdb start --user root --pass root rocksdb:$HOME/.local/share/open-notebook/surrealdb --log info
+Restart=always
+RestartSec=2
+WorkingDirectory=$HOME/open-notebook
+
+[Install]
+WantedBy=default.target
+```
+
+`~/.config/systemd/user/open-notebook-api.service`:
+```ini
+[Unit]
+Description=Open Notebook API Server
+After=open-notebook-surrealdb.service
+Requires=open-notebook-surrealdb.service
+
+[Service]
+Type=simple
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=OPEN_NOTEBOOK_ENCRYPTION_KEY=<your-encryption-key>
+ExecStart=$HOME/.local/bin/uv run uvicorn api.main:app --port 5055
+WorkingDirectory=$HOME/open-notebook
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+```
+
+`~/.config/systemd/user/open-notebook-worker.service`:
+```ini
+[Unit]
+Description=Open Notebook Commands Worker
+After=open-notebook-surrealdb.service open-notebook-api.service
+Requires=open-notebook-surrealdb.service open-notebook-api.service
+
+[Service]
+Type=simple
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=OPEN_NOTEBOOK_ENCRYPTION_KEY=<your-encryption-key>
+Environment=SURREAL_NAMESPACE=open_notebook
+Environment=SURREAL_DATABASE=open_notebook
+ExecStart=$HOME/.local/bin/uv run --no-sync surreal-commands-worker --import-modules commands --max-tasks 1
+WorkingDirectory=$HOME/open-notebook
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+```
+
+Then:
+
+```bash
 systemctl --user daemon-reload
 systemctl --user enable open-notebook-surrealdb.service
 systemctl --user enable open-notebook-api.service
@@ -188,22 +286,33 @@ systemctl --user start open-notebook-api.service
 systemctl --user start open-notebook-worker.service
 ```
 
-**Verify:**
+**[Android/Termux — no systemd]**
+
+Use `termux-services` (runit) or `nohup`:
+
 ```bash
-systemctl --user status open-notebook-surrealdb.service
-systemctl --user status open-notebook-api.service
-systemctl --user status open-notebook-worker.service
-curl http://localhost:5055/health
-# Should return {"status":"healthy","database":"reachable",...}
+# SurRealDB
+surrealdb start --user root --pass root rocksdb:$HOME/.local/share/open-notebook/surrealdb --log info &
+
+# API (in background)
+cd $HOME/open-notebook
+uv run uvicorn api.main:app --port 5055 &
+
+# Worker
+uv run --no-sync surreal-commands-worker --import-modules commands --max-tasks 1 &
 ```
+
+Or use `termux-services` (install via `pkg install termux-services`) with run scripts in `~/.service/`.
 
 ---
 
-## Step 8 — Verify Installation
+## Step 9 — Verify Installation
 
+**[Both]**
 ```bash
-# Check all capabilities are available
+# Check API is running
 curl http://localhost:5055/health
+# Should return {"status":"healthy","database":"reachable",...}
 
 # Check whisper-cli is ARM64
 file $(which whisper-cli)
@@ -226,9 +335,9 @@ curl -X POST http://localhost:5055/api/sources \
 
 | Component | Check | Pass criterion |
 |-----------|-------|---------------|
-| SurRealDB | `systemctl --user status open-notebook-surrealdb.service` | Active (running) |
+| SurRealDB | `systemctl --user status open-notebook-surrealdb.service` (Debian) | Active (running) |
 | API | `curl http://localhost:5055/health` | `{"status":"healthy"}` |
-| Worker | `systemctl --user status open-notebook-worker.service` | Active (running) |
+| Worker | `systemctl --user status open-notebook-worker.service` (Debian) | Active (running) |
 | whisper-cli ARM64 | `file $(which whisper-cli)` | `aarch64` |
 | Whisper model | `ls ~/.onpp/models/ggml-tiny-q5_1.bin` | File exists (~32MB) |
 | Ollama model | `ollama list | grep llama3.2:1b` | Shows q2_k quant |
@@ -250,6 +359,8 @@ curl -X POST http://localhost:5055/api/sources \
 
 **Memory pressure during OCR:** tesseract spikes ~300-500MB — ensure `MemAvailable` > 1.5GB before processing large documents.
 
+**systemd not available (Android/Termux):** Use termux-services or nohup — see step 8 above.
+
 ---
 
 ## What This Installs
@@ -261,8 +372,8 @@ curl -X POST http://localhost:5055/api/sources \
 | whisper-cli | Cross-compiled ARM64 binary | ~10MB |
 | whisper-tiny model | HuggingFace download | ~32MB |
 | llama3.2:1b Q2_K | Ollama pull | ~400MB |
-| tesseract + poppler-utils | apt package | ~50MB |
-| ffmpeg | apt package | ~50MB |
+| tesseract + poppler-utils | apt/pkg package | ~50MB |
+| ffmpeg | apt/pkg package | ~50MB |
 | ON++ (Python + deps) | `uv sync` | ~200MB |
 | **Total** | | **~950MB** |
 

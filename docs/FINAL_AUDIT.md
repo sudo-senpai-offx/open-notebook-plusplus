@@ -441,8 +441,26 @@ Cannot be completed in this session — requires physical SDM439 device. Run on 
 free -h
 cat /proc/meminfo | grep -E "MemTotal|MemAvailable|Cached|SwapTotal|SwapFree"
 ps aux --sort=-%mem | head -15
-logcat -d | grep -i "lmkd\|low memory\|killed process" | tail -20
-cat /sys/class/thermal/thermal_zone*/temp
+
+# Platform-specific memory-kill check
+if command -v logcat &> /dev/null; then
+    echo "Android detected — checking LMKD kills"
+    logcat -d | grep -i "lmkd\|low memory\|killed process" | tail -20
+elif sudo -n true 2>/dev/null; then
+    echo "Linux detected — checking OOM killer"
+    sudo dmesg | grep -i "killed\|oom" | tail -20
+else
+    echo "Cannot check memory kills — neither logcat nor dmesg accessible"
+fi
+
+# Thermal zone temp (Linux path)
+if [ -d /sys/class/thermal ]; then
+    cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null || echo "no thermal zones under /sys/class/thermal"
+elif [ -d /sys/devices/virtual/thermal ]; then
+    cat /sys/devices/virtual/thermal/thermal_zone*/temp 2>/dev/null || echo "no thermal zones under /sys/devices/virtual/thermal"
+else
+    echo "no thermal zones found"
+fi
 ```
 
 **Critical Q3 baseline measurements:**
@@ -455,14 +473,18 @@ cat /sys/class/thermal/thermal_zone*/temp
 Run each workload while watching memory in another terminal:
 
 ```bash
-# Watch memory during workload (another terminal)
-top -b -n 60 -d 2 | grep -E "^PID|surrealdb|uvicorn|worker|tesseract|whisper" > /tmp/q3-mem.log &
+# Watch memory during workload (another terminal) — monitor for 20 minutes
+# to cover 10-page PDF OCR at Cortex-A53 speed
+top -b -n 600 -d 2 | grep -E "^PID|surrealdb|uvicorn|worker|tesseract|whisper|ollama" > /tmp/q3-mem.log &
 TOP_PID=$!
 
 # Trigger workload via API (upload 10-page PDF for OCR, 5-min audio for STT, image for VL caption)
-# After workload completes:
+# After each workload completes:
 kill $TOP_PID
 # Peak: grep -oP '\d+\.\d+' /tmp/q3-mem.log | sort -n | tail -1
+
+# Alternative — use cgroup peak memory if running under systemd scope:
+# cat /sys/fs/cgroup/<scope-path>/memory.peak
 ```
 
 Record peak RSS for each:
