@@ -219,7 +219,7 @@ class OpenAICompatibleProvider(BaseProvider):
             try:
                 async with httpx.AsyncClient(
                     timeout=httpx.Timeout(
-                        connect=30.0, read=timeout, write=timeout, pool=timeout
+                        connect=30.0, read=600.0, write=600.0, pool=600.0
                     )
                 ) as client:
                     response = await client.post(url, headers=headers, json=payload)

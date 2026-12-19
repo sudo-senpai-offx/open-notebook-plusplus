@@ -60,7 +60,7 @@ FFPROBE_BINARY = "ffprobe"
 SEGMENT_SECONDS = 300          # 5 minutes per segment
 LONG_AUDIO_SECONDS = 600       # chunking threshold: 10 minutes
 SHORT_AUDIO_SECONDS = 60       # below this, an explicit language is required
-SEGMENT_TIMEOUT_SECONDS = 180  # 3 minutes per whisper-cli invocation
+SEGMENT_TIMEOUT_SECONDS = 600  # 10 minutes per whisper-cli invocation (Cortex-A53 is 5–10× slower than x86)
 
 # Audio normalization target (16 kHz mono WAV).
 SAMPLE_RATE = 16000

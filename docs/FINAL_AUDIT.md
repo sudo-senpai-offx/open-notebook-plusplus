@@ -417,17 +417,73 @@ Measured on dev machine with `MemoryMax=2560M` cgroup ceiling (3GB SDM439 equiva
 
 Cannot be completed in this session — requires physical SDM439 device. Run on target:
 
+**Step 1 — Baseline (how much Android leaves for ON++):**
+
 ```bash
 free -h
 cat /proc/meminfo | grep -E "MemTotal|MemAvailable|Cached|SwapTotal|SwapFree"
 ps aux --sort=-%mem | head -15
 logcat -d | grep -i "lmkd\|low memory\|killed process" | tail -20
+cat /sys/class/thermal/thermal_zone*/temp
 ```
 
-**Critical Q3 measurements:** MemAvailable (not MemFree) shows how much Android leaves; `logcat`/`dmesg` shows if LMKD fires during workload; thermal_zone temp shows throttling.
+**Critical Q3 baseline measurements:**
+- **MemAvailable** (not MemFree) — how much Android leaves for ON++
+- **LMKD logs** — whether Android kills processes under memory pressure
+- **Thermal zone temp** — whether sustained CPU throttles
+
+**Step 2 — Workload peak measurements (cloud-first path, no Ollama):**
+
+Run each workload while watching memory in another terminal:
+
+```bash
+# Watch memory during workload (another terminal)
+top -b -n 60 -d 2 | grep -E "^PID|surrealdb|uvicorn|worker|tesseract|whisper" > /tmp/q3-mem.log &
+TOP_PID=$!
+
+# Trigger workload via API (upload 10-page PDF for OCR, 5-min audio for STT, image for VL caption)
+# After workload completes:
+kill $TOP_PID
+# Peak: grep -oP '\d+\.\d+' /tmp/q3-mem.log | sort -n | tail -1
+```
+
+Record peak RSS for each:
+
+| Workload | Peak RSS | Under MemAvailable? |
+|----------|----------|---------------------|
+| OCR (10-page PDF) | ? | ? |
+| Audio STT (whisper, 5-min) | ? | ? |
+| NVIDIA VL caption (image) | ? | ? |
+| Cloud flashcard generation | ? | ? |
+
+**Decision table:**
+
+| MemAvailable | OCR total | Audio total | VL total | Verdict |
+|--------------|-----------|-------------|----------|---------|
+| ≥ 1.5GB | ≤ 1.3GB | ≤ 1.3GB | ≤ 0.9GB | ✅ Fits — cloud-first confirmed |
+| 1.2–1.5GB | pushes over | pushes over | fits | ⚠️ Tight — OCR/audio OOM risk |
+| < 1.2GB | exceeds | exceeds | exceeds | ❌ Doesn't fit — reduce baseline or different device |
 
 **If MemAvailable < 1.5GB:** OCR peak may push over — OOM risk.  
 **If MemAvailable ≥ 1.5GB:** ON++ fits with headroom; cloud-first confirmed on target hardware.
+
+**Step 3 — Verify deployment configuration before Q3:**
+
+| Check | Command | Expected |
+|-------|---------|----------|
+| `OPEN_NOTEBOOK_TEST_SIDECARS` not set | `systemctl --user show open-notebook-api.service --property=Environment` | Should NOT contain `OPEN_NOTEBOOK_TEST_SIDECARS` |
+| Whisper model size | Check `~/.onpp/models/` for `ggml-tiny-q5_1.bin` | Tiny (~32MB disk, ~500MB RAM) preferred on 3GB device |
+| Whisper CLI for ARM | `file $(which whisper-cli)` | Should be `aarch64` for SDM439 |
+| `processing_mode` on target | Query SurRealDB `processing_flags` | Should be `pause_on_cloud_fail` or `cloud_first_immediate`, NOT `local_only` |
+
+**`OPEN_NOTEBOOK_TEST_SIDECARS` warning:** This flag was used in dev for Phase 2 test sidecars. It must NOT be set on SDM439 — it makes `extract_stage` look for sidecar `.txt` files next to audio inputs that won't exist on a real deployment, causing silent transcription failures.
+
+**Ollama-absent edge case:** On SDM439 without Ollama:
+- `processing_mode = "local_only"` → will fail (no Ollama to fall back to). Do not use on SDM439.
+- `processing_mode = "cloud_first_immediate"` → tries cloud, then Ollama (fails gracefully), acceptable.
+- `processing_mode = "pause_on_cloud_fail"` → tries cloud, pauses on exhaustion. Safest for SDM439.
+
+### Backup procedure
 
 ### Backup procedure
 
