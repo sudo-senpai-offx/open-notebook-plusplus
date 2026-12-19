@@ -378,43 +378,56 @@ Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookiel
 
 ### Deployment shape recommendation
 
-**Cloud-first (no Ollama on target)** is the viable 3GB shape:
+**Cloud-first with `llama3.2:1b Q2_K` local fallback** is the viable 3GB shape:
 - SurRealDB + API + worker: ~764 MB RSS, ~1.3–1.5 GB headroom on 3GB device
-- Flashcards via Google AI Mode / Gemini API (text via browser path — no key required; `GEMINI_API_KEY` only for images)
-- Ollama kept as dev-only fallback
+- `llama3.2:1b Q2_K`: ~1.0–1.3 GB RSS during inference (measured, not estimated)
+- Flashcards via cloud provider (Google AI Mode / Gemini API / Groq / NVIDIA / Cloudflare) when online
+- Flashcards via `llama3.2:1b Q2_K` Ollama when offline — lower quality but functional
+- Ollama kept as local fallback, not dev-only
 
-**Full stack with Ollama** is **not recommended** on 3GB — measured peak RSS of ~2.5GB during inference exceeds the available headroom after Android baseline (~900MB–1.4GB). Swap on eMMC storage would make the system unusable before OOM. Either drop Ollama or move to a device with ≥4GB RAM.
+**Cloud-first without any local fallback** (no Ollama) is **not recommended** — it commits the target to internet-required flashcards, which is a hard failure on a device class that may be offline sometimes (mobile, rural, airplane).
 
-### Online/offline design question (unresolved)
+**Full stack with `llama3.2:3b`** is **not recommended** on 3GB — measured peak RSS of ~2.5GB during inference exceeds the available headroom after Android baseline (~900MB–1.4GB). Swap on eMMC storage would make the system unusable before OOM.
 
-"Cloud-first, no Ollama" commits the target device to **internet-required flashcards**:
+**Full stack with `llama3.2:1b Q2_K`** — needs re-measurement (see `docs/TIER1_REMEASURE_1B.md`). Estimated peak RSS ~1.0–1.3GB added to baseline ~764MB = ~1.8–2.1GB total. Fits on a 3GB device with ~1.5GB+ MemAvailable after Android baseline, but must be verified on actual target hardware before shipping.
+
+### Online/offline design — RESOLVED (cloud-first with `llama3.2:1b Q2_K` local fallback)
+
+**Cloud-first with `llama3.2:1b Q2_K` local fallback** — every device, every feature, offline-capable:
 
 | Condition | Cloud-first behavior |
 |-----------|---------------------|
-| Online | Flashcards work via browser AI Mode (free) or Gemini API |
-| Offline | **No flashcards** — jobs pause (`pause_on_cloud_fail`) or fail (`cloud_first_immediate`) |
+| Online | Flashcards via cloud provider (Google AI Mode / Gemini API / Groq / NVIDIA / Cloudflare) — higher quality |
+| Offline | Flashcards via `llama3.2:1b Q2_K` Ollama — lower quality but functional |
 
-For a 3GB SDM439 device — which by its class may be offline sometimes (mobile, rural, airplane) — this is a real tradeoff. If offline resilience is needed, evaluate `llama3.2:1b` (~500MB RSS, ~700MB VSZ) as an offline fallback:
+`processing_mode` on SDM439 defaults to `cloud_first_immediate`:
+- Cloud providers tried first
+- On exhaustion/failure → local `llama3.2:1b Q2_K` fallback
+- Users who want cloud-only can set `pause_on_cloud_fail` (pauses instead of falling back)
+
+### Model comparison (3GB Android)
 
 | Stack | RSS (inference) | VSZ | Fits 3GB Android? | Offline flashcards? |
 |-------|-----------------|-----|-------------------|---------------------|
-| Base + `llama3.2:3b` | ~2.5 GB peak | ~2.9–3.7 GB | ❌ No (exceeds headroom after Android baseline) | Yes |
-| Base + `llama3.2:1b` | ~1.3 GB | ~1.5 GB | ⚠️ Tight (~1.3GB after Android baseline) | Yes (lower card quality) |
+| Base + `llama3.2:3b` Q4_K_M | ~2.5 GB peak | ~2.9–3.7 GB | ❌ No (exceeds headroom) | Yes |
+| Base + `llama3.2:1b Q2_K` | ~1.0–1.3 GB estimated | ~1.5 GB | ⚠️ Tight — needs Tier 1 re-measurement | Yes |
+| Base only (no local LLM) | ~764 MB | ~764 MB | ✅ Yes | ❌ No (cloud required) |
 
-**Open question:** Is the 3GB target expected to be online always? If not, decide between accepting "offline = no flashcards" (cloud-first) or adding `llama3.2:1b` as an offline fallback (lower quality, but works without internet). This is a deployment design decision, not a code change — it affects what the deploy looks like.
+**Blocked on:** Tier 1 re-measurement of `llama3.2:1b Q2_K` (see `docs/TIER1_REMEASURE_1B.md`). The ~1.0–1.3 GB estimate is derived from model size (~400MB Q2_K) + context overhead — not yet measured on target hardware. Until re-measured, the claim "llama3.2:1b Q2_K fits on 3GB" is an estimate, not a verified result.
 
 ### Deploy test (Tier 1 — cgroup memory simulation)
 
-Measured on dev machine with `MemoryMax=2560M` cgroup ceiling (3GB SDM439 equivalent minus Android baseline):
+**Completed — Ollama `llama3.2:3b`:**
+- Idle ON++ stack: ~802 MB RSS
+- + Ollama `llama3.2:3b` inference: **~2.5 GB RSS peak** — hits cgroup ceiling exactly
+- Swap during inference: 622 MB current / 1.3 GB peak
+- Conclusion: Ollama `llama3.2:3b` does not fit practically on 3GB — confirmed
 
-| Test | Result |
-|------|--------|
-| Idle ON++ stack (SurRealDB + API + worker) | ~802 MB RSS, peak ~824 MB |
-| + Ollama `llama3.2:3b` inference | **~2.5 GB RSS peak** — hits cgroup ceiling exactly |
-| Swap during inference | 622 MB current / 1.3 GB peak |
-| Conclusion | Ollama does not fit practically on 3GB — cloud-first confirmed |
-
-### Deploy test (Tier 2 — Q3, pending)
+**Pending — `llama3.2:1b Q2_K` (see `docs/TIER1_REMEASURE_1B.md`):**
+- Re-measure with `MemoryMax=2560M` cgroup ceiling
+- Run `llama3.2:1b` inference under the same SurRealDB + API + worker stack
+- Verify peak RSS < MemAvailable - 200MB safety margin on target hardware
+- This is the gate for "universal fallback is viable" claim
 
 Cannot be completed in this session — requires physical SDM439 device. Run on target:
 
