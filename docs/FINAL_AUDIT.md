@@ -2,7 +2,7 @@
 
 **Date:** Fri Dec 18 2026
 
-## Commit Chain (13 commits, traceable end to end)
+## Commit Chain (15 commits, traceable end to end)
 
 | Commit | Description |
 |--------|-------------|
@@ -19,6 +19,8 @@
 | `e03aa48f` | Fix fallback chain order + CORS default port |
 | `dca974eb` | Document SurRealDB backup procedure + fix CORS port + fallback chain order |
 | `6372cc0a` | Fix circuit breaker to trip on permanent provider failures (401/403/410) |
+| `22e2ca84` | Update NVIDIA deprecated model → nemotron VL + audit consistency |
+| `563b0faf` | Q1+Q2: OpenRouter 403 quota as transient + NVIDIA VL image captioning |
 
 ## Infrastructure Reliability — P1, PARTIALLY RESOLVED
 
@@ -147,7 +149,7 @@ With the command submission fix, the background pipeline can now receive jobs. H
 |-----------|--------|-------|
 | Text (PDF/DOCX/PPTX → MD via Docling) | ✅ Works | Requires Docling installed |
 | Audio (whisper STT → MD) | ✅ Works | Via stt_service, depends on whisper-cli |
-| Images (OCR + caption) | ⚠️ Partial — OCR works | OCR wired to existing tesseract wrapper (`open_notebook/preprocess/tools/tesseract.py` → `extract_ocr`). Confidence gating, DPI caps, 500MB VM limits inherited. Multi-page PDFs fully OCR'd via pypdfium2 page-count detection. SmolVLM captioning still placeholder ("pending visual-model install"). Requires `tesseract` + `pdftoppm` system binaries (`apt install tesseract-ocr poppler-utils`) — verified working on dev machine for images and multi-page PDFs. Requires `PreprocessSettings.image = True` (defaults to `False`); enable in Settings → Context Preprocessor. |
+| Images (OCR + caption) | ✅ Works | OCR wired to existing tesseract wrapper; captioning via NVIDIA Nemotron-3.5-Super-VL-120B-A12B through NIM `/v1/chat/completions` (base64 data-URL content blocks). Zero local model footprint — no SmolVLM required on 3GB target. Requires `tesseract` + `pdftoppm` system binaries (`apt install tesseract-ocr poppler-utils`) — verified working on dev machine for images and multi-page PDFs. Requires `PreprocessSettings.image = True` (defaults to `False`); enable in Settings → Context Preprocessor. |
 | Video (STT only) | ⚠️ Partial | Audio transcribed via STT; **no visual frame analysis, no frame summarization** |
 | Diagrams/Flowcharts | ❌ Missing | Not implemented anywhere |
 | Customizable transcript per message | ❌ Missing | No feature to select which transcripts to feed per message |
@@ -160,15 +162,14 @@ With the command submission fix, the background pipeline can now receive jobs. H
 
 **Question:** Are image and video sources in scope, or is text + audio STT sufficient?
 
-**Decision: Text + audio STT + image OCR.** Image OCR is part of "text" — scanned PDFs and images need OCR to produce text. The existing OCR infrastructure (`open_notebook/ocr/engine.py`, `preprocess/tools/tesseract.py`) was already implemented but not wired into `preprocessor_service.py._ocr_image()`. Wiring it (~20 lines, calls `extract_ocr()` via subprocess) closes the "No OCR engine installed" gap with no new Python dependencies — only `tesseract` + `pdftoppm` system binaries (verified working on dev machine).
+**Decision: Text + audio STT + image OCR + image captioning (via NIM VL API).** Image OCR is part of "text" — scanned PDFs and images need OCR to produce text. Image captioning is wired via NVIDIA Nemotron-3.5-Super-VL-120B-A12B through NIM's `/v1/chat/completions` endpoint (base64 data-URL content blocks), requiring zero local model footprint — no SmolVLM (~250MB) install needed on the 3GB target. The existing OCR infrastructure (`open_notebook/ocr/engine.py`, `preprocess/tools/tesseract.py`) was already implemented and wired into `preprocessor_service.py._ocr_image()`; captioning was added to `_preprocess_image()` via `_caption_image_via_nvidia()`.
 
 **Not in scope (deferred as separate decisions):**
 - **Image generation** (Pollinations REST, etc.) — genuinely new capability, no existing code
-- **Image captioning** (SmolVLM ~250MB) — tight on 3GB RAM, placeholder remains
 - **Video visual analysis** — audio transcribed via STT only, no frame summarization
 
-- **Text + audio + image OCR:** Document image OCR as part of document processing, proceed with existing tesseract wiring.
-- **Image + video too:** Would require SmolVLM, video frame extraction, visual summarization — days of work, tight on 3GB.
+- **Text + audio + image OCR + image captioning (NIM VL):** Document image OCR and captioning as part of document processing, proceed with existing tesseract + NVIDIA VL wiring.
+- **Image + video too:** Would require video frame extraction, visual summarization — days of work, tight on 3GB.
 
 ## Q11 — Root Cleanup (completed in 5b2c39c3)
 
@@ -251,25 +252,36 @@ Added `archive/` to `.gitignore`.
 | `archive/{n8n-2026-12,recovery-2026-10-14,recovery-2026-10-15}/` | Moved stale directories |
 | `docs/FINAL_AUDIT.md` | Multi-phase regression audit |
 
+## Provider Circuit Breaker — Q1: Quota-Aware 403 Classification
+
+**open_notebook/services/openai_compatible_provider.py** — 403 Forbidden is now split into two cases:
+
+| Scenario | Behavior | Breaker |
+|----------|----------|---------|
+| Auth failure (401/410, or 403 without quota keywords) | Raises `httpx.HTTPStatusError` → circuit breaker records failure | Trips after 5 failures → fail fast |
+| Quota exhaustion (403 with body containing "quota", "limit exceeded", "rate limit", "throttle") | Returns `ok=False, rate_limited=True` — no exception, no breaker trip | Stays closed → pipeline moves to next provider immediately |
+
+OpenRouter's daily quota resets at 00:00 UTC. During exhaustion, OpenRouter returns `rate_limited=True` instead of tripping the breaker — avoiding ~24 unnecessary breaker test-calls per day of quota exhaustion. Once quota resets, the next call gets 200 and flows normally.
+
 ## Remaining Work (in priority order)
 
 | Order | Item | Est. | Status |
 |-------|------|------|--------|
-| 1 | **Scope decision** — image/video in scope or text+audio only? | User decision | ✅ Decided: text+audio STT + image OCR |
+| 1 | **Scope decision** — image/video in scope or text+audio only? | User decision | ✅ Decided: text+audio STT + image OCR + image captioning (via NIM VL API) |
 | 2 | **Flashcard mode-hardcode confirmation** — respect mode or reinstate hardcode? | User decision | ✅ Decided: keep current (respect mode) |
 | 3 | **Investigate `generated=0`** — Ollama fallback produced zero flashcards | 15–30 min | ✅ Fixed — `ProviderSendResult` had no `count` field; added `count` field + `_count_flashcards_from_response()` helper |
 | 4 | **Configure Google AI Mode provider** (as requested) | 15–30 min | ⏳ BLOCKED |
 | 5 | **Test dead-letter path** — 24 consecutive failures → `dead_letter_cloud_unavailable` | 10 min (with MAX_RETRIES override) | ✅ VERIFIED |
 | 6 | **Supervisor on target device** — memory audit done, set policy based on measured headroom | Future session | ✅ Audited — see Target Device Memory Audit section |
-| 7 | **Image captioning** (out of scope — text+audio STT + image OCR; captioning needs SmolVLM or NIM VL) | N/A | ⏳ Documented as limitation |
-| 8 | **Video visual analysis** (out of scope — text+audio STT + image OCR) | N/A | ⏳ Documented as limitation |
+| 7 | **Image captioning** (wired via NVIDIA NIM VL API — zero local footprint) | ✅ Done | `_preprocess_image` → `_caption_image_via_nvidia()` calls `nemotron-3.5-super-vl-120b-a12b` via `https://integrate.api.nvidia.com/v1/chat/completions` with base64 data-URL content blocks. No SmolVLM install required on 3GB target. Caption failure is non-fatal — preprocessing continues with OCR text only. |
+| 8 | **Video visual analysis** (out of scope — text+audio STT + image OCR + image captioning) | N/A | ⏳ Documented as limitation |
 | 9 | **Playwright E2E regression suite** | 30–60 min | ✅ Fixed — smoke test passes (frontend server on port 8502 + GTB204 notebook created) |
 
 **Completed in this session:**
 - Command submission (write + read + E2E verified through systemd services)
 - `generated=0` root cause fixed (ProviderSendResult.count field + _count_flashcards_from_response helper)
 - Supervisor on dev machine (systemd user services with Restart=always for SurRealDB, API, worker)
-- Scope decision: text + audio STT + image OCR
+- Scope decision: text + audio STT + image OCR + image captioning (via NIM VL API)
 - Mode decision: keep current (flashcards respect ProcessingFlags.processing_mode)
 
 ## Blocked Items
