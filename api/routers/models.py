@@ -541,19 +541,14 @@ async def update_processing_flags(flags_data: dict):
             "sync_conflict_resolution": flags.sync_conflict_resolution,
             "sync_last_sync_at": flags.sync_last_sync_at,
         }
-    except Exception as e:  # noqa: BLE001
-        logger.error(f"Error updating processing flags: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error updating processing flags: {str(e)}"
-        )
     except HTTPException:
         raise
     except OpenNotebookError:
         raise
     except Exception as e:  # noqa: BLE001
-        logger.error(f"Error updating default models: {str(e)}")
+        logger.error(f"Error updating processing flags: {str(e)}")
         raise HTTPException(
-            status_code=500, detail=f"Error updating default models: {str(e)}"
+            status_code=500, detail=f"Error updating processing flags: {str(e)}"
         )
 
 
