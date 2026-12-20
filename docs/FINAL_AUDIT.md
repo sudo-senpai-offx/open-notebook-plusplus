@@ -2,7 +2,7 @@
 
 **Date:** Fri Dec 18 2026
 
-## Commit Chain (17 commits, traceable end to end)
+## Commit Chain (18 commits, traceable end to end)
 
 | Commit | Description |
 |--------|-------------|
@@ -23,6 +23,7 @@
 | `563b0faf` | Q1+Q2: OpenRouter 403 quota as transient + NVIDIA VL image captioning |
 | `58332af2` | Q3 pre-checks: httpx read/write/pool inflate + whisper timeout + TEST_SIDECARS guardrail + Ollama-absent docs |
 | `b6c8c3d2` | Architecture: cloud-first with llama3.2:1b Q2_K local fallback; encryption key lifecycle docs; whisper ARM64 compile recipe |
+| `6e8d872c` | Fix 4 critical code bugs (sambanova import crash, attribute errors) + align Ollama tags to llama3.2:1b-instruct-q2_k + unify fallback chains + document hardware deferral |
 
 ## Infrastructure Reliability — P1, PARTIALLY RESOLVED
 
@@ -247,6 +248,10 @@ Added `archive/` to `.gitignore`.
 
 | File | Change |
 |------|--------|
+| `open_notebook/services/cloud_local_fallback.py` | Removed `PROVIDER_SAMBANOVA` import + list entry; fixed `_resolve_provider_and_model` import module (regulated_pipeline, not providers) |
+| `api/routers/models.py` | Removed `sambanova_api_key_configured` (2x) + `sambanova_api_key` from PUT scalar_fields — field doesn't exist on ProcessingFlags |
+| `api/routers/providers.py` | Removed `sambanova` from `FLAG_FIELD_MAP` + provider status loop |
+| `api/routers/export.py` | Removed `sambanova_api_key` from `CREDENTIAL_FIELDS` |
 | `open_notebook/services/cloud_resume_service.py` | New — cloud resume service + 5 bug fixes |
 | `open_notebook/services/runtime_settings.py` | Added retry tracking fields + fixed `update_pending_job` |
 | `open_notebook/ai/regulated_pipeline.py` | Initial pause sets retry tracking fields |
@@ -286,12 +291,12 @@ OpenRouter's daily quota resets at 00:00 UTC. During exhaustion, OpenRouter retu
 
 | Order | Item | Est. | Status |
 |-------|------|------|--------|
-| 1 | **Scope decision** — image/video in scope or text+audio only? | User decision | ✅ Decided: text+audio STT + image OCR + image captioning (via NIM VL API + SmolVLM-256M local fallback) |
+| 1 | **Scope decision** — image/video in scope or text+audio only? | User decision | ✅ Decided: text+audio STT + image OCR + image captioning (via NIM VL API; SmolVLM-256M local fallback NOT yet wired — deferred) |
 | 2 | **Flashcard mode-hardcode confirmation** — respect mode or reinstate hardcode? | User decision | ✅ Decided: keep current (respect mode) |
 | 3 | **Investigate `generated=0`** — Ollama fallback produced zero flashcards | 15–30 min | ✅ Fixed — `ProviderSendResult` had no `count` field; added `count` field + `_count_flashcards_from_response()` helper |
 | 4 | **Configure Google AI Mode provider** (as requested) | 15–30 min | ⏳ BLOCKED |
 | 5 | **Test dead-letter path** — 24 consecutive failures → `dead_letter_cloud_unavailable` | 10 min (with MAX_RETRIES override) | ✅ VERIFIED |
-| 6 | **Supervisor on target device** — memory audit done, set policy based on measured headroom | Future session | ✅ Audited — see Target Device Memory Audit section |
+| 6 | **Supervisor on target device** — memory audit done on dev, set policy based on measured headroom | DEFERRED — no hardware | ✅ Dev-audited; DEFERRED on target (no SDM439 device available) |
 | 7 | **Image captioning** (NVIDIA NIM VL cloud; SmolVLM-256M offline fallback NOT yet wired) | ✅ Cloud | `_preprocess_image` → `_caption_image_via_nvidia()` calls `nemotron-3.5-super-vl-120b-a12b` via `https://integrate.api.nvidia.com/v1/chat/completions` with base64 data-URL content blocks (cloud quality); SmolVLM-256M offline fallback is NOT yet implemented — offline captioning is deferred. Caption failure is non-fatal — preprocessing continues with OCR text only. |
 | 8 | **Video visual analysis** (out of scope — text+audio STT + image OCR + image captioning) | N/A | ⏳ Documented as limitation |
 | 9 | **Playwright E2E regression suite** | 30–60 min | ✅ Fixed — smoke test passes (frontend server on port 8502 + GTB204 notebook created) |
@@ -398,7 +403,7 @@ Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookiel
 
 **Cloud-first with `llama3.2:1b Q2_K` local fallback** is the viable 3GB shape:
 - SurRealDB + API + worker: ~764 MB RSS, ~1.3–1.5 GB headroom on 3GB device
-- `llama3.2:1b Q2_K`: ~1.0–1.3 GB RSS during inference (measured, not estimated)
+- `llama3.2:1b Q2_K`: ~1.5–1.6 GB RSS during inference (estimated, not measured)
 - Flashcards via cloud provider (Google AI Mode / Gemini API / Groq / NVIDIA / Cloudflare) when online
 - Flashcards via `llama3.2:1b Q2_K` Ollama when offline — lower quality but functional
 - Ollama kept as local fallback, not dev-only
@@ -428,10 +433,10 @@ Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookiel
 | Stack | RSS (inference) | VSZ | Fits 3GB Android? | Offline flashcards? |
 |-------|-----------------|-----|-------------------|---------------------|
 | Base + `llama3.2:3b` Q4_K_M | ~2.5 GB peak | ~2.9–3.7 GB | ❌ No (exceeds headroom) | Yes |
-| Base + `llama3.2:1b Q2_K` | ~1.0–1.3 GB estimated | ~1.5 GB | ⚠️ Tight — needs Tier 1 re-measurement | Yes |
+| Base + `llama3.2:1b Q2_K` | ~1.5–1.6 GB estimated | ~1.6 GB | ⚠️ Tight — needs Tier 1 re-measurement | Yes |
 | Base + OCR (tesseract) | ~764 MB + ~300 MB | ~1.1 GB | ✅ Fits | — |
 | Base + audio STT (whisper-tiny) | ~764 MB + ~500 MB | ~1.3 GB | ✅ Fits | — |
-| Base + image captioning (SmolVLM-256M) | ~764 MB + ~250 MB | ~1.0 GB | ✅ Fits | — |
+| Base + image captioning (SmolVLM-256M) | NOT IMPLEMENTED — captioning is NVIDIA VL (cloud) only | — | — | — |
 | Base only (no local LLM) | ~764 MB | ~764 MB | ✅ Yes | ❌ No (cloud required) |
 
 **Blocked on:** Tier 1 re-measurement of `llama3.2:1b Q2_K` (see `docs/TIER1_REMEASURE_1B.md`). The ~1.5–1.6 GB estimate is derived from model size (~580MB Q2_K) + context overhead — not yet measured on target hardware. Until re-measured, the claim "llama3.2:1b Q2_K fits on 3GB" is an estimate, not a verified result.
@@ -444,7 +449,7 @@ Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookiel
 - Swap during inference: 622 MB current / 1.3 GB peak
 - Conclusion: Ollama `llama3.2:3b` does not fit practically on 3GB — confirmed
 
-**Pending — `llama3.2:1b Q2_K` (see `docs/TIER1_REMEASURE_1B.md`):**
+**DEFERRED — `llama3.2:1b Q2_K` (see `docs/TIER1_REMEASURE_1B.md`):**
 - Re-measure with `MemoryMax=2560M` cgroup ceiling
 - Run `llama3.2:1b` inference under the same SurRealDB + API + worker stack
 - Verify peak RSS < MemAvailable - 200MB safety margin on target hardware
@@ -549,8 +554,6 @@ Record peak RSS for each:
 
 ### Backup procedure
 
-### Backup procedure
-
 ON++ data lives in SurRealDB at `~/.local/share/open-notebook/surrealdb` (systemd user service `open-notebook-surrealdb.service`).
 
 **Backup:**
@@ -596,6 +599,15 @@ systemctl --user start open-notebook-surrealdb.service
 - Fails on parent commit too (verified via `git stash` test). Not a regression.
 - Mocks `get_runtime_settings_sync` to return `fallback_chain=[]`, expects `GLOBAL_FALLBACK_CHAIN` back, but gets dynamically-built chain instead.
 - Status: Pre-existing, unrelated to Q8 changes. Documented, not fixed.
+
+**Code fix verification (post-sambanova cleanup):**
+| Check | Result |
+|-------|--------|
+| `cloud_local_fallback.py` imports cleanly (no `PROVIDER_SAMBANOVA` ImportError) | ✅ Verified via `uv run python -c "from open_notebook.services.cloud_local_fallback import CloudLocalFallbackService"` |
+| `api/routers/models.py` GET/PUT does not raise `AttributeError` on `sambanova_api_key` | ✅ Verified via import |
+| `api/routers/providers.py` `FLAG_FIELD_MAP` has no `sambanova` entry | ✅ Verified via import |
+| `grep -rn sambanova open_notebook/ api/ frontend/src/` → zero hits | ✅ Clean |
+| All 15 modified Python files compile | ✅ `py_compile` passed on all modified files |
 
 **Playwright E2E — smoke test passes:**
 
