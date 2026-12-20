@@ -1180,6 +1180,7 @@ async def execute_chat(request: ExecuteChatRequest):
         if provider_switching:
             # Build context-aware prompt with full history baked in for the
             # new provider, respecting its char limit.
+            system_prompt = ""
             context_prompt = session_continuity_service.build_context_prompt(
                 session_id=request.session_id,
                 target_provider=requested_provider_id,
@@ -1300,95 +1301,102 @@ async def execute_chat(request: ExecuteChatRequest):
                         "All cloud providers exhausted. Falling back to Ollama (local)."
                     )
 
-                # --- Context compaction with local LLM pause ---
-                # Check if context usage exceeds hard limit before sending to Ollama.
-                counter_status = await context_counter_service.get_status(
-                    request.session_id, PROVIDER_OLLAMA
-                )
-                if counter_status:
-                    provider_cfg = get_provider_config(PROVIDER_OLLAMA)
-                    context_window = (
-                        provider_cfg.context_window_tokens if provider_cfg else 8192
+                    # --- Context compaction with local LLM pause ---
+                    # Check if context usage exceeds hard limit before sending to Ollama.
+                    counter_status = await context_counter_service.get_status(
+                        request.session_id, PROVIDER_OLLAMA
                     )
-                    usage_ratio = (
-                        counter_status["token_count"] / context_window
-                        if context_window > 0
-                        else 0
-                    )
-                    hard_limit = 0.95
-                    if usage_ratio >= hard_limit:
-                        # Pause local LLM chat - trigger compaction first
-                        logger.info(
-                            f"Context usage {usage_ratio:.1%} >= hard limit "
-                            f"{hard_limit:.1%} for session {request.session_id}. "
-                            f"Pausing local LLM chat for compaction."
+                    if counter_status:
+                        provider_cfg = get_provider_config(PROVIDER_OLLAMA)
+                        context_window = (
+                            provider_cfg.context_window_tokens if provider_cfg else 8192
                         )
-                        compaction_result = await context_compaction_service.compact_session_context(
-                            session_id=request.session_id,
+                        usage_ratio = (
+                            counter_status["token_count"] / context_window
+                            if context_window > 0
+                            else 0
+                        )
+                        hard_limit = 0.95
+                        if usage_ratio >= hard_limit:
+                            # Pause local LLM chat - trigger compaction first
+                            logger.info(
+                                f"Context usage {usage_ratio:.1%} >= hard limit "
+                                f"{hard_limit:.1%} for session {request.session_id}. "
+                                f"Pausing local LLM chat for compaction."
+                            )
+                            compaction_result = await context_compaction_service.compact_session_context(
+                                session_id=request.session_id,
+                                provider_id=PROVIDER_OLLAMA,
+                                compacted_context=transformed_prompt,
+                                compacted_token_count=counter_status["token_count"],
+                                reasoning_tokens=counter_status.get("reasoning_tokens", 0),
+                            )
+                            # Use compacted context as the message
+                            provider_message_content = (
+                                f"[Context compacted at {usage_ratio:.1%} usage. "
+                                f"Prior conversation summarized below.]\n\n"
+                                f"{compaction_result['compacted_context']}\n\n"
+                                f"[End of compacted context]\n\n"
+                                f"User: {provider_message_content}"
+                            )
+    
+                    # Ensure Ollama model is loaded (pulls if missing) before sending
+                    # Only use the user-requested model name when they explicitly
+                    # requested Ollama. Otherwise use the local fallback default —
+                    # otherwise a cloud model override (e.g. "groq:llama-3.3-70b-versatile")
+                    # would be passed to Ollama where it doesn't exist.
+                    if requested_provider_id == PROVIDER_OLLAMA and model_name:
+                        ollama_model = model_name
+                    else:
+                        ollama_model = "llama3.2:1b-instruct-q2_k"
+                    load_result = await ollama_provider.ensure_model_loaded(
+                        ollama_model, auto_pull=True
+                    )
+    
+                    if load_result["status"] in ("loaded", "already_pulled"):
+                        # Note: ollama_provider.send_message already handles
+                        # ensure_model_loaded + unload_model (keep_alive=0s) internally
+                        provider_send_result = await _send_via_provider(
                             provider_id=PROVIDER_OLLAMA,
-                            compacted_context=transformed_prompt,
-                            compacted_token_count=counter_status["token_count"],
-                            reasoning_tokens=counter_status.get("reasoning_tokens", 0),
-                        )
-                        # Use compacted context as the message
-                        provider_message_content = (
-                            f"[Context compacted at {usage_ratio:.1%} usage. "
-                            f"Prior conversation summarized below.]\n\n"
-                            f"{compaction_result['compacted_context']}\n\n"
-                            f"[End of compacted context]\n\n"
-                            f"User: {provider_message_content}"
-                        )
-
-                # Ensure Ollama model is loaded (pulls if missing) before sending
-                ollama_model = model_name or "llama3.2:1b-instruct-q2_k"
-                load_result = await ollama_provider.ensure_model_loaded(
-                    ollama_model, auto_pull=True
-                )
-
-                if load_result["status"] in ("loaded", "already_pulled"):
-                    # Note: ollama_provider.send_message already handles
-                    # ensure_model_loaded + unload_model (keep_alive=0s) internally
-                    provider_send_result = await _send_via_provider(
-                        provider_id=PROVIDER_OLLAMA,
-                        model_name=ollama_model,
-                        message=provider_message_content,
-                        session_id=request.session_id,
-                        thinking_enabled=True,
-                        ref_file_ids=None,  # Ollama doesn't support attachments
-                        timeout=120.0,
-                        pc_fallback=False,
-                    )
-                    if provider_send_result.ok:
-                        send_result = provider_send_result
-                        used_provider_id = PROVIDER_OLLAMA
-                        used_model_name = ollama_model
-                        cloud_success = True  # Mark as success to skip error path
-                        fallback_notification = {
-                            "type": "local_fallback",
-                            "message": "All cloud providers unavailable. Using local Ollama model.",
-                            "actions": ["continue_local", "reconnect_cloud", "open_settings"],
-                        }
-                        if internet_available:
-                            switch_to_cloud_suggested = True
-
-                        # Record assistant turn in session continuity (source of truth).
-                        await session_continuity_service.add_turn(
+                            model_name=ollama_model,
+                            message=provider_message_content,
                             session_id=request.session_id,
-                            role="assistant",
-                            content=provider_send_result.response or "",
-                            provider=PROVIDER_OLLAMA,
-                            model=ollama_model,
+                            thinking_enabled=True,
+                            ref_file_ids=None,  # Ollama doesn't support attachments
+                            timeout=120.0,
+                            pc_fallback=False,
                         )
+                        if provider_send_result.ok:
+                            send_result = provider_send_result
+                            used_provider_id = PROVIDER_OLLAMA
+                            used_model_name = ollama_model
+                            cloud_success = True  # Mark as success to skip error path
+                            fallback_notification = {
+                                "type": "local_fallback",
+                                "message": "All cloud providers unavailable. Using local Ollama model.",
+                                "actions": ["continue_local", "reconnect_cloud", "open_settings"],
+                            }
+                            if internet_available:
+                                switch_to_cloud_suggested = True
+    
+                            # Record assistant turn in session continuity (source of truth).
+                            await session_continuity_service.add_turn(
+                                session_id=request.session_id,
+                                role="assistant",
+                                content=provider_send_result.response or "",
+                                provider=PROVIDER_OLLAMA,
+                                model=ollama_model,
+                            )
+                        else:
+                            last_error = (
+                                provider_send_result.error or "Ollama returned error"
+                            )
+                            last_send_result = provider_send_result
                     else:
                         last_error = (
-                            provider_send_result.error or "Ollama returned error"
+                            f"Ollama model not available: "
+                            f"{load_result.get('error', 'unknown')}"
                         )
-                        last_send_result = provider_send_result
-                else:
-                    last_error = (
-                        f"Ollama model not available: "
-                        f"{load_result.get('error', 'unknown')}"
-                    )
             else:
                 last_error = (
                     "Local processing is disabled. "
@@ -1462,14 +1470,17 @@ async def execute_chat(request: ExecuteChatRequest):
         # Build assistant message
         from langchain_core.messages import AIMessage
 
+        additional_kwargs = {}
+        if thinking_text:
+            additional_kwargs["thinking"] = thinking_text
+        if used_provider_id or model_name:
+            additional_kwargs["provider"] = used_provider_id
+            additional_kwargs["model"] = used_model_name
+
         assistant_message = AIMessage(
             content=response_text or "",
             id=str(uuid4()),
-            additional_kwargs={"thinking": thinking_text} if thinking_text else {},
-            additional_kwargs2={
-                "provider": used_provider_id,
-                "model": used_model_name,
-            } if (used_provider_id or model_name) else {},
+            additional_kwargs=additional_kwargs,
         )
         state_values["messages"].append(assistant_message)
 
@@ -1813,14 +1824,19 @@ async def edit_chat_message(
         # Build assistant message
         from langchain_core.messages import AIMessage
 
+        additional_kwargs = {}
+        if thinking_text:
+            additional_kwargs["thinking"] = thinking_text
+        if provider_id or model_name:
+            additional_kwargs["provider"] = provider_id
+            additional_kwargs["model"] = model_name or (
+                provider_cfg.default_model if provider_cfg else None
+            )
+
         assistant_message = AIMessage(
             content=response_text or "",
             id=str(uuid4()),
-            additional_kwargs={"thinking": thinking_text} if thinking_text else {},
-            additional_kwargs2={
-                "provider": provider_id,
-                "model": model_name or (provider_cfg.default_model if provider_cfg else None),
-            } if (provider_id or model_name) else {},
+            additional_kwargs=additional_kwargs,
         )
 
         # Persist the turn (edited human message already updated above)

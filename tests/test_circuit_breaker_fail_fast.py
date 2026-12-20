@@ -21,6 +21,7 @@ No database connection is required.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -34,6 +35,9 @@ from open_notebook.ai.providers import (
 from open_notebook.services.openai_compatible_provider import OpenAICompatibleProvider
 from open_notebook.utils.circuit_breaker import CircuitBreakerOpenError
 from open_notebook.utils.retry_classification import classify_error, should_retry
+
+from api.routers.chat import ExecuteChatRequest, execute_chat
+from fastapi import HTTPException
 
 
 @pytest.mark.asyncio
@@ -187,3 +191,173 @@ async def test_send_message_impl_breaker_open_no_retries():
     assert "circuit breaker" in result.error.lower()
     # cb.call was invoked (breaker consulted) but raised before _send ran
     cb.call.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_feature_allow_local_false_blocks_ollama_fallback():
+    """When local_fallback_by_feature["chat"] = False, Ollama fallback
+    must NOT be called even when allow_local_processing = True globally."""
+    from open_notebook.ai.models import ProcessingFlags
+
+    flags = ProcessingFlags()
+    flags.allow_local_processing = True
+    flags.local_fallback_by_feature = {"chat": False}
+
+    mock_session = MagicMock(model_override=None)
+    mock_session.save = AsyncMock(return_value=None)
+    mock_notebook = MagicMock(system_prompt="")
+
+    with patch(
+        "api.routers.chat.ProcessingFlags.get_instance",
+        new=AsyncMock(return_value=flags),
+    ):
+        with patch(
+            "api.routers.chat.chat_graph.get_state",
+            new=MagicMock(return_value=None),
+        ):
+            with patch(
+                "api.routers.chat.session_continuity_service.build_context_prompt",
+                new=AsyncMock(return_value="mock context"),
+            ):
+                with patch(
+                    "api.routers.chat.session_continuity_service.add_turn",
+                    new=AsyncMock(),
+                ):
+                    with patch(
+                        "api.routers.chat.get_session_or_404",
+                        new=AsyncMock(return_value=("session:test-session", mock_session)),
+                    ):
+                        with patch(
+                            "api.routers.chat.repo_query",
+                            new=AsyncMock(return_value=[{"out": "notebook:test"}]),
+                        ):
+                            with patch(
+                                "api.routers.chat.Notebook.get",
+                                new=AsyncMock(return_value=mock_notebook),
+                            ):
+                                with patch(
+                                    "api.routers.chat._send_via_regulated_pipeline",
+                                    new=AsyncMock(),
+                                ) as mock_regulated:
+                                    mock_regulated.return_value = ProviderSendResult(
+                                        ok=False,
+                                        error="cloud failed",
+                                        rate_limited=False,
+                                        used_provider="groq",
+                                    )
+                                    with patch(
+                                        "api.routers.chat.ollama_provider.ensure_model_loaded",
+                                        new=AsyncMock(),
+                                    ) as mock_ensure:
+                                        with patch(
+                                            "api.routers.chat._send_via_provider",
+                                            new=AsyncMock(),
+                                        ) as mock_send:
+                                            mock_send.return_value = ProviderSendResult(
+                                                ok=False,
+                                                error="cloud failed",
+                                                rate_limited=False,
+                                                used_provider="groq",
+                                            )
+
+                                            req = ExecuteChatRequest(
+                                                session_id="test-session",
+                                                message="hello",
+                                                context={},
+                                                model_override=None,
+                                            )
+
+                                            with pytest.raises(HTTPException) as exc_info:
+                                                await execute_chat(request=req)
+
+                                            # HTTP 503: all cloud providers failed and
+                                            # Ollama fallback is blocked by feature opt-out
+                                            assert exc_info.value.status_code == 503
+
+                                            # Ollama must NOT have been called
+                                            mock_ensure.assert_not_called()
+                                            mock_send.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_ollama_fallback_uses_default_model_on_cloud_override():
+    """When user sets a cloud model override (e.g. groq:llama-3.3-70b-versatile)
+    and Ollama fallback runs, it must use llama3.2:1b-instruct-q2_k, NOT the
+    cloud model name."""
+    from open_notebook.ai.models import ProcessingFlags
+
+    flags = ProcessingFlags()
+    flags.allow_local_processing = True
+    flags.local_fallback_by_feature = {}
+
+    ollama_send_result = ProviderSendResult(
+        ok=True,
+        response="Ollama response",
+        used_provider="ollama",
+    )
+
+    mock_session = MagicMock(model_override=None)
+    mock_session.save = AsyncMock(return_value=None)
+    mock_notebook = MagicMock(system_prompt="")
+
+    with patch(
+        "api.routers.chat.ProcessingFlags.get_instance",
+        new=AsyncMock(return_value=flags),
+    ):
+        with patch(
+            "api.routers.chat.chat_graph.get_state",
+            new=MagicMock(return_value=None),
+        ):
+            with patch(
+                "api.routers.chat.session_continuity_service.build_context_prompt",
+                new=AsyncMock(return_value="mock context"),
+            ):
+                with patch(
+                    "api.routers.chat.session_continuity_service.add_turn",
+                    new=AsyncMock(),
+                ):
+                    with patch(
+                        "api.routers.chat.get_session_or_404",
+                        new=AsyncMock(return_value=("session:test-session", mock_session)),
+                    ):
+                        with patch(
+                            "api.routers.chat.repo_query",
+                            new=AsyncMock(return_value=[{"out": "notebook:test"}]),
+                        ):
+                            with patch(
+                                "api.routers.chat.Notebook.get",
+                                new=AsyncMock(return_value=mock_notebook),
+                            ):
+                                with patch(
+                                    "api.routers.chat._send_via_regulated_pipeline",
+                                    new=AsyncMock(),
+                                ) as mock_regulated:
+                                    mock_regulated.return_value = ProviderSendResult(
+                                        ok=False,
+                                        error="cloud failed",
+                                        rate_limited=False,
+                                        used_provider="groq",
+                                    )
+                                    with patch(
+                                        "api.routers.chat.ollama_provider.ensure_model_loaded",
+                                        new=AsyncMock(return_value={"status": "loaded"}),
+                                    ):
+                                        with patch(
+                                            "api.routers.chat._send_via_provider",
+                                            new=AsyncMock(return_value=ollama_send_result),
+                                        ) as mock_send:
+                                            req = ExecuteChatRequest(
+                                                session_id="test-session",
+                                                message="hello",
+                                                context={},
+                                                model_override="groq:llama-3.3-70b-versatile",
+                                            )
+
+                                            result = await execute_chat(request=req)
+
+                                            # Ollama fallback must use the default Q2_K tag, NOT the cloud model name
+                                            mock_send.assert_called_once()
+                                            call_kwargs = mock_send.call_args.kwargs
+                                            assert call_kwargs["model_name"] == "llama3.2:1b-instruct-q2_k", (
+                                                f"Expected llama3.2:1b-instruct-q2_k, got {call_kwargs['model_name']}"
+                                            )
