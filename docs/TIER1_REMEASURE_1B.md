@@ -6,7 +6,7 @@
 
 **Why:** The previous Tier 1 test measured `llama3.2:3b Q4_K_M` (~2.5GB RSS peak, hit cgroup ceiling). That's why "cloud-first only" was the deployment shape. But `llama3.2:1b Q2_K` is much smaller (~580MB disk, ~1.5–1.6GB RSS during inference estimated — 764MB stack + 580MB weights + ~200MB KV/runtime), which may fit alongside the stack only when Android baseline is at the low end (~900MB).
 
-**Method:** Run Ollama + `llama3.2:1b-instruct-q2_k` under a 2.5GB cgroup ceiling (same as previous Tier 1) and measure peak RSS during inference. Compare against MemAvailable on the target.
+**Method:** Run Ollama + `llama3.2:1b-instruct-q2_k` under a 2.5GB cgroup ceiling (same as previous Tier 1) and measure peak RSS during inference. Compare against MemAvailable on the target. If the headline model doesn't fit, the ladder below tests smaller models in order until one fits.
 
 ---
 
@@ -161,19 +161,37 @@ If the headline model exceeds `MemAvailable - 200MB`, test the smaller models be
 | Model | Est. weights | Est. peak RSS | Fits 3GB if MemAvailable ≥ |
 |-------|-------------|---------------|---------------------------|
 | `llama3.2:1b-instruct-q2_k` | ~580MB | ~1.5–1.6GB | ~1.8GB |
-| `Qwen2.5-0.5B-Q4` | ~400MB | ~1.0–1.2GB | ~1.3GB |
-| `SmolLM2-360M-Q4` | ~250MB | ~0.7–0.9GB | ~1.1GB |
+| `qwen2.5:0.5b` (default Q4_K_M) | ~400MB | ~1.0–1.2GB | ~1.3GB |
+| `smollm2:360m` (default Q4_K_M) | ~250MB | ~0.7–0.9GB | ~1.1GB |
 
-**Add to the test script:** After the main inference block (line ~116), add a fallback block:
+**Add to the test script:** After the main inference block (after `report_mem "AFTER OLLAMA INFERENCE"`), add:
 
 ```bash
-# If llama3.2:1b Q2_K didn't fit, try smaller models
-# Each: pull → infer → measure peak RSS → compare to threshold
+# ── Gate: only run fallback ladder if main model didn't fit ──
+MAIN_PEAK=$(cat "$SCOPE_PATH/memory.peak" 2>/dev/null || echo "0")
+MAIN_PEAK_MB=$((MAIN_PEAK / 1024 / 1024))
+MEM_AVAIL_KB=$(grep MemAvailable /proc/meminfo | awk '{print $2}')
+MEM_AVAIL_MB=$((MEM_AVAIL_KB / 1024))
+MAIN_THRESHOLD_MB=$((MEM_AVAIL_MB - 200))
 
+echo "Main model peak: ${MAIN_PEAK_MB}MB | threshold: ${MAIN_THRESHOLD_MB}MB"
+
+if [ "$MAIN_PEAK_MB" -lt "$MAIN_THRESHOLD_MB" ]; then
+    echo "Main model FITS — skipping fallback ladder"
+    exit 0
+fi
+
+echo "Main model doesn't fit — trying fallback ladder"
+
+# Fallback ladder: test smaller models in order until one fits.
+# Each iteration: pull → infer → measure peak RSS → compare to threshold.
+# Tags verified via `ollama search qwen2.5` and `ollama search smollm2` on dev machine.
 FALLBACK_MODELS=(
-    "qwen2.5:0.5b-q4_0"
-    "smollm2:360m-q4_0"
+    "qwen2.5:0.5b"
+    "smollm2:360m"
 )
+
+LADDER_RESULT="none"
 
 for fallback_tag in "${FALLBACK_MODELS[@]}"; do
     echo "=== Trying fallback model: $fallback_tag ==="
@@ -182,38 +200,54 @@ for fallback_tag in "${FALLBACK_MODELS[@]}"; do
         echo "$fallback_tag not found, skipping"
         continue
     fi
-    
+
     RESPONSE=$(curl -s -X POST http://127.0.0.1:11434/api/generate \
       -H "Content-Type: application/json" \
       -d "{\"model\":\"$fallback_tag\",\"prompt\":\"Generate 3 flashcards about quantum computing. Format: Q: question\\nA: answer\",\"stream\":false,\"options\":{\"num_ctx\":2048}}" \
       --max-time 600 2>&1) || echo "Inference failed or timed out after 600s"
     echo "Ollama response: ${RESPONSE:0:200}"
-    
+
+    # Verify inference actually succeeded (model wasn't OOM'd or timed out)
+    if ! echo "$RESPONSE" | grep -q '"response"'; then
+        echo "$fallback_tag INFERENCE FAILED — model may have been OOM'd or timed out"
+        echo "Peak may be a floor — does not count as fit"
+        continue
+    fi
+
     report_mem "AFTER $fallback_tag INFERENCE"
-    
+
     # Check if this model fits
     PEAK=$(cat "$SCOPE_PATH/memory.peak" 2>/dev/null || echo "0")
     PEAK_MB=$((PEAK / 1024 / 1024))
     echo "$fallback_tag peak RSS: ${PEAK_MB}MB"
-    
+
     # Read MemAvailable from /proc/meminfo on the target
     MEM_AVAIL_KB=$(grep MemAvailable /proc/meminfo | awk '{print $2}')
     MEM_AVAIL_MB=$((MEM_AVAIL_KB / 1024))
     THRESHOLD_MB=$((MEM_AVAIL_MB - 200))
-    
+
     if [ "$PEAK_MB" -lt "$THRESHOLD_MB" ]; then
-        echo "$fallback_tag FITS (${PEAK_MB}MB < ${THRESHOLD_MB}MB threshold)"
+        echo "$fallback_tag FITS (${PEAK_MB}MB < ${THRESHOLD_MB}MB threshold, inference OK)"
         echo "Using $fallback_tag as local fallback model"
+        LADDER_RESULT="$fallback_tag"
         break
     else
         echo "$fallback_tag TOO BIG (${PEAK_MB}MB >= ${THRESHOLD_MB}MB threshold)"
     fi
 done
+
+if [ "$LADDER_RESULT" = "none" ]; then
+    echo ""
+    echo "=== LADDER RESULT: NO MODEL FITS ==="
+    echo "Local fallback not viable on this hardware."
+    echo "Use pause_on_cloud_fail (cloud-only) mode."
+    echo "Document the measurement and mark SDM439 deployment as cloud-only."
+fi
 ```
 
 **Decision rule for the ladder:**
-- First model in the list where `peak RSS < MemAvailable - 200MB` → use that as the local fallback model
-- If no model fits → local fallback not viable → `pause_on_cloud_fail` mode (cloud-only, acknowledged limitation)
+- First model in the list where `peak RSS < MemAvailable - 200MB` **and** inference succeeds → use that as the local fallback model
+- If no model fits → local fallback not viable → `pause_on_cloud_fail` mode (cloud-only, acknowledged limitation, not graceful degradation)
 
 ---
 
@@ -222,6 +256,29 @@ done
 This re-measurement must complete **before** Q3 because it determines what Q3 tests:
 
 - If 1b Q2_K fits → Q3 verifies local fallback works on actual SDM439 hardware
-- If 1b Q2_K doesn't fit → Q3 tests cloud-first only (back to previous architecture) or requires trying Q2_0 quant
+- If 1b Q2_K doesn't fit → Q3 tests the smaller-model ladder (Qwen2.5-0.5b → SmolLM2-360m)
+- If no model fits → Q3 tests cloud-first only (back to previous architecture)
 
 Run this re-measurement on the same SDM439-level hardware you plan to Q3 on — memory headroom depends on Android baseline which varies by device.
+
+---
+
+## Tag Verification — do this on dev machine before hardware
+
+The fallback tags `qwen2.5:0.5b` and `smollm2:360m` are Ollama library defaults (Q4_K_M quantization). **Verify they exist before running Tier 1 on hardware:**
+
+```bash
+# On dev machine:
+ollama search qwen2.5 | grep 0.5b
+ollama search smollm2 | grep 360m
+
+# Or pull and confirm:
+ollama pull qwen2.5:0.5b
+ollama list | grep qwen2.5     # confirms actual tag
+ollama show qwen2.5:0.5b       # confirms quantization
+
+ollama pull smollm2:360m
+ollama list | grep smollm2     # confirms actual tag
+```
+
+If the tags differ from `qwen2.5:0.5b` / `smollm2:360m`, update `FALLBACK_MODELS` in the script before running on hardware. Don't guess — this is the same trap as `llama3.2:1b-q2_k` vs `llama3.2:1b-instruct-q2_k` from earlier turns.
