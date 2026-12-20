@@ -47,8 +47,11 @@ which tesseract pdftoppm ffmpeg
 
 **[Debian]**
 ```bash
-# SurRealDB official packages support ARM64
-curl -fsSL https://install.surrealdb.com | sh
+# SurRealDB official packages support ARM64 — pin a specific version to avoid breaking changes
+curl -fsSL https://install.surrealdb.com | sh -s -- --version v2.1.4
+
+# Verify the binary name (surreal, not surrealdb in v2.x)
+which surreal
 ```
 
 **[Android/Termux]**
@@ -80,8 +83,8 @@ curl -fsSL https://ollama.com/install.sh | sh
 ```bash
 # Ollama's install.sh requires systemd — not available on Termux
 # Download the ARM64 binary directly instead
-curl -L -o ollama-linux-arm64.zip https://github.com/ollama/ollama/releases/latest/download/ollama-linux-arm64.zip
-unzip ollama-linux-arm64.zip
+curl -L -o ollama-linux-arm64.tar.gz https://github.com/ollama/ollama/releases/latest/download/ollama-linux-arm64.tar.gz
+tar xzf ollama-linux-arm64.tar.gz
 cp ollama $PREFIX/bin/
 chmod +x $PREFIX/bin/ollama
 ```
@@ -100,8 +103,11 @@ ollama --version
 
 **[Debian]**
 ```bash
-# On SDM439: cross-compiled binary shipped in release assets
-sudo cp whisper-cli-aarch64 /usr/local/bin/whisper-cli
+# Cross-compiled on dev machine — push to SDM439:
+scp whisper-cli-aarch64 user@sdm439:/tmp/whisper-cli-aarch64
+
+# On SDM439:
+sudo cp /tmp/whisper-cli-aarch64 /usr/local/bin/whisper-cli
 sudo chmod +x /usr/local/bin/whisper-cli
 ```
 
@@ -138,7 +144,7 @@ mkdir -p ~/.onpp/models
 curl -L -o ~/.onpp/models/ggml-tiny-q5_1.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin
 
-# llama3.2:1b Q2_K via Ollama (~400MB disk, ~500MB RAM during inference)
+# llama3.2:1b Q2_K via Ollama (~400MB disk, ~1.0–1.3GB RAM during inference)
 ollama pull llama3.2:1b-instruct-q2_k
 # OR if that tag doesn't exist:
 # ollama pull llama3.2:1b-q2_k
@@ -151,10 +157,18 @@ ollama list
 # Should show llama3.2:1b with q2_k quant
 ```
 
-**SmolVLM-256M (optional, for offline image captioning):**
-- If you want offline image captioning, download SmolVLM-256M from HuggingFace
-- Without it, image captioning falls back to NVIDIA VL (cloud only)
-- `mkdir -p ~/.onpp/models/smolvlm && ...` — see HuggingFace for the exact model URL
+**SmolVLM-256M (optional, NOT yet wired):**
+
+Offline image captioning via SmolVLM-256M is NOT yet wired into the codebase. The `_preprocess_image()` caption path calls NVIDIA VL (cloud API) — there is no local SmolVLM integration yet.
+
+If you want to experiment with offline image captioning:
+```bash
+mkdir -p ~/.onpp/models/smolvlm
+# Download SmolVLM-256M GGUF from HuggingFace (search "SmolVLM-256M" on huggingface.co)
+# Place the .gguf file in ~/.onpp/models/smolvlm/
+```
+
+Without this, image captioning works only when online (NVIDIA VL API). Offline image captioning requires additional code integration — not yet implemented.
 
 ---
 
@@ -181,7 +195,7 @@ uv run python -c "import open_notebook"  # should not error
 
 ## Step 7 — Configure Environment
 
-Create `/home/dev-sudo-senpai/.env` or add to systemd unit Environment:
+Create `$HOME/.env` or add to systemd unit Environment:
 
 ```bash
 # Encryption key — generates a random 43-char string
@@ -223,10 +237,10 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/surrealdb start --user root --pass root rocksdb:$HOME/.local/share/open-notebook/surrealdb --log info
+ExecStart=%h/.local/bin/surrealdb start --user root --pass root rocksdb:%h/.local/share/open-notebook/surrealdb --log info
 Restart=always
 RestartSec=2
-WorkingDirectory=$HOME/open-notebook
+WorkingDirectory=%h/open-notebook
 
 [Install]
 WantedBy=default.target
@@ -242,9 +256,9 @@ Requires=open-notebook-surrealdb.service
 [Service]
 Type=simple
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
-Environment=OPEN_NOTEBOOK_ENCRYPTION_KEY=<your-encryption-key>
-ExecStart=$HOME/.local/bin/uv run uvicorn api.main:app --port 5055
-WorkingDirectory=$HOME/open-notebook
+EnvironmentFile=%h/.config/open-notebook/api.env
+ExecStart=%h/.local/bin/uv run uvicorn api.main:app --port 5055
+WorkingDirectory=%h/open-notebook
 Restart=always
 RestartSec=2
 
@@ -262,11 +276,11 @@ Requires=open-notebook-surrealdb.service open-notebook-api.service
 [Service]
 Type=simple
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
-Environment=OPEN_NOTEBOOK_ENCRYPTION_KEY=<your-encryption-key>
+EnvironmentFile=%h/.config/open-notebook/api.env
 Environment=SURREAL_NAMESPACE=open_notebook
 Environment=SURREAL_DATABASE=open_notebook
-ExecStart=$HOME/.local/bin/uv run --no-sync surreal-commands-worker --import-modules commands --max-tasks 1
-WorkingDirectory=$HOME/open-notebook
+ExecStart=%h/.local/bin/uv run --no-sync surreal-commands-worker --import-modules commands --max-tasks 1
+WorkingDirectory=%h/open-notebook
 Restart=always
 RestartSec=5
 
@@ -277,6 +291,9 @@ WantedBy=default.target
 Then:
 
 ```bash
+# Enable lingering so user services survive session logout
+loginctl enable-linger $USER
+
 systemctl --user daemon-reload
 systemctl --user enable open-notebook-surrealdb.service
 systemctl --user enable open-notebook-api.service
@@ -284,6 +301,20 @@ systemctl --user enable open-notebook-worker.service
 systemctl --user start open-notebook-surrealdb.service
 systemctl --user start open-notebook-api.service
 systemctl --user start open-notebook-worker.service
+
+# Create the encrypted env file with restricted permissions
+mkdir -p ~/.config/open-notebook
+install -m 0600 /dev/null ~/.config/open-notebook/api.env
+cat >> ~/.config/open-notebook/api.env << 'EOF'
+OPEN_NOTEBOOK_ENCRYPTION_KEY=<any-secret-string>
+OPEN_NOTEBOOK_WHISPER_MODEL=ggml-tiny-q5_1.bin
+NVIDIA_API_KEY=<your-nvidia-key>
+GROQ_API_KEY=<your-groq-key>
+OPENROUTER_API_KEY=<your-openrouter-key>
+GEMINI_API_KEY=<your-gemini-key>
+CLOUDFLARE_API_KEY=<your-cloudflare-key>
+CLOUDFLARE_BASE_URL=<your-cloudflare-base-url-with-account-id>
+EOF
 ```
 
 **[Android/Termux — no systemd]**
@@ -291,18 +322,21 @@ systemctl --user start open-notebook-worker.service
 Use `termux-services` (runit) or `nohup`:
 
 ```bash
+# Acquire wake-lock so Android doesn't freeze background processes
+termux-wake-lock
+
 # SurRealDB
-surrealdb start --user root --pass root rocksdb:$HOME/.local/share/open-notebook/surrealdb --log info &
+nohup surreal start --user root --pass root rocksdb:$HOME/.local/share/open-notebook/surrealdb --log info > ~/surrealdb.log 2>&1 &
 
 # API (in background)
 cd $HOME/open-notebook
-uv run uvicorn api.main:app --port 5055 &
+nohup uv run uvicorn api.main:app --port 5055 > ~/api.log 2>&1 &
 
 # Worker
-uv run --no-sync surreal-commands-worker --import-modules commands --max-tasks 1 &
+nohup uv run --no-sync surreal-commands-worker --import-modules commands --max-tasks 1 > ~/worker.log 2>&1 &
 ```
 
-Or use `termux-services` (install via `pkg install termux-services`) with run scripts in `~/.service/`.
+Or use `termux-services` (install via `pkg install termux-services`) with run scripts in `~/.service/` — this is the only supervised option that survives reboots; `nohup` survives shell-close but not reboot.
 
 ---
 
