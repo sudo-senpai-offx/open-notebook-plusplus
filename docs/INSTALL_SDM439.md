@@ -131,6 +131,8 @@ whisper-cli --help | head -5
 # Should show usage, not "command not found" or architecture mismatch
 ```
 
+**DEFERRED:** No SDM439 hardware available to cross-compile or test the whisper ARM64 binary. The cross-compile recipe exists in `docs/WHISPER_ARM64_COMPILE.md`, but the binary cannot be produced or verified as functional without target hardware. Audio STT on SDM439 is deferred until hardware is available.
+
 ---
 
 ## Step 5 — Download Models
@@ -441,3 +443,16 @@ curl -X POST http://localhost:5055/api/sources \
 | **Total** | | **~1.1GB** |
 
 Runtime RAM budget: 3.0GB total − ~764MB ON++ stack (idle) − ~900MB–1.4GB Android baseline = ~0.84GB–1.34GB free for workloads. `llama3.2:1b Q2_K` peak (~1.5–1.6GB estimated) is borderline — verify with `docs/TIER1_REMEASURE_1B.md` before assuming it fits. Do not ship local fallback on this hardware until Tier 1 re-measurement confirms peak RSS < MemAvailable − 200MB safety margin.
+
+---
+
+## Hardware Verification — DEFERRED
+
+No SDM439-class device is available for physical verification. The following cannot be confirmed:
+
+- `llama3.2:1b-instruct-q2_k` peak RSS on 3GB device (estimated 1.5–1.6GB, unmeasured)
+- Whisper ARM64 binary functionality (cross-compile recipe exists, binary untested on target)
+- Android LMKD behavior under memory pressure
+- Thermal throttling under sustained load
+
+**Install proceeds on design assumption only.** The `llama3.2:1b-instruct-q2_k` local fallback may not fit if Android baseline exceeds ~900MB. If `MemAvailable - 764MB (stack) < 1.6GB`, local fallback will OOM. In that case, run with `pause_on_cloud_fail` mode (cloud-only, no local LLM) or reduce Android baseline.

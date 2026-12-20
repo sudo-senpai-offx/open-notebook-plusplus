@@ -4,7 +4,7 @@ Per-file-group context extraction to `.md`:
 
 - **documents** — PDF, DOCX, PPTX, HTML → Markdown via Docling (OCR for scans)
 - **audio** — transcription via STT abstraction (whisper.cpp → browser)
-- **image** — OCR text + SmolVLM captioning → Markdown
+- **image** — OCR text + NVIDIA VL captioning (cloud) → Markdown
 - **video** — audio extraction + STT transcription → Markdown
 
 Force-enabled/greyed for unsupported/misc file types (app bundles, 3D models,

@@ -3,7 +3,7 @@ Provider abstraction layer for ON++ cloud AI services.
 
 Separates the concept of a *provider* (DeepSeek-web, Google AI Mode, Duck.ai,
 Ollama/local) from a *model* (deepseek-chat, gemini-4-hydrogen, gpt-6-luna,
-llama3.2:3b). Each provider has its own credentials, rate limits, attachment
+llama3.2:1b-instruct-q2_k). Each provider has its own credentials, rate limits, attachment
 limits, and context window, and knows how to send messages to its upstream API.
 
 Design goals:
@@ -231,12 +231,12 @@ PROVIDER_METADATA: Dict[str, ProviderConfig] = {
         max_files=0,
         max_size_mb=0,
         context_window_tokens=8192,
-        default_model="llama3.2:3b",
+        default_model="llama3.2:1b-instruct-q2_k",
         available_models=[],
         rate_limit_requests=0,
         rate_limit_window_seconds=60,
         min_interval_seconds=0.0,
-        test_model="llama3.2:3b",
+        test_model="llama3.2:1b-instruct-q2_k",
         test_model_type="chat",
         modalities=("language", "embedding"),
         env_config=_default_env_config,

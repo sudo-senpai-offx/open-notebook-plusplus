@@ -94,7 +94,7 @@ class OllamaProvider(BaseProvider):
         self._default_model = (
             getattr(flags, "ollama_default_model", None)
             or self.config.default_model
-            or "llama3.2:3b"
+            or "llama3.2:1b-instruct-q2_k"
         )
         return self._default_model
 
@@ -448,12 +448,12 @@ ollama_provider = OllamaProvider(
         max_files=0,
         max_size_mb=0,
         context_window_tokens=8192,
-        default_model="llama3.2:3b",
+        default_model="llama3.2:1b-instruct-q2_k",
         available_models=[],
         rate_limit_requests=0,
         rate_limit_window_seconds=60,
         min_interval_seconds=0.0,
-        test_model="llama3.2:1b",
+        test_model="llama3.2:1b-instruct-q2_k",
         test_model_type="chat",
         modalities=("language", "embedding"),
     )

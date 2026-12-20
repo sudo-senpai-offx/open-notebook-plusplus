@@ -27,10 +27,17 @@ from loguru import logger
 
 from open_notebook.ai.models import ProcessingFlags
 from open_notebook.ai.providers import (
+    PROVIDER_AI_HORDE,
+    PROVIDER_CLOUDFLARE_WORKERS,
     PROVIDER_DEEPSEEK_WEB,
     PROVIDER_DUCK_AI,
+    PROVIDER_GEMINI,
     PROVIDER_GOOGLE_AI_MODE,
+    PROVIDER_GROQ,
+    PROVIDER_NVIDIA,
     PROVIDER_OLLAMA,
+    PROVIDER_OPENROUTER,
+    PROVIDER_POLLINATIONS,
     ProviderSendResult,
     get_provider_config,
 )
@@ -50,11 +57,10 @@ CLOUD_PROVIDER_ORDER: list[str] = [
     PROVIDER_DEEPSEEK_WEB,
     PROVIDER_DUCK_AI,
     PROVIDER_GOOGLE_AI_MODE,
-    # Tier 3: API-dependent (requires API key) — 6 shortlisted providers
+    # Tier 3: API-dependent (requires API key) — 5 shortlisted providers
     PROVIDER_OPENROUTER,
     PROVIDER_GROQ,
     PROVIDER_CLOUDFLARE_WORKERS,
-    PROVIDER_SAMBANOVA,
     PROVIDER_NVIDIA,
     PROVIDER_GEMINI,
 ]
@@ -209,7 +215,7 @@ class CloudLocalFallbackService:
         result = FallbackResult()
 
         # --- Resolve requested provider and model ---
-        from open_notebook.ai.providers import _resolve_provider_and_model
+        from open_notebook.ai.regulated_pipeline import _resolve_provider_and_model
 
         requested_provider_id, requested_model = _resolve_provider_and_model(
             model_override
@@ -305,7 +311,7 @@ class CloudLocalFallbackService:
                 result.local_fallback_used = True
 
                 # Ensure Ollama model is loaded (pulls if missing)
-                ollama_model = requested_model or "llama3.2:3b"
+                ollama_model = requested_model or "llama3.2:1b-instruct-q2_k"
                 try:
                     async with self._ollama_ensure_lock:
                         load_result = await ollama_provider.ensure_model_loaded(

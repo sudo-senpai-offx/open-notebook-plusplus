@@ -47,15 +47,15 @@ DEFAULT_FALLBACK_CHAIN: List[str] = [
     "ai-horde",
     "pollinations",
     # Tier 2: Account-dependent but apiless (session cookies)
-    "google-ai-mode",
     "deepseek-web",
     "duck-ai",
+    "google-ai-mode",
     # Tier 3: API-dependent (requires API key)
-    "nvidia",
-    "groq",
     "openrouter",
-    "gemini",
+    "groq",
     "cloudflare-workers",
+    "nvidia",
+    "gemini",
     # Tier 4: Local lightweight fallback
     "ollama",
 ]

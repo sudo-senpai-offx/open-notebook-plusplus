@@ -125,20 +125,10 @@ _TASK_BUDGETS: Dict[TaskType, TaskBudget] = {
 
 _LOCAL_BASE: List[ModelCandidate] = [
     ModelCandidate(
-        name="llama3.2:3b",
+        name="llama3.2:1b-instruct-q2_k",
         provider="ollama",
-        size_mb=2000,
-        quant="Q4_K_M",
-        context_tokens=8192,
-        cpu_friendly=0.95,
-        quality=0.72,
-        local=True,
-    ),
-    ModelCandidate(
-        name="llama3.2:1b",
-        provider="ollama",
-        size_mb=800,
-        quant="Q4_K_M",
+        size_mb=580,
+        quant="Q2_K",
         context_tokens=4096,
         cpu_friendly=0.98,
         quality=0.60,

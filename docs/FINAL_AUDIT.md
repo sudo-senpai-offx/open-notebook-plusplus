@@ -28,6 +28,23 @@
 
 **SurRealDB (8000) and API (5055) were DOWN at session start.** Both had to be restarted manually. Crash cause not identified — `dmesg` showed no OOM kills, and this dev machine has 14GB RAM (not 3GB — the 3GB SDM439 is the target deployment target). Top memory consumers are Electron/Vivaldi browsers (~5GB combined), not SurRealDB or the API.
 
+---
+
+## Hardware Verification Status — DEFERRED
+
+**No SDM439-class device is available.** All Q3 physical verification steps cannot be executed:
+
+- **Tier 1 re-measurement** (`docs/TIER1_REMEASURE_1B.md`): Cannot run — no ARM64 device to measure `llama3.2:1b-instruct-q2_k` peak RSS. Estimated 1.5–1.6GB (580MB weights + ~200MB KV/runtime + 764MB stack), unconfirmed on target.
+- **Whisper ARM64 binary**: Cross-compile recipe exists (`docs/WHISPER_ARM64_COMPILE.md`) but binary cannot be verified as functional without target hardware. Audio STT on SDM439 is deferred.
+- **LMKD/OOM behavior**: Cannot observe Android's low-memory killer under memory pressure without the device.
+- **Thermal throttling**: Cannot measure sustained CPU temperature without the device.
+- **Q3 decision table** (below): Cannot be populated — all values are `?` pending hardware.
+
+**Deployment shape decision:** Cloud-first + `llama3.2:1b-instruct-q2_k` local fallback is the *designed* architecture for 3GB devices. It is *not* evidence-backed on SDM439 hardware. If hardware becomes available and `llama3.2:1b-instruct-q2_k` peak RSS exceeds MemAvailable − 200MB, fall back to `pause_on_cloud_fail` mode (cloud-only, no local LLM).
+
+---
+
+
 **Supervisor added (systemd user services):** Three user-level systemd service units created in `~/.config/systemd/user/`:
 - `open-notebook-surrealdb.service` — SurRealDB on port 8000, `Restart=always`, `RestartSec=2`
 - `open-notebook-api.service` — API on port 5055, `Restart=always`, `RestartSec=2`, depends on SurRealDB
@@ -501,30 +518,32 @@ Record peak RSS for each:
 
 | MemAvailable | OCR total | Audio total | VL total | Local LLM total | Verdict |
 |--------------|-----------|-------------|----------|-----------------|---------|
-| ≥ 1.5GB | ≤ 1.3GB | ≤ 1.3GB | ≤ 0.9GB | ≤ 1.3GB | ✅ Ship it |
-| 1.2–1.5GB | pushes over | pushes over | fits | fits | ⚠️ Tight — OCR/audio OOM risk |
-| < 1.2GB | exceeds | exceeds | exceeds | exceeds | ❌ Doesn't fit — reduce baseline or different device |
+| ≥ 1.5GB | ≤ 1.3GB | ≤ 1.3GB | ≤ 0.9GB | ≤ 1.3GB | ✅ Ship it *(pending hardware verification)* |
+| 1.2–1.5GB | pushes over | pushes over | fits | fits | ⚠️ Tight — OCR/audio OOM risk *(pending hardware verification)* |
+| < 1.2GB | exceeds | exceeds | exceeds | exceeds | ❌ Doesn't fit — reduce baseline or different device *(pending hardware verification)* |
+| N/A — no hardware | N/A | N/A | N/A | N/A | 🔴 **DEFERRED — no SDM439 device available for measurement** |
 
 **If MemAvailable < 1.5GB:** OCR peak may push over — OOM risk.  
-**If MemAvailable ≥ 1.5GB:** ON++ fits with headroom; cloud-first + local fallback confirmed on target hardware.
+**If MemAvailable ≥ 1.5GB:** ON++ fits with headroom; cloud-first + local fallback confirmed on target hardware *(pending hardware verification)*.  
+**No hardware available:** All Q3 measurements are deferred. The deployment shape is designed, not verified, against the 3GB target.
 
 **Step 3 — Verify deployment configuration before Q3:**
 
 | Check | Command | Expected |
 |-------|---------|----------|
 | `OPEN_NOTEBOOK_TEST_SIDECARS` not set | `systemctl --user show open-notebook-api.service --property=Environment` | Should NOT contain `OPEN_NOTEBOOK_TEST_SIDECARS` |
-| Whisper CLI ARM64 | `file $(which whisper-cli)` | Should be `aarch64` for SDM439 |
-| Whisper model size | Check `~/.onpp/models/` for `ggml-tiny-q5_1.bin` | Tiny (~32MB disk, ~500MB RAM) preferred on 3GB device |
-| Ollama installed + `llama3.2:1b Q2_K` pulled | `ollama list` | Should include llama3.2:1b with q2_k quant |
+| Whisper CLI ARM64 | `file $(which whisper-cli)` | Should be `aarch64` — **DEFERRED: no hardware to run on** |
+| Whisper model size | Check `~/.onpp/models/` for `ggml-tiny-q5_1.bin` | Tiny (~32MB disk, ~500MB RAM) preferred — **DEFERRED** |
+| Ollama installed + `llama3.2:1b Q2_K` pulled | `ollama list` | Should include llama3.2:1b with q2_k quant — **DEFERRED** |
 | `processing_mode` on target | Query SurRealDB `processing_flags` | Should be `cloud_first_immediate` or `pause_on_cloud_fail` |
 
-**Ollama on SDM439:** Ollama IS installed with `llama3.2:1b Q2_K` — it's the local fallback, not an optional extra:
+**Ollama on SDM439 — DEFERRED (no hardware):** Ollama IS installed on dev machine with `llama3.2:1b-instruct-q2_k` pulled and verified working. On SDM439 hardware this is unverified — no device available to confirm pull success, inference within memory budget, or LMKD behavior under pressure.
 
-| Mode | Behavior on SDM439 |
+| Mode | Behavior on SDM439 *(unverified)* |
 |------|-------------------|
-| `cloud_first_immediate` | Try cloud providers first → fall back to `llama3.2:1b Q2_K` Ollama if cloud fails or exhausts quota |
+| `cloud_first_immediate` | Try cloud providers first → fall back to `llama3.2:1b-instruct-q2_k` Ollama if cloud fails or exhausts quota |
 | `pause_on_cloud_fail` | Try cloud providers → pause job on failure (no local fallback). Use only if you don't want local quality |
-| `local_only` | Skip cloud providers → use `llama3.2:1b Q2_K` exclusively. Use for fully offline devices |
+| `local_only` | Skip cloud providers → use `llama3.2:1b-instruct-q2_k` exclusively. Use for fully offline devices |
 
 `pause_on_cloud_fail` without local fallback is NOT recommended on SDM439 — if cloud providers exhaust quota, no fallback exists and jobs pause indefinitely.
 

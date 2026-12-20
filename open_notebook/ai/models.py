@@ -265,8 +265,8 @@ class ProcessingFlags(RecordModel):
     # Ollama local LLM configuration.
     # URL of the local Ollama server (default http://localhost:11434).
     ollama_url: Optional[str] = None
-    # Default Ollama model (e.g. llama3.2:3b, qwen3:8b, gemma3:12b).
-    ollama_default_model: Optional[str] = "llama3.2:3b"
+    # Default Ollama model (e.g. llama3.2:1b-instruct-q2_k, qwen3:8b, gemma3:12b).
+    ollama_default_model: Optional[str] = "llama3.2:1b-instruct-q2_k"
     # Session-level cloud/local switching. Global setting by default with
     # per-session emergency override. When allow_local_processing is true,
     # sessions auto-switch to local models when internet is down; otherwise

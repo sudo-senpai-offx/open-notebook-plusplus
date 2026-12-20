@@ -1,5 +1,7 @@
 # Tier 1 Re-Measurement — `llama3.2:1b-instruct-q2_k` on 3GB-Class Device
 
+**Status: DEFERRED — no SDM439-class hardware available.** This script is ready to run when a target device becomes available. All numbers below are estimates derived from model size (580MB weights) + runtime overhead, not measured on target hardware.
+
 **Goal:** Verify whether `llama3.2:1b-instruct-q2_k` fits within the memory budget of a 3GB-class SDM439 device alongside the ON++ stack (SurRealDB + API + worker ≈ 764MB idle).
 
 **Why:** The previous Tier 1 test measured `llama3.2:3b Q4_K_M` (~2.5GB RSS peak, hit cgroup ceiling). That's why "cloud-first only" was the deployment shape. But `llama3.2:1b Q2_K` is much smaller (~580MB disk, ~1.5–1.6GB RSS during inference estimated — 764MB stack + 580MB weights + ~200MB KV/runtime), which may fit alongside the stack only when Android baseline is at the low end (~900MB).

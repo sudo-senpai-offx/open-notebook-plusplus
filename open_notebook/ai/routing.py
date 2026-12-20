@@ -149,7 +149,7 @@ TASK_ROUTING: Dict[Tuple[ModelTier, str], List[Tuple[str, str]]] = {
         ("groq", "openai/gpt-oss-120b"),
         ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
         ("openrouter", "openai/gpt-oss-20b"),
-        ("ollama", "llama3.2:1b"),
+        ("ollama", "llama3.2:1b-instruct-q2_k"),
     ],
     ("cloud_free", "objectives"): [
         ("ovhcloud", "gpt-oss-120b"),
@@ -160,7 +160,7 @@ TASK_ROUTING: Dict[Tuple[ModelTier, str], List[Tuple[str, str]]] = {
         ("groq", "openai/gpt-oss-120b"),
         ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
         ("openrouter", "openai/gpt-oss-20b"),
-        ("ollama", "llama3.2:1b"),
+        ("ollama", "llama3.2:1b-instruct-q2_k"),
     ],
     ("cloud_free", "outline"): [
         ("ovhcloud", "gpt-oss-120b"),
@@ -169,7 +169,7 @@ TASK_ROUTING: Dict[Tuple[ModelTier, str], List[Tuple[str, str]]] = {
         ("openrouter", "openai/gpt-oss-20b"),
         ("deepseek-web", None),
         ("google-ai-mode", None),
-        ("ollama", "llama3.2:1b"),
+        ("ollama", "llama3.2:1b-instruct-q2_k"),
     ],
     ("cloud_free", "lessons"): [
         ("groq", "openai/gpt-oss-120b"),
@@ -177,7 +177,7 @@ TASK_ROUTING: Dict[Tuple[ModelTier, str], List[Tuple[str, str]]] = {
         ("openrouter", "openai/gpt-oss-20b"),
         ("deepseek-web", None),
         ("google-ai-mode", None),
-        ("ollama", "llama3.2:1b"),
+        ("ollama", "llama3.2:1b-instruct-q2_k"),
     ],
     ("cloud_free", "assessments"): [
         ("groq", "openai/gpt-oss-120b"),
@@ -185,7 +185,7 @@ TASK_ROUTING: Dict[Tuple[ModelTier, str], List[Tuple[str, str]]] = {
         ("google-ai-mode", None),
         ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
         ("openrouter", "openai/gpt-oss-20b"),
-        ("ollama", "llama3.2:1b"),
+        ("ollama", "llama3.2:1b-instruct-q2_k"),
     ],
     # Non-course tasks (any tier) — three main chat services equal priority,
     # defaulting to deepseek-web
@@ -201,7 +201,7 @@ TASK_ROUTING: Dict[Tuple[ModelTier, str], List[Tuple[str, str]]] = {
         ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
         ("gemini", "gemini-4-hydrogen"),
         ("cloudflare-workers", "@cf/meta/llama-3.1-8b-instruct"),
-        ("ollama", "llama3.2:1b"),
+        ("ollama", "llama3.2:1b-instruct-q2_k"),
     ],
     ("cloud_free", "transformation"): [
         ("deepseek-web", None),
@@ -210,7 +210,7 @@ TASK_ROUTING: Dict[Tuple[ModelTier, str], List[Tuple[str, str]]] = {
         ("openrouter", "openai/gpt-oss-20b"),
         ("groq", "openai/gpt-oss-120b"),
         ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
-        ("ollama", "llama3.2:1b"),
+        ("ollama", "llama3.2:1b-instruct-q2_k"),
     ],
     # Embeddings never route to cloud — Ollama only (Q4 decision).
     ("cloud_free", "embedding"): [("ollama", "nomic-embed-text")],

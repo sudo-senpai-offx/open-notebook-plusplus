@@ -1326,7 +1326,7 @@ async def execute_chat(request: ExecuteChatRequest):
                         )
 
                 # Ensure Ollama model is loaded (pulls if missing) before sending
-                ollama_model = model_name or "llama3.2:3b"
+                ollama_model = model_name or "llama3.2:1b-instruct-q2_k"
                 load_result = await ollama_provider.ensure_model_loaded(
                     ollama_model, auto_pull=True
                 )

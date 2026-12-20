@@ -67,7 +67,7 @@ CREDENTIAL_FIELDS: Dict[str, List[str]] = {
     "social_credential": ["encrypted_access_token", "encrypted_refresh_token"],
     "provider_config": ["api_key", "secret"],
     "processing_flags": ["groq_api_key", "nvidia_api_key", "openrouter_api_key",
-                         "sambanova_api_key", "gemini_api_key", "sync_token"],
+                         "gemini_api_key", "sync_token"],
 }
 
 # Vector fields omitted unless include_vectors=true.
