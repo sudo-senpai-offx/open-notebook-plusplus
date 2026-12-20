@@ -9,6 +9,15 @@ Also the sync-enforcement for the provider registry
 source of truth, and the one remaining manual copy (the
 SupportedProvider Literal) must match it exactly. The frontend consumes
 GET /api/providers at runtime, so it needs no cross-check.
+
+IMPORTANT: As of this writing, SupportedProvider Literal (23 providers)
+and PROVIDERS registry (15 providers) do NOT match — only groq, ollama,
+and openrouter overlap. This is a pre-existing architectural mismatch
+that predates the import fix in this file (the test was failing with
+ImportError before, so the mismatch was hidden). These 9 tests are
+expected to fail until the two provider sets are reconciled. Do not
+"fix" by editing KNOWN_GOOD_PROVIDERS without first deciding which
+provider set is authoritative.
 """
 
 from typing import get_args
@@ -18,7 +27,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from api.models import CreateCredentialRequest, SupportedProvider
-from open_notebook.ai.provider_registry import PROVIDERS
+from open_notebook.ai.providers import PROVIDERS
 
 KNOWN_GOOD_PROVIDERS = [
     "openai",

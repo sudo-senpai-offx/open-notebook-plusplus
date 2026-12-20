@@ -154,6 +154,69 @@ systemd-run --user --scope -p MemoryMax=2560M -p MemoryAccounting=yes --unit=sim
 
 ---
 
+## Smaller Model Ladder — if `llama3.2:1b-instruct-q2_k` doesn't fit
+
+If the headline model exceeds `MemAvailable - 200MB`, test the smaller models below in order. Each iteration repeats the same measurement: pull → infer → measure peak RSS → compare against threshold.
+
+| Model | Est. weights | Est. peak RSS | Fits 3GB if MemAvailable ≥ |
+|-------|-------------|---------------|---------------------------|
+| `llama3.2:1b-instruct-q2_k` | ~580MB | ~1.5–1.6GB | ~1.8GB |
+| `Qwen2.5-0.5B-Q4` | ~400MB | ~1.0–1.2GB | ~1.3GB |
+| `SmolLM2-360M-Q4` | ~250MB | ~0.7–0.9GB | ~1.1GB |
+
+**Add to the test script:** After the main inference block (line ~116), add a fallback block:
+
+```bash
+# If llama3.2:1b Q2_K didn't fit, try smaller models
+# Each: pull → infer → measure peak RSS → compare to threshold
+
+FALLBACK_MODELS=(
+    "qwen2.5:0.5b-q4_0"
+    "smollm2:360m-q4_0"
+)
+
+for fallback_tag in "${FALLBACK_MODELS[@]}"; do
+    echo "=== Trying fallback model: $fallback_tag ==="
+    ollama pull "$fallback_tag" >/dev/null 2>&1 || true
+    if ! ollama list | grep -q "^$fallback_tag"; then
+        echo "$fallback_tag not found, skipping"
+        continue
+    fi
+    
+    RESPONSE=$(curl -s -X POST http://127.0.0.1:11434/api/generate \
+      -H "Content-Type: application/json" \
+      -d "{\"model\":\"$fallback_tag\",\"prompt\":\"Generate 3 flashcards about quantum computing. Format: Q: question\\nA: answer\",\"stream\":false,\"options\":{\"num_ctx\":2048}}" \
+      --max-time 600 2>&1) || echo "Inference failed or timed out after 600s"
+    echo "Ollama response: ${RESPONSE:0:200}"
+    
+    report_mem "AFTER $fallback_tag INFERENCE"
+    
+    # Check if this model fits
+    PEAK=$(cat "$SCOPE_PATH/memory.peak" 2>/dev/null || echo "0")
+    PEAK_MB=$((PEAK / 1024 / 1024))
+    echo "$fallback_tag peak RSS: ${PEAK_MB}MB"
+    
+    # Read MemAvailable from /proc/meminfo on the target
+    MEM_AVAIL_KB=$(grep MemAvailable /proc/meminfo | awk '{print $2}')
+    MEM_AVAIL_MB=$((MEM_AVAIL_KB / 1024))
+    THRESHOLD_MB=$((MEM_AVAIL_MB - 200))
+    
+    if [ "$PEAK_MB" -lt "$THRESHOLD_MB" ]; then
+        echo "$fallback_tag FITS (${PEAK_MB}MB < ${THRESHOLD_MB}MB threshold)"
+        echo "Using $fallback_tag as local fallback model"
+        break
+    else
+        echo "$fallback_tag TOO BIG (${PEAK_MB}MB >= ${THRESHOLD_MB}MB threshold)"
+    fi
+done
+```
+
+**Decision rule for the ladder:**
+- First model in the list where `peak RSS < MemAvailable - 200MB` → use that as the local fallback model
+- If no model fits → local fallback not viable → `pause_on_cloud_fail` mode (cloud-only, acknowledged limitation)
+
+---
+
 ## Relation to Q3
 
 This re-measurement must complete **before** Q3 because it determines what Q3 tests:
