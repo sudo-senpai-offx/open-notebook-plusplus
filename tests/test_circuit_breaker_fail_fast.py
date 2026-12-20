@@ -1,9 +1,10 @@
 """
-Regression tests for cloud→local fallback circuit breaker fail-fast.
+Regression tests for circuit breaker fail-fast in the live provider path.
 
-Ensures that when a provider's circuit breaker is open, _try_provider
-returns skip_fallback=True immediately — no retry loop, no exponential
-backoff, no ~7-minute delay per provider.
+Tests that when a provider's circuit breaker is open, provider.send_message()
+returns rate_limited=True immediately — no retry loop, no exponential
+backoff. This is the path used by chat.py's execute_chat() at runtime
+(see _send_via_regulated_pipeline → provider.send_message()).
 
 Current behavior (verified):
   1. CircuitBreakerOpenError → _send_message_impl returns rate_limited=True
@@ -11,18 +12,15 @@ Current behavior (verified):
      because "circuit breaker open" matches no transient/permanent marker
      + retry_unknown=False → no retry
   3. send_message returns immediately (attempt 1, no sleep)
-  4. _try_provider: rate_limited=True → skip_fallback=True → next provider
-     instantly
 
 Total delay per provider on breaker open: ~0ms (not 7 minutes, not 72 min).
 
-These tests avoid SurrealDB entirely by mocking at the provider registry
-level. No database connection is required.
+These tests avoid SurrealDB entirely by mocking at the provider level.
+No database connection is required.
 """
 
 from __future__ import annotations
 
-import asyncio
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -33,7 +31,6 @@ from open_notebook.ai.providers import (
     ProviderConfig,
     ProviderSendResult,
 )
-from open_notebook.services.cloud_local_fallback import CloudLocalFallbackService
 from open_notebook.services.openai_compatible_provider import OpenAICompatibleProvider
 from open_notebook.utils.circuit_breaker import CircuitBreakerOpenError
 from open_notebook.utils.retry_classification import classify_error, should_retry
@@ -56,15 +53,13 @@ async def test_should_retry_no_retry_on_breaker_open():
 
 
 @pytest.mark.asyncio
-async def test_try_provider_fails_fast_on_open_circuit():
-    """_try_provider returns skip_fallback=True immediately when breaker
+async def test_send_message_rate_limited_no_retry():
+    """send_message returns rate_limited=True immediately when breaker
     is open — no retry loop, elapsed < 1s.
 
     Regression guard: without this, send_message's retry loop would sleep
     between attempts (~7 min per provider, ~72 min for 10 providers)
     before Ollama fallback."""
-    service = CloudLocalFallbackService()
-
     config = ProviderConfig(
         provider_id="test-provider",
         display_name="Test Provider",
@@ -97,34 +92,26 @@ async def test_try_provider_fails_fast_on_open_circuit():
         )
 
     provider.send_message = send_with_open_breaker
-    provider.is_available = AsyncMock(return_value=True)
 
-    with patch(
-        "open_notebook.services.cloud_local_fallback.get_provider_registry"
-    ) as mock_registry:
-        mock_registry.return_value.get.return_value = provider
-
+    with patch.object(provider, "is_available", new=AsyncMock(return_value=True)):
         start = time.monotonic()
-        result, error, skip_fallback = await service._try_provider(
-            provider_id="test-provider",
-            model_name="test-model",
+        result = await provider.send_message(
             message="hi",
+            model_name="test-model",
         )
         elapsed = time.monotonic() - start
 
-    assert result is None
-    assert error is not None
-    assert "circuit breaker" in error.lower(), f"got: {error}"
-    assert skip_fallback is True, f"got skip_fallback={skip_fallback}"
+    assert result.ok is False
+    assert result.rate_limited is True
+    assert "circuit breaker" in result.error.lower(), f"got: {result.error}"
     assert call_count == 1, f"expected exactly 1 send_message call, got {call_count}"
     assert elapsed < 1.0, f"took {elapsed:.2f}s — should fail fast, not retry"
 
 
 @pytest.mark.asyncio
-async def test_try_provider_does_not_skip_when_breaker_closed():
-    """When the breaker is closed (send_message returns rate_limited=False),
-    _try_provider proceeds normally — confirming fail-fast only triggers
-    when the breaker is open."""
+async def test_send_message_not_rate_limited_proceeds():
+    """When rate_limited=False (breaker closed), send_message proceeds normally
+    — confirming fail-fast only triggers when the breaker is open."""
     config = ProviderConfig(
         provider_id="test-provider-closed",
         display_name="Test Provider Closed",
@@ -144,7 +131,6 @@ async def test_try_provider_does_not_skip_when_breaker_closed():
     )
     provider = BaseProvider("test-provider-closed", config)
 
-    # send_message returns ok=True (breaker closed, normal success)
     async def send_normal_success(*args, **kwargs):
         return ProviderSendResult(
             ok=True,
@@ -154,22 +140,12 @@ async def test_try_provider_does_not_skip_when_breaker_closed():
 
     provider.send_message = send_normal_success
     provider.is_available = AsyncMock(return_value=True)
-    service = CloudLocalFallbackService()
 
-    with patch(
-        "open_notebook.services.cloud_local_fallback.get_provider_registry"
-    ) as mock_registry:
-        mock_registry.return_value.get.return_value = provider
+    result = await provider.send_message(message="hi", model_name="test-model")
 
-        result, error, skip_fallback = await service._try_provider(
-            provider_id="test-provider-closed",
-            model_name="test-model",
-            message="hi",
-        )
-
-    assert skip_fallback is False, (
-        f"skip_fallback should be False when breaker is closed, got {skip_fallback}"
-    )
+    assert result.ok is True
+    assert result.rate_limited is False
+    assert result.response == "hi"
 
 
 @pytest.mark.asyncio

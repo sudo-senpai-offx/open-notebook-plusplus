@@ -1281,10 +1281,24 @@ async def execute_chat(request: ExecuteChatRequest):
         if not cloud_success:
             cloud_exhausted = True
             if allow_local:
-                local_fallback_used = True
-                logger.info(
-                    "All cloud providers exhausted. Falling back to Ollama (local)."
+                # Fine-grained per-feature local fallback override.
+                # If the feature explicitly opts out, skip local fallback
+                # even when allow_local_processing is True globally.
+                feature_allow_local = flags.local_fallback_by_feature.get(
+                    "chat", allow_local
                 )
+                if not feature_allow_local:
+                    local_fallback_used = False
+                    cloud_exhausted = True
+                    logger.info(
+                        "All cloud providers exhausted. Local fallback disabled "
+                        "for chat feature by local_fallback_by_feature setting."
+                    )
+                else:
+                    local_fallback_used = True
+                    logger.info(
+                        "All cloud providers exhausted. Falling back to Ollama (local)."
+                    )
 
                 # --- Context compaction with local LLM pause ---
                 # Check if context usage exceeds hard limit before sending to Ollama.
