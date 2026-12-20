@@ -1,10 +1,10 @@
-# Tier 1 Re-Measurement — `llama3.2:1b Q2_K` on 3GB-Class Device
+# Tier 1 Re-Measurement — `llama3.2:1b-instruct-q2_k` on 3GB-Class Device
 
-**Goal:** Verify whether `llama3.2:1b Q2_K` fits within the memory budget of a 3GB-class SDM439 device alongside the ON++ stack (SurRealDB + API + worker ≈ 764MB idle).
+**Goal:** Verify whether `llama3.2:1b-instruct-q2_k` fits within the memory budget of a 3GB-class SDM439 device alongside the ON++ stack (SurRealDB + API + worker ≈ 764MB idle).
 
-**Why:** The previous Tier 1 test measured `llama3.2:3b Q4_K_M` (~2.5GB RSS peak, hit cgroup ceiling). That's why "cloud-first only" was the deployment shape. But `llama3.2:1b Q2_K` is much smaller (~400MB disk, ~500MB inference peak estimated), which may fit alongside the stack.
+**Why:** The previous Tier 1 test measured `llama3.2:3b Q4_K_M` (~2.5GB RSS peak, hit cgroup ceiling). That's why "cloud-first only" was the deployment shape. But `llama3.2:1b Q2_K` is much smaller (~400MB disk, ~1.0–1.3GB RSS during inference estimated), which may fit alongside the stack.
 
-**Method:** Run Ollama + `llama3.2:1b Q2_K` under a 2.5GB cgroup ceiling (same as previous Tier 1) and measure peak RSS during inference. Compare against MemAvailable on the target.
+**Method:** Run Ollama + `llama3.2:1b-instruct-q2_k` under a 2.5GB cgroup ceiling (same as previous Tier 1) and measure peak RSS during inference. Compare against MemAvailable on the target.
 
 ---
 
@@ -16,13 +16,14 @@ Save as `/tmp/tier1_remasure_1b.sh`, run on the target device:
 #!/bin/bash
 set -e
 
-export PATH=/home/dev-sudo-senpai/bin:/home/dev-sudo-senpai/.local/bin:/usr/local/bin:/usr/bin:/bin
-export OPEN_NOTEBOOK_ENCRYPTION_KEY=X5W0r4yGeHme2S6ULFxE2quewT38zmwq
+# Resolve paths dynamically — don't hardcode /home/dev-sudo-senpai
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+export OPEN_NOTEBOOK_ENCRYPTION_KEY="${OPEN_NOTEBOOK_ENCRYPTION_KEY:-changeme-please-rotate}"
 export SURREAL_NAMESPACE=open_notebook
 export SURREAL_DATABASE=open_notebook
 export OPEN_NOTEBOOK_TEST_SIDECARS=1
 
-cd /home/dev-sudo-senpai/open-notebook
+cd "$HOME/open-notebook" || exit 1
 
 # Resolve scope path dynamically — systemd-run --user --scope --unit=<name>
 # places the cgroup under app.slice by default on systemd user sessions,
@@ -46,7 +47,7 @@ report_mem() {
 }
 
 # Start SurRealDB
-/home/dev-sudo-senpai/.local/bin/surrealdb start --user root --pass root rocksdb:/home/dev-sudo-senpai/.local/share/open-notebook/surrealdb --log info &
+surreal start --user root --pass root rocksdb:$HOME/.local/share/open-notebook/surrealdb --log info &
 SURREALDB_PID=$!
 echo "SurRealDB PID: $SURREALDB_PID"
 
@@ -83,15 +84,21 @@ for i in $(seq 1 60); do
   sleep 2
 done
 
-# Pull llama3.2:1b Q2_K — IMPORTANT: use the exact Ollama tag for Q2_K quantization.
+# Pull llama3.2:1b-instruct-q2_k — IMPORTANT: use the exact Ollama tag for Q2_K quantization.
 # 'ollama pull llama3.2:1b' pulls the DEFAULT quant (usually Q4_K_M or Q8_0), NOT Q2_K.
 # Verify the correct tag: ollama search llama3.2  or https://ollama.com/library/llama3.2/tags
-# Common tags: llama3.2:1b-instruct-q2_k  or  llama3.2:1b-q2_k
-echo "Pulling llama3.2:1b Q2_K..."
-if ! ollama pull "llama3.2:1b-instruct-q2_k" 2>&1 | tail -3 | grep -q "success\|pulled\|already exists"; then
-    echo "Q2_K tag not found, trying llama3.2:1b-q2_k..."
-    ollama pull "llama3.2:1b-q2_k" 2>&1 | tail -5
+Q2K_TAG="llama3.2:1b-instruct-q2_k"
+echo "Pulling $Q2K_TAG..."
+if ! ollama pull "$Q2K_TAG" 2>&1 | tail -3 | grep -q "success\|pulled\|already exists"; then
+    echo "$Q2K_TAG not found, trying llama3.2:1b-q2_k..."
+    Q2K_TAG="llama3.2:1b-q2_k"
+    ollama pull "$Q2K_TAG" 2>&1 | tail -5
 fi
+
+# Verify the model was pulled with the expected quantization
+echo "Verifying pulled model:"
+ollama list | grep "$Q2K_TAG" || echo "WARNING: $Q2K_TAG not found in ollama list"
+ollama show "$Q2K_TAG" 2>&1 | grep -i quantization
 
 # Report idle baseline
 report_mem "IDLE BASELINE"
@@ -100,7 +107,7 @@ report_mem "IDLE BASELINE"
 echo "=== Running llama3.2:1b Q2_K inference ==="
 RESPONSE=$(curl -s -X POST http://127.0.0.1:11434/api/generate \
   -H "Content-Type: application/json" \
-  -d '{"model":"llama3.2:1b","prompt":"Generate 3 flashcards about quantum computing. Format: Q: question\nA: answer","stream":false,"options":{"num_ctx":2048}}' \
+  -d "{\"model\":\"$Q2K_TAG\",\"prompt\":\"Generate 3 flashcards about quantum computing. Format: Q: question\\nA: answer\",\"stream\":false,\"options\":{\"num_ctx\":2048}}" \
   --max-time 120 2>&1)
 echo "Ollama response: ${RESPONSE:0:200}"
 
@@ -109,7 +116,7 @@ report_mem "AFTER OLLAMA INFERENCE"
 
 # Per-process RSS
 echo "=== Per-process RSS ==="
-for pid in $(pgrep -f "surrealdb|uvicorn|worker|ollama" | grep -v grep); do
+for pid in $(pgrep -f "surreal|uvicorn|worker|ollama" | grep -v grep); do
   if [ -d "/proc/$pid" ]; then
     rss=$(grep VmRSS /proc/$pid/status 2>/dev/null | awk '{print $2}')
     name=$(ps -o comm= -p $pid 2>/dev/null)
@@ -136,7 +143,7 @@ systemd-run --user --scope -p MemoryMax=2560M -p MemoryAccounting=yes --unit=sim
 | Measurement | Expected (llama3.2:1b Q2_K) | Pass threshold |
 |-------------|----------------------------|----------------|
 | Baseline RSS (stack only) | ~764MB | Baseline from Tier 1 |
-| Peak RSS with llama3.2:1b loaded | ~1.0-1.3GB estimated | Must be < MemAvailable - 200MB safety |
+| Peak RSS with llama3.2:1b loaded | ~1.0–1.3GB estimated | Must be < MemAvailable - 200MB safety |
 | Swap during inference | 0 ideally, < 200MB acceptable | More than 500MB swap = tight |
 | Inference latency | Unknown on SDM439 | Should be < 30s for flashcard prompt |
 

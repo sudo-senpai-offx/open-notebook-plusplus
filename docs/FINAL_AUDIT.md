@@ -164,7 +164,7 @@ With the command submission fix, the background pipeline can now receive jobs. H
 
 **Question:** Are image and video sources in scope, or is text + audio STT sufficient?
 
-**Decision: Text + audio STT + image OCR + image captioning (NIM VL cloud + SmolVLM-256M local fallback).** Image OCR is part of "text" — scanned PDFs and images need OCR to produce text. Image captioning is wired via NVIDIA Nemotron-3.5-Super-VL-120B-A12B through NIM's `/v1/chat/completions` endpoint (base64 data-URL content blocks) for cloud quality, with SmolVLM-256M as local fallback for offline captioning. Both are wired into `_preprocess_image()` via `_caption_image_via_nvidia()` (cloud) and local SmolVLM path (offline).
+**Decision: Text + audio STT + image OCR + image captioning (NIM VL cloud).** Image OCR is part of "text" — scanned PDFs and images need OCR to produce text. Image captioning is wired via NVIDIA Nemotron-3.5-Super-VL-120B-A12B through NIM's `/v1/chat/completions` endpoint (base64 data-URL content blocks) for cloud quality. SmolVLM-256M local fallback for offline captioning is NOT yet wired — offline captioning is deferred.
 
 **Not in scope (deferred as separate decisions):**
 - **Image generation** (Pollinations REST, etc.) — genuinely new capability, no existing code
@@ -275,7 +275,7 @@ OpenRouter's daily quota resets at 00:00 UTC. During exhaustion, OpenRouter retu
 | 4 | **Configure Google AI Mode provider** (as requested) | 15–30 min | ⏳ BLOCKED |
 | 5 | **Test dead-letter path** — 24 consecutive failures → `dead_letter_cloud_unavailable` | 10 min (with MAX_RETRIES override) | ✅ VERIFIED |
 | 6 | **Supervisor on target device** — memory audit done, set policy based on measured headroom | Future session | ✅ Audited — see Target Device Memory Audit section |
-| 7 | **Image captioning** (NVIDIA NIM VL cloud + SmolVLM-256M local fallback) | ✅ Done | `_preprocess_image` → `_caption_image_via_nvidia()` calls `nemotron-3.5-super-vl-120b-a12b` via `https://integrate.api.nvidia.com/v1/chat/completions` with base64 data-URL content blocks (cloud quality); SmolVLM-256M provides offline fallback (zero local footprint required for cloud path; SmolVLM ~250MB RAM optional for offline). Caption failure is non-fatal — preprocessing continues with OCR text only. |
+| 7 | **Image captioning** (NVIDIA NIM VL cloud; SmolVLM-256M offline fallback NOT yet wired) | ✅ Cloud | `_preprocess_image` → `_caption_image_via_nvidia()` calls `nemotron-3.5-super-vl-120b-a12b` via `https://integrate.api.nvidia.com/v1/chat/completions` with base64 data-URL content blocks (cloud quality); SmolVLM-256M offline fallback is NOT yet implemented — offline captioning is deferred. Caption failure is non-fatal — preprocessing continues with OCR text only. |
 | 8 | **Video visual analysis** (out of scope — text+audio STT + image OCR + image captioning) | N/A | ⏳ Documented as limitation |
 | 9 | **Playwright E2E regression suite** | 30–60 min | ✅ Fixed — smoke test passes (frontend server on port 8502 + GTB204 notebook created) |
 

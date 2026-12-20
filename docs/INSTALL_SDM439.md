@@ -56,16 +56,16 @@ which surreal
 
 **[Android/Termux]**
 ```bash
-# Download ARM64 binary directly
-curl -L -o surrealdb.tar.gz https://github.com/surrealdb/surrealdb/releases/latest/download/surrealdb-linux-aarch64.tar.gz
+# Download ARM64 binary directly (pin to v2.1.4 to match Debian)
+curl -L -o surrealdb.tar.gz https://github.com/surrealdb/surrealdb/releases/download/v2.1.4/surreal-linux-aarch64.tar.gz
 tar xzf surrealdb.tar.gz
-cp surrealdb $PREFIX/bin/
-chmod +x $PREFIX/bin/surrealdb
+cp surreal $PREFIX/bin/
+chmod +x $PREFIX/bin/surreal
 ```
 
 **Verify (both):**
 ```bash
-surrealdb --version
+surreal --version
 ```
 
 ---
@@ -195,7 +195,7 @@ uv run python -c "import open_notebook"  # should not error
 
 ## Step 7 — Configure Environment
 
-Create `$HOME/.env` or add to systemd unit Environment:
+Create the encrypted environment file:
 
 ```bash
 # Encryption key — generates a random 43-char string
@@ -211,15 +211,21 @@ OPENROUTER_API_KEY=<your-openrouter-key>
 GEMINI_API_KEY=<your-gemini-key>
 CLOUDFLARE_API_KEY=<your-cloudflare-key>
 CLOUDFLARE_BASE_URL=<your-cloudflare-base-url-with-account-id>
+
+# SurRealDB namespace/database — must match what SurRealDB expects
+SURREAL_NAMESPACE=open_notebook
+SURREAL_DATABASE=open_notebook
 ```
 
 **Critical:** `OPEN_NOTEBOOK_ENCRYPTION_KEY` encrypts all stored API keys in SurRealDB. **Back it up separately** — losing it means all stored API keys are permanently undecryptable.
 
-See `docs/ROTATING_KEYS.md` for monthly key rotation procedure.
+**On Debian/Ubuntu:** Save to `~/.config/open-notebook/api.env` (read by systemd units in Step 8).
 
-**[Android/Termux]** — save to `$PREFIX/etc/open-notebook.env` or add to your termux-services run script.
+**On Android/Termux:** Save to `$PREFIX/etc/open-notebook.env` or add to your termux-services run script.
 
-**[Debian]** — add to systemd unit `Environment=` line or source from `.env`.
+**For development:** Copy to `$HOME/.env` if running `uv run` directly instead of systemd.
+
+The Step 7 and Step 8 env files must contain the SAME values — especially `OPEN_NOTEBOOK_ENCRYPTION_KEY`. If they differ, the API will decrypt keys with one key and SurRealDB stored them with another, causing 401 errors on every provider call.
 
 ---
 
@@ -237,7 +243,7 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/surrealdb start --user root --pass root rocksdb:%h/.local/share/open-notebook/surrealdb --log info
+ExecStart=%h/.local/bin/surreal start --user root --pass root rocksdb:%h/.local/share/open-notebook/surrealdb --log info
 Restart=always
 RestartSec=2
 WorkingDirectory=%h/open-notebook
@@ -294,15 +300,9 @@ Then:
 # Enable lingering so user services survive session logout
 loginctl enable-linger $USER
 
-systemctl --user daemon-reload
-systemctl --user enable open-notebook-surrealdb.service
-systemctl --user enable open-notebook-api.service
-systemctl --user enable open-notebook-worker.service
-systemctl --user start open-notebook-surrealdb.service
-systemctl --user start open-notebook-api.service
-systemctl --user start open-notebook-worker.service
-
-# Create the encrypted env file with restricted permissions
+# Create the encrypted env file BEFORE starting services —
+# systemd units read EnvironmentFile= at start; if the file is missing,
+# the service fails immediately.
 mkdir -p ~/.config/open-notebook
 install -m 0600 /dev/null ~/.config/open-notebook/api.env
 cat >> ~/.config/open-notebook/api.env << 'EOF'
@@ -314,7 +314,17 @@ OPENROUTER_API_KEY=<your-openrouter-key>
 GEMINI_API_KEY=<your-gemini-key>
 CLOUDFLARE_API_KEY=<your-cloudflare-key>
 CLOUDFLARE_BASE_URL=<your-cloudflare-base-url-with-account-id>
+SURREAL_NAMESPACE=open_notebook
+SURREAL_DATABASE=open_notebook
 EOF
+
+systemctl --user daemon-reload
+systemctl --user enable open-notebook-surrealdb.service
+systemctl --user enable open-notebook-api.service
+systemctl --user enable open-notebook-worker.service
+systemctl --user start open-notebook-surrealdb.service
+systemctl --user start open-notebook-api.service
+systemctl --user start open-notebook-worker.service
 ```
 
 **[Android/Termux — no systemd]**
