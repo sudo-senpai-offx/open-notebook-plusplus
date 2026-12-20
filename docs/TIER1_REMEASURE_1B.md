@@ -2,7 +2,7 @@
 
 **Goal:** Verify whether `llama3.2:1b-instruct-q2_k` fits within the memory budget of a 3GB-class SDM439 device alongside the ON++ stack (SurRealDB + API + worker ≈ 764MB idle).
 
-**Why:** The previous Tier 1 test measured `llama3.2:3b Q4_K_M` (~2.5GB RSS peak, hit cgroup ceiling). That's why "cloud-first only" was the deployment shape. But `llama3.2:1b Q2_K` is much smaller (~400MB disk, ~1.0–1.3GB RSS during inference estimated), which may fit alongside the stack.
+**Why:** The previous Tier 1 test measured `llama3.2:3b Q4_K_M` (~2.5GB RSS peak, hit cgroup ceiling). That's why "cloud-first only" was the deployment shape. But `llama3.2:1b Q2_K` is much smaller (~580MB disk, ~1.5–1.6GB RSS during inference estimated — 764MB stack + 580MB weights + ~200MB KV/runtime), which may fit alongside the stack only when Android baseline is at the low end (~900MB).
 
 **Method:** Run Ollama + `llama3.2:1b-instruct-q2_k` under a 2.5GB cgroup ceiling (same as previous Tier 1) and measure peak RSS during inference. Compare against MemAvailable on the target.
 
@@ -29,7 +29,8 @@ cd "$HOME/open-notebook" || exit 1
 # so /proc/self/cgroup is the most reliable source:
 SCOPE_PATH="/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup | head -1)"
 echo "Using cgroup path: $SCOPE_PATH"
-[ -f "$SCOPE_PATH/memory.current" ] || { echo "FATAL: cgroup path wrong: $SCOPE_PATH"; exit 1; }
+[ -f "$SCOPE_PATH/memory.current" ] || { echo "FATAL: no memory.current at $SCOPE_PATH"; exit 1; }
+[ -f "$SCOPE_PATH/memory.peak" ]    || { echo "FATAL: no memory.peak at $SCOPE_PATH (kernel <5.19 — upgrade or use polling)"; exit 1; }
 
 report_mem() {
     local label="$1"
@@ -100,13 +101,16 @@ report_mem "IDLE BASELINE"
 
 # Run llama3.2:1b Q2_K inference (loads model into memory)
 echo "=== Running llama3.2:1b Q2_K inference ==="
+# SDM439 cold start can take 60-120s (580MB weights from eMMC at ~20MB/s + inference).
+# --max-time 600 covers any realistic cold start. The || echo disables set -e so
+# report_mem always runs afterward — memory.peak is what matters, not curl exit code.
 RESPONSE=$(curl -s -X POST http://127.0.0.1:11434/api/generate \
   -H "Content-Type: application/json" \
   -d "{\"model\":\"$Q2K_TAG\",\"prompt\":\"Generate 3 flashcards about quantum computing. Format: Q: question\\nA: answer\",\"stream\":false,\"options\":{\"num_ctx\":2048}}" \
-  --max-time 120 2>&1)
+  --max-time 600 2>&1) || echo "Inference failed or timed out after 600s"
 echo "Ollama response: ${RESPONSE:0:200}"
 
-# Report memory after inference
+# Report memory after inference — always runs, even if curl timed out
 report_mem "AFTER OLLAMA INFERENCE"
 
 # Per-process RSS
@@ -138,7 +142,7 @@ systemd-run --user --scope -p MemoryMax=2560M -p MemoryAccounting=yes --unit=sim
 | Measurement | Expected (llama3.2:1b Q2_K) | Pass threshold |
 |-------------|----------------------------|----------------|
 | Baseline RSS (stack only) | ~764MB | Baseline from Tier 1 |
-| Peak RSS with llama3.2:1b loaded | ~1.0–1.3GB estimated | Must be < MemAvailable - 200MB safety |
+| Peak RSS with llama3.2:1b loaded | ~1.5–1.6GB estimated (580MB weights + ~200MB KV/runtime + stack) | Must be < MemAvailable - 200MB safety |
 | Swap during inference | 0 ideally, < 200MB acceptable | More than 500MB swap = tight |
 | Inference latency | Unknown on SDM439 | Should be < 30s for flashcard prompt |
 

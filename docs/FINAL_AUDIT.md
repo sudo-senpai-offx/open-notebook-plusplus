@@ -390,7 +390,7 @@ Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookiel
 
 **Full stack with `llama3.2:3b`** is **not recommended** on 3GB — measured peak RSS of ~2.5GB during inference exceeds the available headroom after Android baseline (~900MB–1.4GB). Swap on eMMC storage would make the system unusable before OOM.
 
-**Full stack with `llama3.2:1b Q2_K`** — needs re-measurement (see `docs/TIER1_REMEASURE_1B.md`). Estimated peak RSS ~1.0–1.3GB added to baseline ~764MB = ~1.8–2.1GB total. Fits on a 3GB device with ~1.5GB+ MemAvailable after Android baseline, but must be verified on actual target hardware before shipping.
+**Full stack with `llama3.2:1b Q2_K`** — needs re-measurement (see `docs/TIER1_REMEASURE_1B.md`). Estimated peak RSS ~1.5–1.6GB total (764MB stack + 580MB weights + ~200MB KV/runtime). Fits on a 3GB device only when MemAvailable ≥ ~1.8GB after Android baseline, but must be verified on actual target hardware before shipping.
 
 ### Online/offline design — RESOLVED (cloud-first with `llama3.2:1b Q2_K` local fallback)
 
@@ -417,7 +417,7 @@ Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookiel
 | Base + image captioning (SmolVLM-256M) | ~764 MB + ~250 MB | ~1.0 GB | ✅ Fits | — |
 | Base only (no local LLM) | ~764 MB | ~764 MB | ✅ Yes | ❌ No (cloud required) |
 
-**Blocked on:** Tier 1 re-measurement of `llama3.2:1b Q2_K` (see `docs/TIER1_REMEASURE_1B.md`). The ~1.0–1.3 GB estimate is derived from model size (~400MB Q2_K) + context overhead — not yet measured on target hardware. Until re-measured, the claim "llama3.2:1b Q2_K fits on 3GB" is an estimate, not a verified result.
+**Blocked on:** Tier 1 re-measurement of `llama3.2:1b Q2_K` (see `docs/TIER1_REMEASURE_1B.md`). The ~1.5–1.6 GB estimate is derived from model size (~580MB Q2_K) + context overhead — not yet measured on target hardware. Until re-measured, the claim "llama3.2:1b Q2_K fits on 3GB" is an estimate, not a verified result.
 
 ### Deploy test (Tier 1 — cgroup memory simulation)
 

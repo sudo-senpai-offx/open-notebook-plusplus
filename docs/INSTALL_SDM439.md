@@ -144,7 +144,7 @@ mkdir -p ~/.onpp/models
 curl -L -o ~/.onpp/models/ggml-tiny-q5_1.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin
 
-# llama3.2:1b Q2_K via Ollama (~400MB disk, ~1.0–1.3GB RAM during inference)
+# llama3.2:1b Q2_K via Ollama (~580MB disk, ~1.5–1.6GB RAM during inference — 764MB stack + 580MB weights + ~200MB KV/runtime)
 # Verified tag: llama3.2:1b-instruct-q2_k (580 MB, confirmed via ollama pull)
 ollama pull llama3.2:1b-instruct-q2_k
 ```
@@ -434,10 +434,10 @@ curl -X POST http://localhost:5055/api/sources \
 | Ollama | Official install script | ~100MB |
 | whisper-cli | Cross-compiled ARM64 binary | ~10MB |
 | whisper-tiny model | HuggingFace download | ~32MB |
-| llama3.2:1b Q2_K | Ollama pull | ~400MB |
+| llama3.2:1b Q2_K | Ollama pull | ~580MB |
 | tesseract + poppler-utils | apt/pkg package | ~50MB |
 | ffmpeg | apt/pkg package | ~50MB |
 | ON++ (Python + deps) | `uv sync` | ~200MB |
-| **Total** | | **~950MB** |
+| **Total** | | **~1.1GB** |
 
-Runtime RAM budget: 3.0GB total − ~764MB ON++ stack (idle) − ~900MB–1.4GB Android baseline = ~0.84GB–1.34GB free for workloads. `llama3.2:1b Q2_K` peak (~1.0–1.3GB estimated) is borderline — verify with `docs/TIER1_REMEASURE_1B.md` before assuming it fits. Do not ship local fallback on this hardware until Tier 1 re-measurement confirms peak RSS < MemAvailable − 200MB safety margin.
+Runtime RAM budget: 3.0GB total − ~764MB ON++ stack (idle) − ~900MB–1.4GB Android baseline = ~0.84GB–1.34GB free for workloads. `llama3.2:1b Q2_K` peak (~1.5–1.6GB estimated) is borderline — verify with `docs/TIER1_REMEASURE_1B.md` before assuming it fits. Do not ship local fallback on this hardware until Tier 1 re-measurement confirms peak RSS < MemAvailable − 200MB safety margin.
