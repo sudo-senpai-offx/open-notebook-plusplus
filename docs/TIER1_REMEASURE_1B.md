@@ -25,25 +25,17 @@ export OPEN_NOTEBOOK_TEST_SIDECARS=1
 
 cd "$HOME/open-notebook" || exit 1
 
-# Resolve scope path dynamically — systemd-run --user --scope --unit=<name>
-# places the cgroup under app.slice by default on systemd user sessions,
-# but this can vary. Detect it programmatically.
-SCOPE_NAME="sim-sdm439-1b"
-SCOPE_PATH=$(systemctl --user show "$SCOPE_NAME.scope" -p ControlGroup --value 2>/dev/null || echo "")
-if [ -z "$SCOPE_PATH" ]; then
-    SCOPE_PATH="/sys/fs/cgroup/user.slice/user-$(id -u).slice/app.slice/$SCOPE_NAME.scope"
-fi
+# Resolve scope path dynamically — script runs INSIDE the scope (systemd-run --scope),
+# so /proc/self/cgroup is the most reliable source:
+SCOPE_PATH="/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup | head -1)"
 echo "Using cgroup path: $SCOPE_PATH"
+[ -f "$SCOPE_PATH/memory.current" ] || { echo "FATAL: cgroup path wrong: $SCOPE_PATH"; exit 1; }
 
 report_mem() {
     local label="$1"
-    if [ -f "$SCOPE_PATH/memory.current" ]; then
-        local cur=$(cat "$SCOPE_PATH/memory.current")
-        local peak=$(cat "$SCOPE_PATH/memory.peak")
-        echo "[$label] memory.current=$cur bytes ($((cur / 1024 / 1024))MB) peak=$peak bytes ($((peak / 1024 / 1024))MB)"
-    else
-        echo "[$label] cgroup path not found: $SCOPE_PATH"
-    fi
+    local cur=$(cat "$SCOPE_PATH/memory.current")
+    local peak=$(cat "$SCOPE_PATH/memory.peak")
+    echo "[$label] memory.current=$cur bytes ($((cur / 1024 / 1024))MB) peak=$peak bytes ($((peak / 1024 / 1024))MB)"
 }
 
 # Start SurRealDB
@@ -87,17 +79,20 @@ done
 # Pull llama3.2:1b-instruct-q2_k — IMPORTANT: use the exact Ollama tag for Q2_K quantization.
 # 'ollama pull llama3.2:1b' pulls the DEFAULT quant (usually Q4_K_M or Q8_0), NOT Q2_K.
 # Verify the correct tag: ollama search llama3.2  or https://ollama.com/library/llama3.2/tags
+# Current verified tag: llama3.2:1b-instruct-q2_k (580 MB, confirmed via ollama pull)
 Q2K_TAG="llama3.2:1b-instruct-q2_k"
 echo "Pulling $Q2K_TAG..."
-if ! ollama pull "$Q2K_TAG" 2>&1 | tail -3 | grep -q "success\|pulled\|already exists"; then
+ollama pull "$Q2K_TAG" >/dev/null 2>&1 || true
+if ! ollama list | grep -q "^$Q2K_TAG"; then
     echo "$Q2K_TAG not found, trying llama3.2:1b-q2_k..."
     Q2K_TAG="llama3.2:1b-q2_k"
-    ollama pull "$Q2K_TAG" 2>&1 | tail -5
+    ollama pull "$Q2K_TAG" >/dev/null 2>&1 || true
+    if ! ollama list | grep -q "^$Q2K_TAG"; then
+        echo "FATAL: neither Q2_K tag exists in Ollama registry"
+        exit 1
+    fi
 fi
-
-# Verify the model was pulled with the expected quantization
-echo "Verifying pulled model:"
-ollama list | grep "$Q2K_TAG" || echo "WARNING: $Q2K_TAG not found in ollama list"
+echo "Using model: $Q2K_TAG"
 ollama show "$Q2K_TAG" 2>&1 | grep -i quantization
 
 # Report idle baseline

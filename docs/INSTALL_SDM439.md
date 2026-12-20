@@ -145,10 +145,8 @@ curl -L -o ~/.onpp/models/ggml-tiny-q5_1.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin
 
 # llama3.2:1b Q2_K via Ollama (~400MB disk, ~1.0–1.3GB RAM during inference)
+# Verified tag: llama3.2:1b-instruct-q2_k (580 MB, confirmed via ollama pull)
 ollama pull llama3.2:1b-instruct-q2_k
-# OR if that tag doesn't exist:
-# ollama pull llama3.2:1b-q2_k
-# Verify tag: ollama search llama3.2
 ```
 
 **Verify:**
@@ -219,7 +217,27 @@ SURREAL_DATABASE=open_notebook
 
 **Critical:** `OPEN_NOTEBOOK_ENCRYPTION_KEY` encrypts all stored API keys in SurRealDB. **Back it up separately** — losing it means all stored API keys are permanently undecryptable.
 
-**On Debian/Ubuntu:** Save to `~/.config/open-notebook/api.env` (read by systemd units in Step 8).
+**On Debian/Ubuntu:** Write to `~/.config/open-notebook/api.env`:
+
+```bash
+mkdir -p ~/.config/open-notebook
+# Replace any existing file with current values
+install -m 0600 /dev/null ~/.config/open-notebook/api.env
+cat >> ~/.config/open-notebook/api.env << 'EOF'
+OPEN_NOTEBOOK_ENCRYPTION_KEY=<paste-the-key-from-above>
+OPEN_NOTEBOOK_WHISPER_MODEL=ggml-tiny-q5_1.bin
+NVIDIA_API_KEY=<your-nvidia-key>
+GROQ_API_KEY=<your-groq-key>
+OPENROUTER_API_KEY=<your-openrouter-key>
+GEMINI_API_KEY=<your-gemini-key>
+CLOUDFLARE_API_KEY=<your-cloudflare-key>
+CLOUDFLARE_BASE_URL=<your-cloudflare-base-url-with-account-id>
+SURREAL_NAMESPACE=open_notebook
+SURREAL_DATABASE=open_notebook
+EOF
+```
+
+Step 7 and Step 8 must contain the SAME values — especially `OPEN_NOTEBOOK_ENCRYPTION_KEY`. If they differ, the API will decrypt keys with one key and SurRealDB stored them with another, causing 401 errors on every provider call.
 
 **On Android/Termux:** Save to `$PREFIX/etc/open-notebook.env` or add to your termux-services run script.
 
@@ -304,6 +322,7 @@ loginctl enable-linger $USER
 # systemd units read EnvironmentFile= at start; if the file is missing,
 # the service fails immediately.
 mkdir -p ~/.config/open-notebook
+# Replace any existing api.env with current values (same as `> file` but sets permissions)
 install -m 0600 /dev/null ~/.config/open-notebook/api.env
 cat >> ~/.config/open-notebook/api.env << 'EOF'
 OPEN_NOTEBOOK_ENCRYPTION_KEY=<any-secret-string>
@@ -421,4 +440,4 @@ curl -X POST http://localhost:5055/api/sources \
 | ON++ (Python + deps) | `uv sync` | ~200MB |
 | **Total** | | **~950MB** |
 
-This leaves ~1.8GB of a 3GB device for Android baseline + workload peaks — sufficient for cloud-first + local fallback operation.
+Runtime RAM budget: 3.0GB total − ~764MB ON++ stack (idle) − ~900MB–1.4GB Android baseline = ~0.84GB–1.34GB free for workloads. `llama3.2:1b Q2_K` peak (~1.0–1.3GB estimated) is borderline — verify with `docs/TIER1_REMEASURE_1B.md` before assuming it fits. Do not ship local fallback on this hardware until Tier 1 re-measurement confirms peak RSS < MemAvailable − 200MB safety margin.
