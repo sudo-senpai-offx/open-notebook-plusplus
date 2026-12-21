@@ -251,10 +251,9 @@ async def test_extract_pdf_retriable_status_advances_provider(
     service = CloudParseService(flags_enabled)
 
     mock_client = AsyncMock()
-    error_resp = _mock_json_response(status_code, text="error")
     mock_client.post = AsyncMock(
         side_effect=[
-            httpx.HTTPStatusError("error", request=MagicMock(), response=error_resp),
+            _mock_json_response(status_code, text="error"),
             _mock_json_response(
                 200, {"markdown": "fallback provider succeeded with full content. " * 4}
             ),
@@ -268,6 +267,56 @@ async def test_extract_pdf_retriable_status_advances_provider(
     assert result.provider == "mineru"
     assert result.fallback_used is False
     assert "fallback provider succeeded" in result.text
+
+
+@pytest.mark.asyncio
+async def test_extract_pdf_cascade_all_retriable_status_codes(flags_enabled, pdf_file):
+    """When vlm-run, mineru, and hardparse all return retriable status codes,
+    all three are tried before falling back to local pipeline."""
+    service = CloudParseService(flags_enabled)
+
+    mock_client = AsyncMock()
+    mock_client.post = AsyncMock(
+        side_effect=[
+            _mock_json_response(429, text="rate limited"),
+            _mock_json_response(503, text="service unavailable"),
+            _mock_json_response(500, text="internal server error"),
+        ]
+    )
+    service._client = mock_client
+
+    result = await service.extract_pdf(pdf_file, 1)
+    await service.close()
+
+    assert result.fallback_used is True
+    assert result.text == ""
+    assert mock_client.post.call_count == 3  # all three providers tried
+
+
+@pytest.mark.asyncio
+async def test_extract_pdf_hardparse_succeeds_after_vlm_and_mineru_fail(
+    flags_enabled, pdf_file
+):
+    """hardparse is reached only after vlm-run and mineru both fail."""
+    service = CloudParseService(flags_enabled)
+
+    mock_client = AsyncMock()
+    mock_client.post = AsyncMock(
+        side_effect=[
+            _mock_json_response(500, text="vlm run error"),
+            _mock_json_response(429, text="rate limited"),
+            _mock_json_response(200, {"markdown": "hardparse extracted content. " * 4}),
+        ]
+    )
+    service._client = mock_client
+
+    result = await service.extract_pdf(pdf_file, 1)
+    await service.close()
+
+    assert result.provider == "hardparse"
+    assert result.fallback_used is False
+    assert "hardparse extracted content" in result.text
+    assert mock_client.post.call_count == 3
 
 
 # ── extract_pdf: all providers fail ──────────────────────────────────────────

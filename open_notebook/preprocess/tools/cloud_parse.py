@@ -315,10 +315,7 @@ class CloudParseService:
             },
         )
 
-        if resp.status_code != 200:
-            raise Exception(
-                f"VLM Run API returned {resp.status_code}: {resp.text[:200]}"
-            )
+        resp.raise_for_status()
 
         data = resp.json()
         text = data.get("choices", [{}])[0].get("message", {}).get("content", "") or ""
@@ -353,10 +350,7 @@ class CloudParseService:
                 data=data,
             )
 
-        if resp.status_code != 200:
-            raise Exception(
-                f"MinerU API returned {resp.status_code}: {resp.text[:200]}"
-            )
+        resp.raise_for_status()
 
         result_data = resp.json()
         text = result_data.get("markdown", "") or result_data.get("text", "") or ""
@@ -391,10 +385,7 @@ class CloudParseService:
                 data=data,
             )
 
-        if resp.status_code != 200:
-            raise Exception(
-                f"hardparse API returned {resp.status_code}: {resp.text[:200]}"
-            )
+        resp.raise_for_status()
 
         result_data = resp.json()
         text = result_data.get("markdown", "") or result_data.get("text", "") or ""
