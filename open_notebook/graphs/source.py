@@ -1613,26 +1613,25 @@ async def _dispatch_extract(
         flags = await ProcessingFlags.get_instance()
         cloud_service = CloudParseService(flags)
         try:
-            if await cloud_service.is_available():
-                page_count = content_state.get("page_count") or 1
-                language = content_state.get("language") or ""
-                cloud_result = await cloud_service.extract_pdf(
-                    file_path, int(page_count), language or None
+            page_count = content_state.get("page_count") or 1
+            language = content_state.get("language") or ""
+            cloud_result = await cloud_service.extract_pdf(
+                file_path, int(page_count), language or None
+            )
+            if cloud_result.text.strip():
+                return cloud_result_to_extract_dict(
+                    state,
+                    cmd_id,
+                    errors,
+                    warnings,
+                    timed_out_pages,
+                    cloud_result,
+                    "pdf",
+                    content_state,
                 )
-                if cloud_result.text.strip():
-                    return cloud_result_to_extract_dict(
-                        state,
-                        cmd_id,
-                        errors,
-                        warnings,
-                        timed_out_pages,
-                        cloud_result,
-                        "pdf",
-                        content_state,
-                    )
-                logger.debug(
-                    "Cloud parse returned empty text — falling back to local pipeline"
-                )
+            logger.debug(
+                "Cloud parse returned empty text — falling back to local pipeline"
+            )
         except Exception as exc:  # noqa: BLE001 — cloud failure must not block local
             logger.warning(f"Cloud parse failed, falling back to local pipeline: {exc}")
         finally:

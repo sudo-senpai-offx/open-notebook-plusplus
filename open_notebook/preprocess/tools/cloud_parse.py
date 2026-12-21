@@ -8,10 +8,11 @@ is preserved intact for offline use — documents are never unextractable.
 Supported cloud providers:
   - vlm-run: VLM Run Gateway (https://gateway.vlm.run/v1/openai)
     OpenAI-compatible, no signup, per-IP limits (10/min, 30/hr, 100/day, $2/day).
-    Accepts base64-encoded PDFs, returns Markdown.
+    Accepts base64-encoded PDFs (files <= 10MB). Returns Markdown.
   - mineru: MinerU HTTP API (no API key), PDF → Markdown with tables/formulas.
+    Multipart streaming — safe for larger files.
   - hardparse: hardparse HTTP API (100 req/day per IP),
-    PDF/image → clean Markdown with tables and LaTeX.
+    PDF/image → clean Markdown with tables and LaTeX. Multipart streaming.
 
 Each provider accepts a PDF file path and returns extracted Markdown text.
 Results are normalized to CloudParseResult, shape-compatible with ExtractResult
@@ -44,13 +45,10 @@ from loguru import logger
 VLM_RUN_BASE_URL = "https://gateway.vlm.run/v1/openai"
 VLM_RUN_MODEL = "vlm-run/factory"
 
-# Discovery/health endpoints per provider. A provider is "available" when its
-# health endpoint returns 2xx, meaning the service is reachable from this IP.
-PROVIDER_HEALTH_URLS = {
-    "vlm-run": "https://gateway.vlm.run/health",
-    "mineru": "https://mineru.net/api/health",
-    "hardparse": "https://hardparse.com/health",
-}
+# Maximum file size for base64-encoded providers (vlm-run). Above this, skip
+# base64 encoding to avoid a ~1.33x RAM spike on 3GB devices, and fall
+# straight through to multipart-streaming providers (mineru/hardparse).
+VLM_RUN_MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
 # Per-provider default models for the OpenAI-compatible chat/completions path.
 PROVIDER_DEFAULT_MODEL = {
@@ -64,9 +62,16 @@ CLOUD_PARSE_PROVIDERS = ("vlm-run", "mineru", "hardparse")
 # Cloud request timeout (seconds). Generous because large PDFs take time.
 CLOUD_REQUEST_TIMEOUT = 120.0
 
+# Fast connect timeout so unreachable gateways fail fast instead of hanging.
+CLOUD_CONNECT_TIMEOUT = 5.0
+
 # Minimum extracted text length to consider cloud extraction successful.
 # Below this, treat as empty and fall back to local pipeline.
 MIN_CLOUD_TEXT_CHARS = 50
+
+# HTTP status codes that should trigger fallback to the next provider
+# (as opposed to a hard failure that skips remaining providers).
+RETRIABLE_STATUS_CODES = {404, 405, 408, 429, 500, 502, 503, 504}
 
 
 @dataclass
@@ -103,8 +108,14 @@ class CloudParseResult:
 class CloudParseService:
     """Cloud-first file-processing with local fallback.
 
-    Tries cloud providers in order when online and enabled. Falls back to the
-    local pipeline (pdftotext/tesseract) when cloud is unavailable or fails.
+    Tries cloud providers in order when enabled. Falls back to the local
+    pipeline (pdftotext/tesseract) when cloud is unavailable or fails.
+
+    No pre-flight /health probe: free-tier gateways frequently lack one and
+    would return 404/405, causing a false-negative that skips extraction
+    entirely. Instead, we attempt the POST directly and treat connection
+    errors, retriable status codes, and empty responses as signals to advance
+    to the next provider.
 
     The caller is responsible for closing the service (closes the httpx client).
     """
@@ -115,7 +126,10 @@ class CloudParseService:
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=CLOUD_REQUEST_TIMEOUT)
+            timeout = httpx.Timeout(
+                CLOUD_REQUEST_TIMEOUT, connect=CLOUD_CONNECT_TIMEOUT
+            )
+            self._client = httpx.AsyncClient(timeout=timeout)
         return self._client
 
     async def close(self) -> None:
@@ -136,25 +150,6 @@ class CloudParseService:
             return provider
         return "vlm-run"
 
-    async def is_provider_reachable(self, provider: str) -> bool:
-        """Probe a cloud provider's health endpoint (no auth, no side effects)."""
-        health_url = PROVIDER_HEALTH_URLS.get(provider)
-        if not health_url:
-            return False
-        try:
-            client = await self._get_client()
-            resp = await client.get(health_url)
-            return resp.status_code < 400
-        except Exception:  # noqa: BLE001 — network failures mean "not reachable"
-            logger.debug(f"Cloud provider {provider} not reachable at {health_url}")
-            return False
-
-    async def is_available(self) -> bool:
-        """True if cloud is enabled and the configured provider is reachable."""
-        if not self.is_cloud_enabled():
-            return False
-        return await self.is_provider_reachable(self.configured_provider())
-
     # ── Extraction ───────────────────────────────────────────────────────────
 
     async def extract_pdf(
@@ -163,10 +158,15 @@ class CloudParseService:
         page_count: int,
         language: Optional[str] = None,
     ) -> CloudParseResult:
-        """Extract text from a PDF via the configured cloud provider.
+        """Extract text from a PDF via cloud providers, with local fallback.
+
+        Tries providers in priority order (configured first, then others).
+        No pre-flight health probe: each POST is attempted directly, and
+        connection errors, retriable status codes (404/405/429/5xx), and
+        empty responses all advance to the next provider.
 
         Returns a CloudParseResult. On cloud success, fallback_used=False and
-        provider is set. On cloud failure, returns an empty result with
+        provider is set. On total cloud failure, returns an empty result with
         fallback_used=True so the caller knows to use the local pipeline.
         """
         provider = self.configured_provider()
@@ -177,17 +177,26 @@ class CloudParseService:
                 warnings=["cloud_parse_enabled is False — using local pipeline"],
             )
 
-        # Try each provider in priority order (configured first, then others)
+        # Try each provider in priority order (configured first, then others).
+        # No pre-flight health check — we probe via the actual extraction POST.
         providers_to_try = [provider] + [
             p for p in CLOUD_PARSE_PROVIDERS if p != provider
         ]
 
         last_error: Optional[str] = None
         for prov in providers_to_try:
-            if not await self.is_provider_reachable(prov):
-                last_error = f"{prov} not reachable"
-                continue
             try:
+                # Skip base64-encoded providers for large files (RAM guard).
+                if prov == "vlm-run" and os.path.exists(file_path):
+                    file_size = os.path.getsize(file_path)
+                    if file_size > VLM_RUN_MAX_FILE_SIZE:
+                        last_error = (
+                            f"{prov} skipped: file {file_size} bytes > "
+                            f"{VLM_RUN_MAX_FILE_SIZE} bytes base64 limit"
+                        )
+                        logger.debug(last_error)
+                        continue
+
                 result = await self._extract_via_provider(
                     prov, file_path, page_count, language
                 )
@@ -196,7 +205,8 @@ class CloudParseService:
                     result.fallback_used = False
                     logger.info(
                         f"Cloud PDF extraction via {prov}: "
-                        f"{len(result.text)} chars, {result.pages_processed}/{result.pages_total} pages"
+                        f"{len(result.text)} chars, "
+                        f"{result.pages_processed}/{result.pages_total} pages"
                     )
                     return result
                 logger.debug(
@@ -204,6 +214,22 @@ class CloudParseService:
                     f"({len(result.text)} chars < {MIN_CLOUD_TEXT_CHARS})"
                 )
                 last_error = f"{prov} returned insufficient text"
+            except httpx.HTTPStatusError as exc:
+                # Retriable HTTP errors → try next provider.
+                if exc.response.status_code in RETRIABLE_STATUS_CODES:
+                    last_error = f"{prov}: HTTP {exc.response.status_code}"
+                    logger.debug(
+                        f"Cloud provider {prov} returned retriable "
+                        f"HTTP {exc.response.status_code}, trying next"
+                    )
+                    continue
+                # Non-retriable → still try next provider rather than aborting.
+                last_error = f"{prov}: HTTP {exc.response.status_code}"
+                logger.warning(
+                    f"Cloud provider {prov} returned non-retriable "
+                    f"HTTP {exc.response.status_code}: {exc}"
+                )
+                continue
             except Exception as exc:  # noqa: BLE001 — try next provider
                 last_error = f"{prov}: {exc}"
                 logger.warning(f"Cloud PDF extraction via {prov} failed: {exc}")
@@ -248,6 +274,9 @@ class CloudParseService:
         Sends the PDF as a base64 data URL in a chat/completions request.
         VLM Run Gateway routes to an appropriate vision-language model that
         can parse PDFs, tables, and layouts.
+
+        File size is capped at VLM_RUN_MAX_FILE_SIZE by the caller to avoid
+        a ~1.33x base64 RAM spike on 3GB devices.
         """
         client = await self._get_client()
 
@@ -310,6 +339,7 @@ class CloudParseService:
 
         MinerU converts PDFs to Markdown with tables and formulas preserved.
         Endpoint pattern: POST /api/v1/parse with multipart file upload.
+        Files are streamed via httpx `files=` — no base64 RAM spike.
         """
         client = await self._get_client()
 
@@ -347,6 +377,7 @@ class CloudParseService:
 
         hardparse converts PDFs and images to clean Markdown with tables
         and LaTeX. Endpoint: POST /api/v1/parse with multipart upload.
+        Files are streamed via httpx `files=` — no base64 RAM spike.
         """
         client = await self._get_client()
 
@@ -390,22 +421,13 @@ def cloud_result_to_extract_dict(
     Mirrors _ocr_result_to_extract_dict so cloud results flow through the same
     downstream indexing path as local pdftotext/tesseract results.
     """
-    from open_notebook.domain.source import SourceExtraction
+    from open_notebook.graphs.source import _ExtractionOutput
 
-    extraction = SourceExtraction(
+    extraction = _ExtractionOutput(
         content=result.text,
-        source_type=content_type,
+        title="",
         extraction_method=f"cloud:{result.provider or 'unknown'}",
-        pages_processed=result.pages_processed,
-        pages_total=result.pages_total,
-        timed_out_pages=result.timed_out_pages,
-        metadata={
-            "provider": result.provider,
-            "fallback_used": result.fallback_used,
-            "warnings": result.warnings,
-            "file_path": content_state.get("file_path"),
-            "page_count": content_state.get("page_count"),
-        },
+        raw_char_count=len(result.text),
     )
 
     all_warnings = list(warnings) + list(result.warnings)

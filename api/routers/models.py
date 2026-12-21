@@ -408,7 +408,7 @@ async def update_default_models(defaults_data: DefaultModelsResponse):
 @router.get("/processing-flags", response_model=dict)
 async def get_processing_flags():
     """Return the current processing flag configuration.
-    
+
     API keys are NOT returned in the response to prevent leakage.
     Keys can only be set via PUT, never read back via GET.
     """
@@ -428,6 +428,8 @@ async def get_processing_flags():
         "duck_ai_default_model": flags.duck_ai_default_model,
         "ollama_url": flags.ollama_url,
         "ollama_default_model": flags.ollama_default_model,
+        "cloud_parse_enabled": flags.cloud_parse_enabled,
+        "cloud_parse_provider": flags.cloud_parse_provider,
         "session_cloud_local_switching": flags.session_cloud_local_switching,
         "session_auto_compaction_threshold": flags.session_auto_compaction_threshold,
         "session_auto_compaction_hard_limit": flags.session_auto_compaction_hard_limit,
@@ -461,6 +463,8 @@ async def update_processing_flags(flags_data: dict):
 
         scalar_fields = [
             "allow_local_processing",
+            "cloud_parse_enabled",
+            "cloud_parse_provider",
             "deepseek_pc_url",
             "google_ai_mode_url",
             "lightpanda_cdp_url",
@@ -493,11 +497,24 @@ async def update_processing_flags(flags_data: dict):
                 value = flags_data[field]
                 if value is None:
                     setattr(flags, field, None)
-                elif field in ("session_auto_compaction_threshold", "session_auto_compaction_hard_limit"):
+                elif field in (
+                    "session_auto_compaction_threshold",
+                    "session_auto_compaction_hard_limit",
+                ):
                     setattr(flags, field, float(value))
                 elif field == "session_high_priority_timeout_days":
                     setattr(flags, field, int(value))
-                elif field in ("allow_local_processing", "session_cloud_local_switching", "session_lazy_load_enabled", "sync_auto_sync", "sync_userspace_only", "sync_notebooks", "sync_sessions", "sync_analytics_enabled"):
+                elif field in (
+                    "allow_local_processing",
+                    "cloud_parse_enabled",
+                    "session_cloud_local_switching",
+                    "session_lazy_load_enabled",
+                    "sync_auto_sync",
+                    "sync_userspace_only",
+                    "sync_notebooks",
+                    "sync_sessions",
+                    "sync_analytics_enabled",
+                ):
                     setattr(flags, field, bool(value))
                 else:
                     setattr(flags, field, str(value))
@@ -621,6 +638,7 @@ async def list_ollama_models():
     """List available Ollama models from the local server."""
     try:
         from open_notebook.services.ollama_provider import ollama_provider
+
         models = await ollama_provider.list_models()
         return {"models": models}
     except Exception as e:
