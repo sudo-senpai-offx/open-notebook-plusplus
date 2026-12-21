@@ -142,17 +142,17 @@ class DeepSeekWebProvider(BaseProvider):
 
     # ── Single-account session tracking ──────────────────────────────────
 
-    def _get_session_state(self, notebook_id: Optional[str]) -> Dict[str, Any]:
-        """Return (creating if needed) the single-account session state for a notebook."""
-        if not notebook_id:
-            notebook_id = "__default__"
-        if notebook_id not in self._session_state:
-            self._session_state[notebook_id] = {
+    def _get_session_state(self, session_id: Optional[str]) -> Dict[str, Any]:
+        """Return (creating if needed) the single-account session state for a chat session."""
+        if not session_id:
+            session_id = "__default__"
+        if session_id not in self._session_state:
+            self._session_state[session_id] = {
                 "chat_session_id": None,
                 "last_used_at": None,
                 "cooldown_until": None,
             }
-        return self._session_state[notebook_id]
+        return self._session_state[session_id]
 
     def _is_locked(self, session_state: Dict[str, Any]) -> bool:
         """True if the single thread has been idle >160h (7-day lock guard)."""
@@ -202,7 +202,7 @@ class DeepSeekWebProvider(BaseProvider):
         Returns the result of the final ACK turn (ok=True if all ACKs
         succeeded).
         """
-        session_state = self._get_session_state(notebook_id)
+        session_state = self._get_session_state(session_id)
         chat_session_id = session_id or session_state["chat_session_id"]
 
         flags = await ProcessingFlags.get_instance()
@@ -314,7 +314,7 @@ class DeepSeekWebProvider(BaseProvider):
         flags = await ProcessingFlags.get_instance()
         self._configure_from_flags(flags)
 
-        session_state = self._get_session_state(notebook_id)
+        session_state = self._get_session_state(session_id)
 
         # ── Daily quota cooldown guard ─────────────────────────────────
         if self._is_in_cooldown(session_state):
@@ -357,6 +357,13 @@ class DeepSeekWebProvider(BaseProvider):
             logger.info(
                 "DeepSeek-web thread idle >160h — respawning fresh chat session."
             )
+            # Prime Turn 1 with hierarchical_summary so the fresh session
+            # doesn't lose summarized context from prior conversation.
+            if hierarchical_summary:
+                message = (
+                    f"Conversation History (compacted):\n{hierarchical_summary}\n\n"
+                    f"User Query: {message}"
+                )
             chat_session_id = None  # Force a new session to be created
             session_state["chat_session_id"] = None
 

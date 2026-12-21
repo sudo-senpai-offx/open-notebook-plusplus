@@ -1046,7 +1046,7 @@ async def execute_chat(request: ExecuteChatRequest):
                         # Upload to deepseek-web so the model can reference
                         # the file directly (covers binary files too).
                         try:
-                            file_id = attach_provider.upload_attachment(file_path)
+                            file_id = await attach_provider.upload_attachment(file_path)
                             if file_id:
                                 ref_file_ids.append(file_id)
                                 logger.info(
@@ -1698,7 +1698,7 @@ async def edit_chat_message(
                     if path.exists() and path.is_file():
                         # Upload to deepseek-web for ref_file_ids
                         try:
-                            file_id = attach_provider.upload_attachment(file_path)
+                            file_id = await attach_provider.upload_attachment(file_path)
                             if file_id:
                                 ref_file_ids.append(file_id)
                         except Exception:
@@ -1864,13 +1864,6 @@ async def edit_chat_message(
             logger.warning(f"Could not persist chat messages: {exc}")
 
         messages_out = extract_chat_messages(turn_messages)
-
-        return EditMessageResponse(
-            session_id=session_id,
-            messages=messages_out,
-            edit_count=new_edit_count,
-            continuations_deleted=continuations_deleted,
-        )
 
         # Record assistant turn in session continuity (source of truth).
         await session_continuity_service.add_turn(

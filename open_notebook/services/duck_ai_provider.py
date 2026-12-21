@@ -273,6 +273,8 @@ class DuckAIProvider(BaseProvider):
                         ref_file_ids=ref_file_ids,
                         timeout=timeout,
                         model=None,  # Force rotation to next healthy bucket
+                        hierarchical_summary=hierarchical_summary,
+                        session_ttl_hours=session_ttl_hours,
                     )
                 # Non-rate-limit error — try the wrapper fallback below.
 
@@ -325,6 +327,8 @@ class DuckAIProvider(BaseProvider):
                         ref_file_ids=ref_file_ids,
                         timeout=timeout,
                         model=None,  # Force rotation
+                        hierarchical_summary=hierarchical_summary,
+                        session_ttl_hours=session_ttl_hours,
                     )
 
                 return ProviderSendResult(
