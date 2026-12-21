@@ -327,7 +327,7 @@ mkdir -p ~/.config/open-notebook
 # Replace any existing api.env with current values (same as `> file` but sets permissions)
 install -m 0600 /dev/null ~/.config/open-notebook/api.env
 cat >> ~/.config/open-notebook/api.env << 'EOF'
-OPEN_NOTEBOOK_ENCRYPTION_KEY=<any-secret-string>
+OPEN_NOTEBOOK_ENCRYPTION_KEY=<paste-the-key-from-above>
 OPEN_NOTEBOOK_WHISPER_MODEL=ggml-tiny-q5_1.bin
 NVIDIA_API_KEY=<your-nvidia-key>
 GROQ_API_KEY=<your-groq-key>
@@ -409,6 +409,7 @@ curl -X POST http://localhost:5055/api/sources \
 | tesseract | `which tesseract` | Path found |
 | pdftoppm | `which pdftoppm` | Path found |
 | ffmpeg | `which ffmpeg` | Path found |
+| Cloud parse | `GET http://localhost:5055/api/processing-flags` | `cloud_parse_enabled: true`, `cloud_parse_provider: vlm-run` |
 
 ---
 
@@ -439,6 +440,7 @@ curl -X POST http://localhost:5055/api/sources \
 | llama3.2:1b Q2_K | Ollama pull | ~580MB |
 | tesseract + poppler-utils | apt/pkg package | ~50MB |
 | ffmpeg | apt/pkg package | ~50MB |
+| Cloud parse (VLM Run / MinerU / hardparse) | HTTP-only, no install | 0MB |
 | ON++ (Python + deps) | `uv sync` | ~200MB |
 | **Total** | | **~1.1GB** |
 

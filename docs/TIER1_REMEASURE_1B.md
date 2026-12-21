@@ -282,3 +282,5 @@ ollama list | grep smollm2     # confirms actual tag
 ```
 
 If the tags differ from `qwen2.5:0.5b` / `smollm2:360m`, update `FALLBACK_MODELS` in the script before running on hardware. Don't guess — this is the same trap as `llama3.2:1b-q2_k` vs `llama3.2:1b-instruct-q2_k` from earlier turns.
+
+**Already verified in code:** The Ollama default model tag `llama3.2:1b-instruct-q2_k` is hardcoded in `open_notebook/ai/providers.py` (PROVIDER_OLLAMA entry, `default_model="llama3.2:1b-instruct-q2_k"`) and used as the fallback default in `api/routers/chat.py` Phase 2 (`ollama_model = "llama3.2:1b-instruct-q2_k"` unless user explicitly requested Ollama model). No code change needed — this tag is already locked in across the codebase.

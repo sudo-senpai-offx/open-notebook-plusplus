@@ -100,7 +100,7 @@
 | 5. Probe-when-idle | ✅ Implemented | `_scan_once()` queries due jobs first; `if not due_jobs: return` skips probe |
 | 6. Multi-worker safety | ✅ Default 1 worker | Procfile uses `uvicorn api.main:app` no `--workers` flag; CAS prevents double-runs |
 | 7. Dead-letter path (24 failures) | ✅ VERIFIED | Job with retry_count=24 escalated to dead_letter_cloud_unavailable via scanner. API log: "Cloud resume: job pending_job:dead_letter_test escalated to dead_letter after 24 attempts". SurRealDB confirmed status = dead_letter_cloud_unavailable with error message. |
-| 8. local_fallback_by_feature | ✅ Grep verified | Defined in `ProcessingFlags`, used in `cloud_local_fallback.py` only |
+| 8. local_fallback_by_feature | ✅ Grep verified | Defined in `ProcessingFlags`, used in `api/routers/chat.py` Phase 2 Ollama fallback (per-feature opt-out gates local fallback) |
 
 ### E2E Test Details
 
@@ -170,6 +170,7 @@ With the command submission fix, the background pipeline can now receive jobs. H
 | Text (PDF/DOCX/PPTX → MD via Docling) | ✅ Works | Requires Docling installed |
 | Audio (whisper STT → MD) | ✅ Works | Via stt_service, depends on whisper-cli |
 | Images (OCR + caption) | ✅ Works | OCR wired to existing tesseract wrapper; captioning via NVIDIA Nemotron-3.5-Super-VL-120B-A12B through NIM `/v1/chat/completions` (base64 data-URL content blocks). Zero local model footprint — no SmolVLM required on 3GB target. Requires `tesseract` + `pdftoppm` system binaries (`apt install tesseract-ocr poppler-utils`) — verified working on dev machine for images and multi-page PDFs. Requires `PreprocessSettings.image = True` (defaults to `False`); enable in Settings → Context Preprocessor. |
+| Cloud PDF offload (Finding 6) | ✅ Implemented | `open_notebook/preprocess/tools/cloud_parse.py` — Cloud-first PDF/table/layout extraction via VLM Run Gateway, MinerU, or hardparse (no API key, per-IP free tier). Tries cloud first when online, falls back to local pdftotext/tesseract pipeline when offline. Saves ~150MB transient RAM on 3GB devices. Controlled by `cloud_parse_enabled` / `cloud_parse_provider` ProcessingFlags. Integrated into `_dispatch_extract` PDF path (tried after PyMuPDF fails, before local binaries). |
 | Video (STT only) | ⚠️ Partial | Audio transcribed via STT; **no visual frame analysis, no frame summarization** |
 | Diagrams/Flowcharts | ❌ Missing | Not implemented anywhere |
 | Customizable transcript per message | ❌ Missing | No feature to select which transcripts to feed per message |
@@ -330,7 +331,7 @@ Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookiel
    - New thread: `button[aria-label="New thread"]` (replaces non-existent Temporary Thread toggle)
    - Response container: `[role="article"], main article` (**ASSUMED** — carried over from review, not verified against live AI Mode DOM)
 
-2. ✅ **Updated `open_notebook/services/google_ai_mode_provider.py`** — fixed 6 bugs:
+2. ✅ **Updated `open_notebook/services/google_ai_mode_provider.py`** — fixed 6 bugs (session 1cda5a48):
 
    | Bug | Fix |
    |-----|-----|
@@ -342,6 +343,15 @@ Confirmed: Google AI Mode works in **Chrome incognito** — accountless, cookiel
    | `session.markdown()` too broad | `evaluate` returns just `response_element.innerText` — no nav/footer chrome |
    | History updated before empty-check | Moved after the empty-response check |
    | `repr()` in `_detect_captcha`/`_activate_temporary_thread` | `json.dumps()` in both |
+
+   **Additional fixes (1cda5a48):**
+
+   | Bug | Fix |
+   |-----|-----|
+   | ImportError handler unreachable | `from lightpanda.browser import Browser` moved inside `try:` block; error message corrected to `lightpanda-py` package name |
+   | `cdp_url` dead — spawn per-request | `lightpanda_cdp_url` flag gates whether CDP path is attempted; Lightpanda spawned per-request (spawn model, no persistent CDP server required). Error message corrected to `lightpanda-py` package name. |
+   | Rolling compaction never fires | Default `session_ttl_hours=4h` in `_compact_rolling_history()` when caller doesn't supply it. `hierarchical_summary` plumbed through `chat.py → BaseProvider.send_message → _send_message_impl → all providers → _compact_rolling_history`. |
+   | Session state keyed by notebook, not session | `_get_session_state()` keyed by `session_id` instead of `notebook_id` — two chat sessions on the same notebook no longer share provider history. Same fix applied to `deepseek_web_provider.py`. |
 
 3. ⏳ **Test against Lightpanda CDP** — BLOCKED by `udm=50` strip (tested and confirmed). Lightpanda navigation to `https://www.google.com/search?q=hello&udm=50` strips `udm=50` from `location.href`, serving regular Google search instead of AI Mode UI. `location.href` becomes `https://www.google.com/search?q=hello&sei=...` — Google redirects away from AI Mode. This is Google automation detection or unauthenticated AI Mode unavailability. **The browser path is dead regardless of selector correctness.**
 
