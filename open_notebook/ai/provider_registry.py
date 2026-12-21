@@ -163,7 +163,7 @@ async def initialize_providers() -> None:
         PROVIDER_GROQ,
         groq_config.default_model or "openai/gpt-oss-120b",
         groq_config.rate_limit_requests,
-        850,
+        1000,
     )
     logger.info("Registered provider: groq")
 
@@ -174,7 +174,7 @@ async def initialize_providers() -> None:
         PROVIDER_NVIDIA,
         nvidia_config.default_model or "nvidia/nemotron-3.5-super-vl-120b-a12b",
         nvidia_config.rate_limit_requests,
-        500,
+        999999,  # NVIDIA NIM has no per-day limit (unlimited)
     )
     logger.info("Registered provider: nvidia")
 
@@ -185,7 +185,7 @@ async def initialize_providers() -> None:
         PROVIDER_OPENROUTER,
         openrouter_config.default_model or "openai/gpt-oss-20b",
         openrouter_config.rate_limit_requests,
-        42,
+        50,
     )
     logger.info("Registered provider: openrouter")
 
@@ -207,7 +207,7 @@ async def initialize_providers() -> None:
         PROVIDER_CLOUDFLARE_WORKERS,
         cf_config.default_model or "@cf/meta/llama-3.1-8b-instruct",
         cf_config.rate_limit_requests,
-        86400,
+        10000,  # Cloudflare: ~10,000 Neurons/day free tier
     )
     logger.info("Registered provider: cloudflare-workers")
 

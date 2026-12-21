@@ -22,7 +22,16 @@ from api.credentials_service import check_env_configured
 from api.models import ProviderInfoResponse
 from open_notebook.ai.models import ProcessingFlags
 from open_notebook.ai.provider_registry import get_provider_registry
-from open_notebook.ai.providers import PROVIDER_DEEPSEEK_WEB, PROVIDERS
+from open_notebook.ai.providers import (
+    PROVIDER_AI_HORDE,
+    PROVIDER_BLOCKRUN,
+    PROVIDER_DEEPSEEK_WEB,
+    PROVIDER_KILO,
+    PROVIDER_MEGANOVA,
+    PROVIDER_OVHCLOUD,
+    PROVIDER_POLLINATIONS,
+    PROVIDERS,
+)
 from open_notebook.ai.routing import (
     rate_limit_state,
 )
@@ -38,6 +47,8 @@ FLAG_FIELD_MAP = {
     "groq": "groq_api_key",
     "nvidia": "nvidia_api_key",
     "openrouter": "openrouter_api_key",
+    "gemini": "gemini_api_key",
+    "cloudflare-workers": "cloudflare_api_key",
 }
 
 
@@ -50,7 +61,9 @@ async def list_providers():
         env_configured = check_env_configured(spec.provider_id)
         # New providers store keys in ProcessingFlags, not env vars
         if not env_configured and spec.provider_id in FLAG_FIELD_MAP:
-            env_configured = bool(getattr(flags, FLAG_FIELD_MAP[spec.provider_id], None))
+            env_configured = bool(
+                getattr(flags, FLAG_FIELD_MAP[spec.provider_id], None)
+            )
         results.append(
             ProviderInfoResponse(
                 name=spec.provider_id,
@@ -76,20 +89,30 @@ async def provider_status():
 
     for provider_id in [
         PROVIDER_DEEPSEEK_WEB,
+        PROVIDER_OVHCLOUD,
+        PROVIDER_KILO,
+        PROVIDER_BLOCKRUN,
+        PROVIDER_AI_HORDE,
+        PROVIDER_POLLINATIONS,
+        PROVIDER_MEGANOVA,
         "google-ai-mode",
         "duck-ai",
         "ollama",
         "groq",
         "nvidia",
         "openrouter",
+        "gemini",
+        "cloudflare-workers",
     ]:
         provider = registry.get(provider_id)
         if provider is None:
-            results.append({
-                "provider_id": provider_id,
-                "available": False,
-                "error": "Provider not registered",
-            })
+            results.append(
+                {
+                    "provider_id": provider_id,
+                    "available": False,
+                    "error": "Provider not registered",
+                }
+            )
             continue
 
         try:
@@ -108,10 +131,12 @@ async def provider_status():
         # Add provider-specific diagnostics
         if provider_id == PROVIDER_DEEPSEEK_WEB:
             from open_notebook.ai.models import ProcessingFlags
+
             flags = await ProcessingFlags.get_instance()
             from open_notebook.services.deepseek_direct_service import (
                 pow_solver_available,
             )
+
             result["diagnostics"] = {
                 "has_session_id": bool(flags.deepseek_ds_session_id),
                 "has_authorization_token": bool(flags.deepseek_authorization_token),
@@ -119,13 +144,16 @@ async def provider_status():
             }
         elif provider_id == "google-ai-mode":
             from open_notebook.ai.models import ProcessingFlags
+
             flags = await ProcessingFlags.get_instance()
             result["diagnostics"] = {
+                "has_lightpanda_cdp_url": bool(flags.lightpanda_cdp_url),
                 "has_wrapper_url": bool(flags.google_ai_mode_url),
                 "has_api_key": bool(flags.gemini_api_key),
             }
         elif provider_id == "duck-ai":
             import importlib.util
+
             p2d_available = (
                 importlib.util.find_spec("p2d_duck") is not None
                 or importlib.util.find_spec("duck_ai") is not None
@@ -134,6 +162,7 @@ async def provider_status():
                 "p2d_duck_installed": p2d_available,
             }
             from open_notebook.ai.models import ProcessingFlags
+
             flags = await ProcessingFlags.get_instance()
             result["diagnostics"]["has_duck_ai_url"] = bool(flags.duck_ai_url)
 
