@@ -202,7 +202,7 @@ class DeepSeekWebProvider(BaseProvider):
         Returns the result of the final ACK turn (ok=True if all ACKs
         succeeded).
         """
-        session_state = self._get_session_state(session_id)
+        session_state = self._get_session_state(session_id or notebook_id)
         chat_session_id = session_id or session_state["chat_session_id"]
 
         flags = await ProcessingFlags.get_instance()
@@ -314,7 +314,7 @@ class DeepSeekWebProvider(BaseProvider):
         flags = await ProcessingFlags.get_instance()
         self._configure_from_flags(flags)
 
-        session_state = self._get_session_state(session_id)
+        session_state = self._get_session_state(session_id or notebook_id)
 
         # ── Daily quota cooldown guard ─────────────────────────────────
         if self._is_in_cooldown(session_state):
