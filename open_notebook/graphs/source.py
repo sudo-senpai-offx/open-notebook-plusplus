@@ -16,55 +16,64 @@ from langgraph.types import Send
 from loguru import logger
 from typing_extensions import Annotated, TypedDict
 
-from open_notebook.ai.models import Model, ModelManager
+from open_notebook.ai.models import Model, ModelManager, ProcessingFlags
+from open_notebook.database.repository import ensure_record_id, repo_insert, repo_query
 from open_notebook.domain.content_settings import ContentSettings
 from open_notebook.domain.notebook import Asset, Source
 from open_notebook.domain.transformation import Transformation
-from open_notebook.exceptions import NotFoundError, PaddleOCREmpty, PaddleOCRFailed, PaddleOCRUnavailable
+from open_notebook.exceptions import (
+    NotFoundError,
+    PaddleOCREmpty,
+    PaddleOCRFailed,
+    PaddleOCRUnavailable,
+)
 from open_notebook.graphs.transformation import graph as transform_graph
-from open_notebook.storage.blobs import unlink_if_unreferenced
-from open_notebook.utils.job_control import (
-    get_current_command_id,
-    raise_if_cancelled,
-    report_progress_record,
+from open_notebook.preprocess.canonical import (
+    canonicalize_text,
 )
-from open_notebook.database.repository import ensure_record_id, repo_insert, repo_query
-from open_notebook.retrieval.fts5_index import FTS5Index
-from open_notebook.scheduler.dispatcher import _ollama_blocked
-from open_notebook.scheduler.residency import HttpOllamaResidency
-from open_notebook.utils.runtime_capabilities import (
-    docling_available,
-    engine_runtime_missing,
+from open_notebook.preprocess.capabilities import (
+    has_capability,
+    require_capability,
 )
-from open_notebook.utils.retry_classification import should_retry
+from open_notebook.preprocess.tools.cloud_parse import (
+    CloudParseService,
+    cloud_result_to_extract_dict,
+)
+from open_notebook.preprocess.tools.docx import extract_docx
+from open_notebook.preprocess.tools.epub import extract_epub
+from open_notebook.preprocess.tools.paddleocr import extract_paddleocr
+from open_notebook.preprocess.tools.pandoc import convert_document
 from open_notebook.preprocess.tools.pdf import extract_pdf
 from open_notebook.preprocess.tools.pdf_native import extract_pdf_native
-from open_notebook.preprocess.tools.pandoc import convert_document
-from open_notebook.preprocess.tools.text_native import extract_text_native
-from open_notebook.preprocess.tools.trafilatura import (
-    EXTRACTION_QUALITY_THRESHOLD,
-    extract_html,
-)
+from open_notebook.preprocess.tools.pptx import extract_pptx
 from open_notebook.preprocess.tools.ssconvert import (
     convert_spreadsheet,
     is_csv,
     is_spreadsheet,
     read_csv_native,
 )
-from open_notebook.preprocess.tools.tesseract import extract_ocr
-from open_notebook.preprocess.tools.docx import extract_docx
-from open_notebook.preprocess.tools.pptx import extract_pptx
-from open_notebook.preprocess.tools.epub import extract_epub
-from open_notebook.preprocess.tools.paddleocr import extract_paddleocr
 from open_notebook.preprocess.tools.stt import resolve_model_path, transcribe_audio
-from open_notebook.preprocess.capabilities import (
-    ALL_CAPABILITIES,
-    CapabilityStatus,
-    has_capability,
-    require_capability,
+from open_notebook.preprocess.tools.tesseract import extract_ocr
+from open_notebook.preprocess.tools.text_native import extract_text_native
+from open_notebook.preprocess.tools.trafilatura import (
+    EXTRACTION_QUALITY_THRESHOLD,
+    extract_html,
 )
-from open_notebook.preprocess.canonical import canonicalize_text, canonical_artifact_entry
+from open_notebook.retrieval.fts5_index import FTS5Index
+from open_notebook.scheduler.dispatcher import _ollama_blocked
+from open_notebook.scheduler.residency import HttpOllamaResidency
+from open_notebook.storage.blobs import unlink_if_unreferenced
 from open_notebook.utils.chunking import chunk_text_with_coords, detect_content_type
+from open_notebook.utils.job_control import (
+    get_current_command_id,
+    raise_if_cancelled,
+    report_progress_record,
+)
+from open_notebook.utils.retry_classification import should_retry
+from open_notebook.utils.runtime_capabilities import (
+    docling_available,
+    engine_runtime_missing,
+)
 
 # content-core >= 2.1 disables its own Loguru logging for library consumers.
 # Both the API and the worker import this module before extracting anything,
@@ -158,40 +167,51 @@ class TransformationState(TypedDict):
 # rather than restarting from ingest.
 # =====================================================================
 
+
 class Source7StageState(TypedDict, total=False):
     # ── Input (set by the caller) ──────────────────────────────────
-    content_state: Dict[str, Any]        # url / file_path / content / delete_source
-    source_id: str                        # existing Source record id
-    notebook_ids: List[str]               # notebooks to associate
+    content_state: Dict[str, Any]  # url / file_path / content / delete_source
+    source_id: str  # existing Source record id
+    notebook_ids: List[str]  # notebooks to associate
     apply_transformations: List[Transformation]  # transformations to run after indexing
-    embed: bool                           # whether to embed after indexing
+    embed: bool  # whether to embed after indexing
 
     # ── Stage outputs (written by each stage, read by later ones) ──
-    source: Source                        # loaded / updated Source record
-    content_type: str                     # "media" | "text" | "pdf" | "url" | "spreadsheet" | "csv" | "image" | "html"
-    lane: str                             # "instant" | "heavy" — determines stage timeout
-    route_reason: str                     # why this route was chosen
-    page_type: str | None                 # article/forum/product/collection/listing/documentation/service (rs-trafilatura)
-    extraction_quality: float             # 0.0-1.0 extraction quality predictor (rs-trafilatura)
+    source: Source  # loaded / updated Source record
+    content_type: str  # "media" | "text" | "pdf" | "url" | "spreadsheet" | "csv" | "image" | "html"
+    lane: str  # "instant" | "heavy" — determines stage timeout
+    route_reason: str  # why this route was chosen
+    page_type: (
+        str | None
+    )  # article/forum/product/collection/listing/documentation/service (rs-trafilatura)
+    extraction_quality: float  # 0.0-1.0 extraction quality predictor (rs-trafilatura)
     classification_confidence: float | None  # confidence in page-type classification
-    extraction: ExtractionOutput          # content-core result (stage 3: extract)
-    normalized_text: str                  # cleaned text (stage 4: normalize)
-    canonical_text: str                   # canonical Markdown (stage 4.5: canonicalize)
-    chunks: List[str]                     # text chunks (stage 5: chunk)
-    chunk_infos: List[Dict[str, Any]]     # chunk coordinates/meta (stage 5: chunk)
-    embeddings: List[List[float]]         # embedding vectors (stage 6: embed)
-    embedded_count: int                   # number of embeddings stored (stage 7: index)
-    insights_created: int                 # transformations run (stage 7: index)
+    extraction: ExtractionOutput  # content-core result (stage 3: extract)
+    normalized_text: str  # cleaned text (stage 4: normalize)
+    canonical_text: str  # canonical Markdown (stage 4.5: canonicalize)
+    chunks: List[str]  # text chunks (stage 5: chunk)
+    chunk_infos: List[Dict[str, Any]]  # chunk coordinates/meta (stage 5: chunk)
+    embeddings: List[List[float]]  # embedding vectors (stage 6: embed)
+    embedded_count: int  # number of embeddings stored (stage 7: index)
+    insights_created: int  # transformations run (stage 7: index)
 
     # ── Control / observability ────────────────────────────────────
-    stage: str                            # last completed stage name
-    errors: Annotated[list[str], operator.add]  # non-fatal errors accumulated across stages
-    skipped: List[str]                    # stages skipped (e.g. embed when embed=False)
-    warnings: List[str]                   # extraction warnings carried to index_stage for persistence
-    timed_out_pages: List[int]            # page/segment indices that timed out, carried to index_stage
-    av_extract: Optional[Dict[str, Any]] = None  # AV-extract data (coverage, model, webvtt, frames) carried to index_stage
+    stage: str  # last completed stage name
+    errors: Annotated[
+        list[str], operator.add
+    ]  # non-fatal errors accumulated across stages
+    skipped: List[str]  # stages skipped (e.g. embed when embed=False)
+    warnings: List[str]  # extraction warnings carried to index_stage for persistence
+    timed_out_pages: List[
+        int
+    ]  # page/segment indices that timed out, carried to index_stage
+    av_extract: Optional[Dict[str, Any]] = (
+        None  # AV-extract data (coverage, model, webvtt, frames) carried to index_stage
+    )
     raw_char_count: Optional[int] = None  # raw character count from extract_stage
-    source_status: Optional[str] = None  # "no_frames" for silent video with no audio/no OCR; set by extract_stage, read by _extract_heavy_route and index_stage
+    source_status: Optional[str] = (
+        None  # "no_frames" for silent video with no audio/no OCR; set by extract_stage, read by _extract_heavy_route and index_stage
+    )
 
 
 def _usable_engine(engine: str, kind: str) -> str:
@@ -823,10 +843,32 @@ def _is_audio(file_path: str | None) -> bool:
 # Covered: Tamil, Malay, Chinese, Japanese, Korean, Thai, Arabic, Hindi,
 # Bengali, Telugu, Malayalam, Kannada, Gujarati, Punjabi, Urdu, Nepali,
 # Sinhala, Burmese, Khmer, Lao.
-NON_LATIN_LANGUAGE_CODES = frozenset({
-    "ta", "ms", "zh", "zh-cn", "zh-tw", "ja", "ko", "th", "ar", "hi",
-    "bn", "te", "ml", "kn", "gu", "pa", "ur", "ne", "si", "my", "km", "lo",
-})
+NON_LATIN_LANGUAGE_CODES = frozenset(
+    {
+        "ta",
+        "ms",
+        "zh",
+        "zh-cn",
+        "zh-tw",
+        "ja",
+        "ko",
+        "th",
+        "ar",
+        "hi",
+        "bn",
+        "te",
+        "ml",
+        "kn",
+        "gu",
+        "pa",
+        "ur",
+        "ne",
+        "si",
+        "my",
+        "km",
+        "lo",
+    }
+)
 
 
 def should_use_paddleocr(language: str | None) -> bool:
@@ -1165,6 +1207,7 @@ async def transform_content(state: TransformationState) -> Optional[dict]:
 # or called individually for testing / partial re-runs.
 # =====================================================================
 
+
 async def ingest_stage(state: Source7StageState) -> dict:
     """Stage 1: Ingest — validate input, load the Source record.
 
@@ -1176,7 +1219,9 @@ async def ingest_stage(state: Source7StageState) -> dict:
     from open_notebook.database.repository import ensure_record_id
 
     cmd_id = get_current_command_id()
-    logger.info(f"ingest_stage CALLED: state keys={list(state.keys()) if state else None}")
+    logger.info(
+        f"ingest_stage CALLED: state keys={list(state.keys()) if state else None}"
+    )
     await report_progress_record(cmd_id, progress=5, stage="ingest")
     await raise_if_cancelled(cmd_id)
 
@@ -1223,7 +1268,9 @@ async def route_stage(state: Source7StageState) -> dict:
     "heavy" = 1800s (OCR/STT backstop).
     """
     cmd_id = get_current_command_id()
-    logger.info(f"route_stage CALLED: state keys={list(state.keys()) if state else None}")
+    logger.info(
+        f"route_stage CALLED: state keys={list(state.keys()) if state else None}"
+    )
     await report_progress_record(cmd_id, progress=15, stage="route")
     await raise_if_cancelled(cmd_id)
 
@@ -1265,8 +1312,7 @@ async def route_stage(state: Source7StageState) -> dict:
         source.extraction_method = "whisper"
 
         logger.info(
-            f"route_stage VIDEO: file_path={file_path}, "
-            f"content_type=video, lane={lane}"
+            f"route_stage VIDEO: file_path={file_path}, content_type=video, lane={lane}"
         )
 
         return {
@@ -1328,9 +1374,10 @@ async def route_stage(state: Source7StageState) -> dict:
                     "Set the source's language field (two-letter code, e.g. "
                     "'en', 'zh', 'ja', 'ta') before processing."
                 )
-            route_reason = (
-                f"media file detected by magic bytes"
-                + (f" ({duration:.0f}s, language will be auto-detected)" if duration else "")
+            route_reason = f"media file detected by magic bytes" + (
+                f" ({duration:.0f}s, language will be auto-detected)"
+                if duration
+                else ""
             )
         else:
             route_reason = f"media file detected by magic bytes (language={language})"
@@ -1448,7 +1495,9 @@ async def extract_stage(state: Source7StageState) -> dict:
     url = content_state.get("url") or ""
 
     # Conditional stage timeout: heavy lane (OCR/STT) → 1800s, instant → 300s.
-    effective_timeout = STAGE_TIMEOUT_HEAVY if lane == "heavy" else STAGE_TIMEOUT_EXTRACT
+    effective_timeout = (
+        STAGE_TIMEOUT_HEAVY if lane == "heavy" else STAGE_TIMEOUT_EXTRACT
+    )
 
     # Retry loop with transient/permanent classification.
     # Transient errors (timeout, connection reset, 502/503/504) are retried
@@ -1477,9 +1526,7 @@ async def extract_stage(state: Source7StageState) -> dict:
             )
             break  # success
         except asyncio.TimeoutError as exc:
-            should, delay = should_retry(
-                exc, attempt, max_attempts=max_attempts
-            )
+            should, delay = should_retry(exc, attempt, max_attempts=max_attempts)
             if not should:
                 errors.append(
                     f"extract: timeout after {effective_timeout}s ({lane} lane)"
@@ -1499,9 +1546,7 @@ async def extract_stage(state: Source7StageState) -> dict:
             await asyncio.sleep(delay)
             continue
         except Exception as exc:  # noqa: BLE001 - capture for compensation
-            should, delay = should_retry(
-                exc, attempt, max_attempts=max_attempts
-            )
+            should, delay = should_retry(exc, attempt, max_attempts=max_attempts)
             if not should:
                 errors.append(f"extract: wrapper error: {exc}")
                 return {
@@ -1550,7 +1595,10 @@ async def _dispatch_extract(
     ``warnings`` and ``timed_out_pages`` are accumulated across helpers and
     returned so index_stage can persist them on the Source record.
     """
-    print(f"DEBUG_DISPATCH_START: content_type={content_type!r}, file_path={file_path}", flush=True)    # ── PDF → PyMuPDF (Phase 1, primary); pdftotext fallback; scanned PDF → tesseract OCR ──
+    print(
+        f"DEBUG_DISPATCH_START: content_type={content_type!r}, file_path={file_path}",
+        flush=True,
+    )  # ── PDF → PyMuPDF (Phase 1, primary); pdftotext fallback; scanned PDF → tesseract OCR ──
     if content_type == "pdf" and file_path:
         # Try PyMuPDF first (Phase 1 native extractor).
         result = await _extract_pdf_native_stage(
@@ -1559,15 +1607,56 @@ async def _dispatch_extract(
         extraction = result.get("extraction")
         if extraction and extraction.content and len(extraction.content.strip()) >= 50:
             return result
-        # PyMuPDF returned little/no text → scanned PDF, use tesseract OCR.
+        # PyMuPDF returned little/no text → scanned PDF or image-heavy PDF.
+        # Try cloud-first offload before falling back to local binaries
+        # (pdftotext/tesseract), which cost ~150MB transient RAM on 3GB devices.
+        flags = await ProcessingFlags.get_instance()
+        cloud_service = CloudParseService(flags)
+        try:
+            if await cloud_service.is_available():
+                page_count = content_state.get("page_count") or 1
+                language = content_state.get("language") or ""
+                cloud_result = await cloud_service.extract_pdf(
+                    file_path, int(page_count), language or None
+                )
+                if cloud_result.text.strip():
+                    return cloud_result_to_extract_dict(
+                        state,
+                        cmd_id,
+                        errors,
+                        warnings,
+                        timed_out_pages,
+                        cloud_result,
+                        "pdf",
+                        content_state,
+                    )
+                logger.debug(
+                    "Cloud parse returned empty text — falling back to local pipeline"
+                )
+        except Exception as exc:  # noqa: BLE001 — cloud failure must not block local
+            logger.warning(f"Cloud parse failed, falling back to local pipeline: {exc}")
+        finally:
+            await cloud_service.close()
+
+        # ── Local fallback: pdftotext / tesseract OCR ──
         if not has_capability("tesseract") or not has_capability("pdftoppm"):
             # Fall back to pdftotext if PyMuPDF produced nothing useful.
             if has_capability("pdftotext"):
                 result = await _extract_pdf_stage(
-                    state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state
+                    state,
+                    cmd_id,
+                    errors,
+                    warnings,
+                    timed_out_pages,
+                    file_path,
+                    content_state,
                 )
                 extraction = result.get("extraction")
-                if extraction and extraction.content and len(extraction.content.strip()) >= 50:
+                if (
+                    extraction
+                    and extraction.content
+                    and len(extraction.content.strip()) >= 50
+                ):
                     return result
             raise ValueError(
                 "OCR is not installed. Install tesseract (and poppler for "
@@ -1587,9 +1676,7 @@ async def _dispatch_extract(
                     language=language,
                 )
             except (PaddleOCRUnavailable, PaddleOCRFailed, PaddleOCREmpty) as e:
-                logger.warning(
-                    f"PaddleOCR failed, falling back to tesseract: {e}"
-                )
+                logger.warning(f"PaddleOCR failed, falling back to tesseract: {e}")
                 warnings.append(
                     "PaddleOCR unavailable for non-Latin language — "
                     "quality may be poor. Install paddleocr for better OCR: "
@@ -1660,9 +1747,7 @@ async def _dispatch_extract(
                     language=language,
                 )
             except (PaddleOCRUnavailable, PaddleOCRFailed, PaddleOCREmpty) as e:
-                logger.warning(
-                    f"PaddleOCR failed, falling back to tesseract: {e}"
-                )
+                logger.warning(f"PaddleOCR failed, falling back to tesseract: {e}")
                 warnings.append(
                     "PaddleOCR unavailable for non-Latin language — "
                     "quality may be poor. Install paddleocr for better OCR: "
@@ -1795,22 +1880,21 @@ async def _dispatch_extract(
         # Persist extraction_method directly to SurrealDB (bypassing Pydantic
         # model serialization which may not include the field in updates).
         from open_notebook.database.repository import repo_query
+
         sid = str(source.id) if source and source.id else "UNKNOWN"
         try:
             await repo_query(f"UPDATE {sid} SET extraction_method = 'whisper'")
         except Exception as exc:
-            logger.warning(
-                f"failed to persist extraction_method for {sid}: {exc}"
-            )
+            logger.warning(f"failed to persist extraction_method for {sid}: {exc}")
 
         # Also persist raw_char_count directly to SurrealDB.
         if source.raw_char_count is not None:
             try:
-                await repo_query(f"UPDATE {sid} SET raw_char_count = {source.raw_char_count}")
-            except Exception as exc:
-                logger.warning(
-                    f"failed to persist raw_char_count for {sid}: {exc}"
+                await repo_query(
+                    f"UPDATE {sid} SET raw_char_count = {source.raw_char_count}"
                 )
+            except Exception as exc:
+                logger.warning(f"failed to persist raw_char_count for {sid}: {exc}")
 
         # Propagate STT warnings (partial timeout, etc.).
         for warning in stt_result.get("warnings", []):
@@ -1819,9 +1903,7 @@ async def _dispatch_extract(
         timed_out = stt_result.get("timed_out_segments", [])
         if timed_out:
             timed_out_pages.extend(int(t) for t in timed_out)
-            warnings.append(
-                f"segments {sorted(timed_out)} timed out during STT"
-            )
+            warnings.append(f"segments {sorted(timed_out)} timed out during STT")
 
         if stt_result.get("source_status") == "extracting_partial":
             warnings.append("stt_partial_timeout (extracting_partial)")
@@ -1882,8 +1964,10 @@ async def _dispatch_extract(
             "webvtt": webvtt,
         }
         # Persist av_extract directly to SurrealDB as JSON string.
-        from open_notebook.database.repository import repo_query
         import json as _json
+
+        from open_notebook.database.repository import repo_query
+
         sid = str(source.id) if source and source.id else "UNKNOWN"
         # source.artifacts is stored as a JSON string in SurrealDB (option<string>).
         # Parse it if present, then merge with av_extract.
@@ -1904,9 +1988,7 @@ async def _dispatch_extract(
                 {"sid": sid, "artifacts": _json.dumps(existing_artifacts | av_extract)},
             )
         except Exception as exc:
-            logger.warning(
-                f"failed to persist artifacts for {sid}: {exc}"
-            )
+            logger.warning(f"failed to persist artifacts for {sid}: {exc}")
 
         return {
             "extraction": extraction,
@@ -1949,7 +2031,10 @@ async def _dispatch_extract(
                 language=language,
                 extract_frames=content_state.get("extract_frames", False),
             )
-            print(f"DEBUG_VIDEO_RESULT: source_status={video_result.get('source_status')!r}, text_len={len(video_result.get('text',''))}, webvtt={video_result.get('webvtt')!r}", flush=True)
+            print(
+                f"DEBUG_VIDEO_RESULT: source_status={video_result.get('source_status')!r}, text_len={len(video_result.get('text', ''))}, webvtt={video_result.get('webvtt')!r}",
+                flush=True,
+            )
         except ValueError as exc:
             try:
                 await ollama_vid.reload()
@@ -1975,7 +2060,10 @@ async def _dispatch_extract(
             title=content_state.get("title", ""),
             extraction_method="whisper",
         )
-        print(f"DEBUG_EXTRACT_CONTENT: text={video_result.get('text')!r}, content_strip={video_result.get('text','').strip()!r}", flush=True)
+        print(
+            f"DEBUG_EXTRACT_CONTENT: text={video_result.get('text')!r}, content_strip={video_result.get('text', '').strip()!r}",
+            flush=True,
+        )
         source.extraction_method = "whisper"
 
         # Propagate warnings.
@@ -1985,17 +2073,17 @@ async def _dispatch_extract(
         # Build AV-extract data and persist via raw SurrealQL (avoids Pydantic/SurrealDB
         # type mismatch: source.artifacts field is typed as string in SurrealDB).
         av_extract = {
-            "coverage_score": round(
-                video_result.get("coverage_score", 0.0), 4
-            ),
+            "coverage_score": round(video_result.get("coverage_score", 0.0), 4),
             "mean_confidence": video_result.get("mean_confidence"),
             "model_used": video_result.get("model_used", "base.en"),
             "webvtt": video_result.get("webvtt"),
             "frames_ocrd": video_result.get("frames_ocrd", 0),
         }
         # Persist av_extract directly to SurrealDB as JSON string.
-        from open_notebook.database.repository import repo_query
         import json as _json
+
+        from open_notebook.database.repository import repo_query
+
         sid = str(source.id) if source and source.id else "UNKNOWN"
         # source.artifacts is stored as a JSON string in SurrealDB (option<string>).
         # Parse it if present, then merge with av_extract.
@@ -2016,9 +2104,7 @@ async def _dispatch_extract(
                 {"sid": sid, "artifacts": _json.dumps(existing_artifacts | av_extract)},
             )
         except Exception as exc:
-            logger.warning(
-                f"failed to persist artifacts for {sid}: {exc}"
-            )
+            logger.warning(f"failed to persist artifacts for {sid}: {exc}")
 
         if not extraction.content.strip():
             # Silent video with no audio and no frame OCR → "no_frames" status.
@@ -2068,7 +2154,14 @@ async def _dispatch_extract(
     # which can handle pages trafilatura can't (e.g. some Wikipedia locales).
     if content_type in ("url", "html") and (file_path or url):
         result = await _extract_trafilatura_stage(
-            state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state, url
+            state,
+            cmd_id,
+            errors,
+            warnings,
+            timed_out_pages,
+            file_path,
+            content_state,
+            url,
         )
         extraction = result.get("extraction")
         if extraction is None or not extraction.content.strip():
@@ -2083,15 +2176,33 @@ async def _dispatch_extract(
         ext = os.path.splitext(file_path)[1].lower()
         if ext == ".docx":
             return await _extract_docx_stage(
-                state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state
+                state,
+                cmd_id,
+                errors,
+                warnings,
+                timed_out_pages,
+                file_path,
+                content_state,
             )
         if ext == ".pptx":
             return await _extract_pptx_stage(
-                state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state
+                state,
+                cmd_id,
+                errors,
+                warnings,
+                timed_out_pages,
+                file_path,
+                content_state,
             )
         if ext == ".epub":
             return await _extract_epub_stage(
-                state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state
+                state,
+                cmd_id,
+                errors,
+                warnings,
+                timed_out_pages,
+                file_path,
+                content_state,
             )
         # Other document types (odt, rtf, ...) → pandoc fallback
         if not has_capability("pandoc"):
@@ -2112,7 +2223,13 @@ async def _dispatch_extract(
         ext = os.path.splitext(file_path)[1].lower()
         if ext in (".md", ".py", ".txt", ".text", ".log", ".rst"):
             return await _extract_text_native_stage(
-                state, cmd_id, errors, warnings, timed_out_pages, file_path, content_state
+                state,
+                cmd_id,
+                errors,
+                warnings,
+                timed_out_pages,
+                file_path,
+                content_state,
             )
 
     # Fall back to content-core for URLs, text, media, and unknown types.
@@ -2153,12 +2270,12 @@ def _ocr_result_to_extract_dict(
     timed_out = ocr_result.get("timed_out_pages", [])
     if timed_out:
         timed_out_pages.extend(int(t) for t in timed_out)
-        warnings.append(
-            f"pages {sorted(timed_out)} timed out during {source_kind} OCR"
-        )
+        warnings.append(f"pages {sorted(timed_out)} timed out during {source_kind} OCR")
 
     if ocr_result.get("low_confidence"):
-        warnings.append("low_ocr_confidence — text may be inaccurate (extracting_partial)")
+        warnings.append(
+            "low_ocr_confidence — text may be inaccurate (extracting_partial)"
+        )
 
     if not extraction.content.strip():
         errors.append(f"extract: {source_kind} OCR returned no text content")
@@ -2194,7 +2311,6 @@ async def _extract_pdf_stage(
     Warnings and timed-out pages are accumulated into the passed-in lists so
     index_stage can persist them on the Source record.
     """
-    from open_notebook.preprocess.tools.pdf import extract_pdf
 
     # Get page count from content_state or estimate
     page_count = content_state.get("page_count") or 1
@@ -2237,9 +2353,7 @@ async def _extract_pdf_stage(
     timed_out = result.get("timed_out_pages", [])
     if timed_out:
         timed_out_pages.extend(int(t) for t in timed_out)
-        warnings.append(
-            f"pages {sorted(timed_out)} timed out during extraction"
-        )
+        warnings.append(f"pages {sorted(timed_out)} timed out during extraction")
 
     if not extraction.content.strip():
         errors.append("extract: pdf returned no text content")
@@ -2275,7 +2389,6 @@ async def _extract_pdf_native_stage(
     Warnings, extraction_method, and raw_char_count are accumulated into the
     passed-in lists/state so index_stage can persist them on the Source record.
     """
-    from open_notebook.preprocess.tools.pdf_native import extract_pdf_native
 
     page_count = content_state.get("page_count") or 1
     language = content_state.get("language") or ""
@@ -2351,7 +2464,6 @@ async def _extract_docx_stage(
     content_state: Dict[str, Any],
 ) -> dict:
     """DOCX extraction via python-docx (Phase 1 native extractor)."""
-    from open_notebook.preprocess.tools.docx import extract_docx
 
     page_count = content_state.get("page_count") or 1
     language = content_state.get("language") or ""
@@ -2416,7 +2528,6 @@ async def _extract_pptx_stage(
     content_state: Dict[str, Any],
 ) -> dict:
     """PPTX extraction via python-pptx (Phase 1 native extractor)."""
-    from open_notebook.preprocess.tools.pptx import extract_pptx
 
     page_count = content_state.get("page_count") or 1
     language = content_state.get("language") or ""
@@ -2481,7 +2592,6 @@ async def _extract_epub_stage(
     content_state: Dict[str, Any],
 ) -> dict:
     """EPUB extraction via ebooklib (Phase 1 native extractor)."""
-    from open_notebook.preprocess.tools.epub import extract_epub
 
     page_count = content_state.get("page_count") or 1
     language = content_state.get("language") or ""
@@ -2546,7 +2656,6 @@ async def _extract_text_native_stage(
     content_state: Dict[str, Any],
 ) -> dict:
     """Native text extraction for .md/.py/.txt/.text/.log files."""
-    from open_notebook.preprocess.tools.text_native import extract_text_native
 
     page_count = content_state.get("page_count") or 1
     language = content_state.get("language") or ""
@@ -2757,7 +2866,6 @@ async def _extract_trafilatura_stage(
     automatically and detects JavaScript-required (SPA) pages. On empty/blocked
     HTML it raises ValueError which routes to compensate_extract.
     """
-    from open_notebook.preprocess.tools.trafilatura import extract_html
 
     try:
         result = await extract_html(
@@ -2821,9 +2929,7 @@ async def _extract_trafilatura_stage(
     timed_out = result.get("timed_out_pages", [])
     if timed_out:
         timed_out_pages.extend(int(t) for t in timed_out)
-        warnings.append(
-            f"pages {sorted(timed_out)} timed out during HTML extraction"
-        )
+        warnings.append(f"pages {sorted(timed_out)} timed out during HTML extraction")
 
     if not extraction.content.strip():
         errors.append("extract: trafilatura returned no text content")
@@ -2858,7 +2964,6 @@ async def _extract_pandoc_stage(
     content_state: Dict[str, Any],
 ) -> dict:
     """Document conversion via pandoc wrapper (docx, odt, epub, rtf, html)."""
-    from open_notebook.preprocess.tools.pandoc import convert_document
 
     try:
         result = await convert_document(
@@ -2933,7 +3038,6 @@ async def _extract_content_core_stage(
     url: str,
 ) -> dict:
     """Fallback to content-core extraction for URLs, text, media, unknown types."""
-    from typing import cast
 
     # Reuse the existing content_process node logic via a compatibility
     # shim: build a SourceState-compatible dict and call content_process.
@@ -3032,7 +3136,10 @@ async def normalize_stage(state: Source7StageState) -> dict:
             }
         if content_type == "media":
             attempted = bool(content_state.get("_stt_attempted"))
-            errors.append("normalize: " + _media_failure_message(file_path or "", attempted=attempted))
+            errors.append(
+                "normalize: "
+                + _media_failure_message(file_path or "", attempted=attempted)
+            )
             return {
                 "normalized_text": "",
                 "errors": errors,
@@ -3279,7 +3386,6 @@ async def embed_stage(state: Source7StageState) -> dict:
     content_state = state.get("content_state") or {}
     file_path = content_state.get("file_path")
 
-    from open_notebook.utils.chunking import detect_content_type
     from open_notebook.utils.embedding import generate_embeddings
 
     content_type = detect_content_type(
@@ -3398,8 +3504,14 @@ async def index_stage(state: Source7StageState) -> dict:
     # badges and warnings without parsing error strings.
     extraction_method_from_state = state.get("extraction_method")
     extraction_obj = state.get("extraction")
-    extraction_method_from_obj = extraction_obj.extraction_method if extraction_obj else None
-    source.extraction_method = extraction_method_from_state or extraction_method_from_obj or source.extraction_method
+    extraction_method_from_obj = (
+        extraction_obj.extraction_method if extraction_obj else None
+    )
+    source.extraction_method = (
+        extraction_method_from_state
+        or extraction_method_from_obj
+        or source.extraction_method
+    )
     rc = state.get("raw_char_count")
     if rc is not None:
         source.raw_char_count = rc
@@ -3435,7 +3547,9 @@ async def index_stage(state: Source7StageState) -> dict:
                 source.extraction_method = "tesseract"
     # Fallback: derive raw_char_count from full_text if not set by extractor
     # (or if it was defaulted to 0 above because the extractor didn't set it).
-    if (source.raw_char_count is None or source.raw_char_count == 0) and source.full_text:
+    if (
+        source.raw_char_count is None or source.raw_char_count == 0
+    ) and source.full_text:
         source.raw_char_count = len(source.full_text)
     logger.info(
         f"index_stage: extraction_method={source.extraction_method}, "
@@ -3477,7 +3591,9 @@ async def index_stage(state: Source7StageState) -> dict:
     )
     if av_extract:
         import json as _json
+
         from open_notebook.database.repository import repo_query
+
         sid = str(source.id) if source and source.id else "UNKNOWN"
         try:
             await repo_query(
@@ -3500,14 +3616,15 @@ async def index_stage(state: Source7StageState) -> dict:
     # SurrealDB parameter binding for record IDs in UPDATE may not work.
     if source.extraction_method:
         from open_notebook.database.repository import repo_query
+
         sid = str(source.id) if source and source.id else "UNKNOWN"
         await repo_query(
             f"UPDATE {sid} SET extraction_method = '{source.extraction_method}'"
         )
     # Direct SurrealQL update for raw_char_count (same reason as extraction_method).
     if source.raw_char_count is not None:
-        from open_notebook.database.repository import repo_query
-        from open_notebook.database.repository import ensure_record_id
+        from open_notebook.database.repository import ensure_record_id, repo_query
+
         rc_query = f"UPDATE {source.id} SET raw_char_count = {source.raw_char_count}"
         await repo_query(rc_query)
 
@@ -3533,7 +3650,6 @@ async def index_stage(state: Source7StageState) -> dict:
         }
 
     # Insert chunk + embedding records
-    from open_notebook.database.repository import repo_insert
 
     chunk_records = []
     embedding_records = []
@@ -3570,7 +3686,9 @@ async def index_stage(state: Source7StageState) -> dict:
                     {
                         "chunk_id": str(res.get("id", "")),
                         "source_id": str(source.id),
-                        "notebook_id": str(source.notebook_id) if source.notebook_id else "",
+                        "notebook_id": str(source.notebook_id)
+                        if source.notebook_id
+                        else "",
                         "content": rec["text"],
                     }
                     for res, rec in zip(insert_results, chunk_records)
@@ -3611,14 +3729,18 @@ async def index_stage(state: Source7StageState) -> dict:
             result = await asyncio.wait_for(
                 transform_graph.ainvoke(  # type: ignore[call-overload]
                     dict(input_text=normalized_text, transformation=transformation),
-                    config=RunnableConfig(configurable={"model_id": transformation.model_id}),
+                    config=RunnableConfig(
+                        configurable={"model_id": transformation.model_id}
+                    ),
                 ),
                 timeout=STAGE_TIMEOUT_INDEX,
             )
             await source.add_insight(transformation.title, result["output"])
             insights_created += 1
         except asyncio.TimeoutError:
-            errors.append(f"index: transformation {transformation.name} timeout after {STAGE_TIMEOUT_INDEX}s")
+            errors.append(
+                f"index: transformation {transformation.name} timeout after {STAGE_TIMEOUT_INDEX}s"
+            )
             continue
         except Exception as exc:  # noqa: BLE001 - capture for compensation
             errors.append(f"index: transformation {transformation.name} failed: {exc}")
@@ -3644,6 +3766,7 @@ async def index_stage(state: Source7StageState) -> dict:
 # corrupt RAG. This is the fix for the audit's HIGH-severity defect:
 # "source_graph nodes have no compensation/rollback."
 # =====================================================================
+
 
 async def compensate_extract(state: Source7StageState) -> dict:
     """Compensate for a failed extraction.
@@ -3681,7 +3804,10 @@ async def compensate_extract(state: Source7StageState) -> dict:
             source.status = "no_audio"
         else:
             source.status = "extracting_failed"
-        print(f"DEBUG_COMPENSATE: source_status={source_status!r}, source.status={source.status}, av_extract={av_extract_state is not None}, rc={rc}", flush=True)
+        print(
+            f"DEBUG_COMPENSATE: source_status={source_status!r}, source.status={source.status}, av_extract={av_extract_state is not None}, rc={rc}",
+            flush=True,
+        )
         # Persist raw_char_count from state (may be 0 for silent media
         # where index_stage never runs due to compensation).
         rc = state.get("raw_char_count")
@@ -3850,13 +3976,16 @@ def _extract_heavy_route(state: Source7StageState) -> str:
     route directly to index_stage instead of compensate_extract.
     """
     ss = state.get("source_status")
-    logger.info(f"DEBUG_ROUTE: source_status={ss!r}, extraction={state.get('extraction') is not None}")
+    logger.info(
+        f"DEBUG_ROUTE: source_status={ss!r}, extraction={state.get('extraction') is not None}"
+    )
     if ss == "no_frames":
         return "index"
     ext = state.get("extraction")
     if ext is None or not ext.content.strip():
         return "compensate"
     return "normalize"
+
 
 workflow_7stage.add_node("ingest", ingest_stage)
 workflow_7stage.add_node("route", route_stage)
@@ -3883,17 +4012,17 @@ workflow_7stage.add_conditional_edges(
     "route",
     lambda state: state.get("content_type", "url"),
     {
-        "media": "extract_heavy",      # audio/video → STT path
-        "audio": "extract_heavy",      # audio → whisper.cpp STT path
-        "video": "extract_heavy",      # video → whisper.cpp STT path
-        "pdf": "extract_heavy",        # scanned PDF → OCR path
-        "image": "extract_heavy",      # image → tesseract OCR path
-        "url": "extract_instant",      # URL → direct extraction
-        "html": "extract_instant",     # HTML → trafilatura (instant lane)
-        "text": "extract_instant",     # direct text → instant
+        "media": "extract_heavy",  # audio/video → STT path
+        "audio": "extract_heavy",  # audio → whisper.cpp STT path
+        "video": "extract_heavy",  # video → whisper.cpp STT path
+        "pdf": "extract_heavy",  # scanned PDF → OCR path
+        "image": "extract_heavy",  # image → tesseract OCR path
+        "url": "extract_instant",  # URL → direct extraction
+        "html": "extract_instant",  # HTML → trafilatura (instant lane)
+        "text": "extract_instant",  # direct text → instant
         "spreadsheet": "extract_instant",  # xlsx/xls/ods → ssconvert (fast)
-        "csv": "extract_instant",      # CSV → native text read (fast)
-        "deferred": "extract_heavy",   # deferred lane → heavy extraction
+        "csv": "extract_instant",  # CSV → native text read (fast)
+        "deferred": "extract_heavy",  # deferred lane → heavy extraction
     },
 )
 
@@ -3911,9 +4040,11 @@ workflow_7stage.add_conditional_edges(
 # no normalized text, no chunks, no embeddings) routes to compensation.
 workflow_7stage.add_conditional_edges(
     "extract_instant",
-    lambda state: "compensate"
-    if (ext := state.get("extraction")) is None or not ext.content.strip()
-    else "normalize",
+    lambda state: (
+        "compensate"
+        if (ext := state.get("extraction")) is None or not ext.content.strip()
+        else "normalize"
+    ),
     {"compensate": "compensate_extract", "normalize": "normalize"},
 )
 workflow_7stage.add_conditional_edges(
@@ -3923,16 +4054,18 @@ workflow_7stage.add_conditional_edges(
 )
 workflow_7stage.add_conditional_edges(
     "normalize",
-    lambda state: "compensate"
-    if not (state.get("normalized_text") or "").strip()
-    else "canonicalize",
+    lambda state: (
+        "compensate"
+        if not (state.get("normalized_text") or "").strip()
+        else "canonicalize"
+    ),
     {"compensate": "compensate_normalize", "canonicalize": "canonicalize"},
 )
 workflow_7stage.add_conditional_edges(
     "canonicalize",
-    lambda state: "compensate"
-    if not (state.get("canonical_text") or "").strip()
-    else "chunk",
+    lambda state: (
+        "compensate" if not (state.get("canonical_text") or "").strip() else "chunk"
+    ),
     {"compensate": "compensate_canonicalize", "chunk": "chunk"},
 )
 workflow_7stage.add_conditional_edges(
@@ -3942,9 +4075,11 @@ workflow_7stage.add_conditional_edges(
 )
 workflow_7stage.add_conditional_edges(
     "embed",
-    lambda state: "compensate"
-    if state.get("embed", False) and not state.get("embeddings")
-    else "index",
+    lambda state: (
+        "compensate"
+        if state.get("embed", False) and not state.get("embeddings")
+        else "index"
+    ),
     {"compensate": "compensate_embed", "index": "index"},
 )
 workflow_7stage.add_conditional_edges(
@@ -3958,4 +4093,6 @@ workflow_7stage.add_conditional_edges(
 )
 
 source_graph = workflow_7stage.compile()
-logger.info("DEBUG_MODULE: open_notebook.graphs.source loaded with _extract_heavy_route and source_status fixes")
+logger.info(
+    "DEBUG_MODULE: open_notebook.graphs.source loaded with _extract_heavy_route and source_status fixes"
+)

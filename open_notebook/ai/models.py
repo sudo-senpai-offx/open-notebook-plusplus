@@ -292,6 +292,16 @@ class ProcessingFlags(RecordModel):
     preprocess_image: bool = True
     preprocess_video: bool = True
     preprocess_force_enabled: bool = True
+    # Cloud file-processing offload (Finding 6). When enabled, heavy PDF/
+    # table/layout extraction is offloaded to cloud services (VLM Run
+    # Gateway, MinerU, hardparse) when online, saving CPU cycles and
+    # transient RAM (~150MB+) on 3GB devices. Local pdftotext/tesseract
+    # pipeline is preserved as the offline fallback — documents are never
+    # unextractable.
+    cloud_parse_enabled: bool = True
+    # Which cloud provider to use: "vlm-run", "mineru", or "hardparse".
+    # Defaults to "vlm-run" (no signup, per-IP free tier).
+    cloud_parse_provider: Optional[str] = "vlm-run"
     # Sync configuration (userspace sync between PC and mobile).
     # Sync is opt-in, user-initiated, and uses client-side last-write-wins
     # with wall-clock timestamps for conflict resolution.
@@ -684,7 +694,11 @@ class JobCheckpoint:
     async def get_for_command(cls, command_id: str) -> Optional["JobCheckpoint"]:
         """Fetch the checkpoint for a specific command id."""
         try:
-            _ckpt_id = command_id[len("command:"):] if command_id.startswith("command:") else command_id
+            _ckpt_id = (
+                command_id[len("command:") :]
+                if command_id.startswith("command:")
+                else command_id
+            )
             rows = await repo_query(
                 "SELECT * FROM $id",
                 {"id": ensure_record_id(f"job_checkpoint:{_ckpt_id}")},
@@ -748,7 +762,11 @@ class JobCheckpoint:
                 "updated_at": now,
             }
 
-        _ckpt_id = command_id[len("command:"):] if command_id.startswith("command:") else command_id
+        _ckpt_id = (
+            command_id[len("command:") :]
+            if command_id.startswith("command:")
+            else command_id
+        )
         await repo_upsert(
             "job_checkpoint",
             f"job_checkpoint:{_ckpt_id}",
@@ -779,7 +797,11 @@ class JobCheckpoint:
         """Record that no attempts remain."""
         self.attempt_count += 1
         self.updated_at = datetime.now(timezone.utc).isoformat()
-        _ckpt_id = self.command_id[len("command:"):] if self.command_id.startswith("command:") else self.command_id
+        _ckpt_id = (
+            self.command_id[len("command:") :]
+            if self.command_id.startswith("command:")
+            else self.command_id
+        )
         await repo_upsert(
             "job_checkpoint",
             f"job_checkpoint:{_ckpt_id}",
