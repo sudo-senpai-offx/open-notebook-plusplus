@@ -87,6 +87,7 @@ class DeepSeekWebProvider(BaseProvider):
             from open_notebook.services.deepseek_web_service import (
                 deepseek_web_service,
             )
+
             result = await asyncio.to_thread(
                 deepseek_web_service.run_deepseek,
                 message,
@@ -118,7 +119,9 @@ class DeepSeekWebProvider(BaseProvider):
                         "response": data.get("response"),
                         "thinking": data.get("thinking"),
                         "error": data.get("error"),
-                        "manual_login_required": data.get("manual_login_required", False),
+                        "manual_login_required": data.get(
+                            "manual_login_required", False
+                        ),
                         "rate_limited": data.get("rate_limited", False),
                     }
                 else:
@@ -206,7 +209,9 @@ class DeepSeekWebProvider(BaseProvider):
         self._configure_from_flags(flags)
 
         for idx, chunk in enumerate(ack_chunks, start=1):
-            ack_message = f"[PART {idx}/{len(ack_chunks)}]\n{chunk}\n\nReply ONLY 'ACK'."
+            ack_message = (
+                f"[PART {idx}/{len(ack_chunks)}]\n{chunk}\n\nReply ONLY 'ACK'."
+            )
 
             loop = asyncio.get_event_loop()
             try:
@@ -277,7 +282,9 @@ class DeepSeekWebProvider(BaseProvider):
             session_id=chat_session_id or session_state["chat_session_id"],
             used_provider=self.provider_id,
         )
-    async def _send_message_impl(self,
+
+    async def _send_message_impl(
+        self,
         message: str,
         *,
         session_id: Optional[str] = None,
@@ -289,6 +296,8 @@ class DeepSeekWebProvider(BaseProvider):
         notebook_id: Optional[str] = None,
         chunked_ingestion_required: bool = False,
         ack_chunks: Optional[List[str]] = None,
+        hierarchical_summary: Optional[str] = None,
+        session_ttl_hours: Optional[int] = None,
     ) -> ProviderSendResult:
         """Send a message to DeepSeek-web via direct API calls.
 

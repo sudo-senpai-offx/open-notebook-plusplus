@@ -74,10 +74,10 @@ CAPTCHA_SELECTORS = [
 # is not found, activation is skipped and the session proceeds as-is.
 TEMPORARY_THREAD_TOGGLE_SELECTOR = (
     'button[aria-label="New thread"]'
-    ', button.L9tyXb'
-    ', button.UTNPFf'
+    ", button.L9tyXb"
+    ", button.UTNPFf"
     ', [aria-label*="Temporary thread"]'
-    ', [data-temporary-thread]'
+    ", [data-temporary-thread]"
     ', button:has-text("Temporary thread")'
     ', [role="switch"][aria-checked="false"]:near(:text("Temporary"))'
 )
@@ -120,20 +120,24 @@ class GoogleAIModeProvider(BaseProvider):
     # Rolling history compaction (context_regulator.py integration)
     # ------------------------------------------------------------------
 
-    def _get_session_state(self, notebook_id: Optional[str]) -> Dict[str, Any]:
-        """Return (creating if needed) the rolling-history state for a notebook."""
-        if not notebook_id:
-            notebook_id = "__default__"
-        if notebook_id not in self._session_state:
-            self._session_state[notebook_id] = {
+    def _get_session_state(self, session_id: Optional[str]) -> Dict[str, Any]:
+        """Return (creating if needed) the rolling-history state for a session.
+
+        Keyed by session_id (not notebook_id) so two chat sessions on the
+        same notebook don't share provider history.
+        """
+        if not session_id:
+            session_id = "__default__"
+        if session_id not in self._session_state:
+            self._session_state[session_id] = {
                 "last_used_at": None,
                 "history_text": "",
             }
-        return self._session_state[notebook_id]
+        return self._session_state[session_id]
 
     def _compact_rolling_history(
         self,
-        notebook_id: Optional[str],
+        session_id: Optional[str],
         history_text: str,
         hierarchical_summary: Optional[str],
         session_ttl_hours: Optional[int],
@@ -148,7 +152,12 @@ class GoogleAIModeProvider(BaseProvider):
         if not history_text and not hierarchical_summary:
             return history_text
 
-        session_state = self._get_session_state(notebook_id)
+        # Default TTL to 4h if not supplied — ensures time-based compaction
+        # fires even when the caller doesn't pass session_ttl_hours.
+        if session_ttl_hours is None:
+            session_ttl_hours = 4
+
+        session_state = self._get_session_state(session_id)
         last_used_at = session_state["last_used_at"]
 
         regulator = ContextRegulator(source_artifacts={})
@@ -161,8 +170,8 @@ class GoogleAIModeProvider(BaseProvider):
 
         if was_compacted:
             logger.info(
-                f"Google AI Mode rolling history compacted for notebook "
-                f"{notebook_id or '__default__'}: "
+                f"Google AI Mode rolling history compacted for session "
+                f"{session_id or '__default__'}: "
                 f"{len(history_text)} -> {len(compacted)} chars"
             )
 
@@ -264,8 +273,12 @@ class GoogleAIModeProvider(BaseProvider):
         wrapper_url = await self._wrapper_url()
         if wrapper_url:
             return await self._send_via_wrapper(
-                wrapper_url, message, session_id, thinking_enabled,
-                ref_file_ids, timeout,
+                wrapper_url,
+                message,
+                session_id,
+                thinking_enabled,
+                ref_file_ids,
+                timeout,
             )
 
         # --- Option 3: Direct Gemini API ---
@@ -318,13 +331,17 @@ class GoogleAIModeProvider(BaseProvider):
 
         Zero account state pollutes the session — Temporary Threads are
         unauthenticated incognito-style chats.
-        """
-        from lightpanda.browser import Browser
 
+        Note: cdp_url is accepted for API compatibility; Lightpanda is
+        spawned per-request (spawn model). The cdp_url flag in
+        ProcessingFlags gates whether this path is attempted at all.
+        """
         browser = None
         session = None
 
         try:
+            from lightpanda.browser import Browser
+
             # Lightpanda spawns its own binary; connect to the CDP server
             # if one is already running, otherwise start a fresh one.
             browser = Browser(
@@ -374,16 +391,14 @@ class GoogleAIModeProvider(BaseProvider):
 
             # Step 4: Activate the Temporary Thread toggle.
             await asyncio.wait_for(
-                asyncio.to_thread(
-                    self._activate_temporary_thread, session
-                ),
+                asyncio.to_thread(self._activate_temporary_thread, session),
                 timeout=min(5.0, timeout),
             )
 
             # Step 5: Apply rolling history compaction.
-            session_state = self._get_session_state(notebook_id)
+            session_state = self._get_session_state(session_id)
             compacted_history = self._compact_rolling_history(
-                notebook_id=notebook_id,
+                session_id=session_id,
                 history_text=session_state["history_text"],
                 hierarchical_summary=hierarchical_summary,
                 session_ttl_hours=session_ttl_hours,
@@ -429,7 +444,7 @@ class GoogleAIModeProvider(BaseProvider):
                     ok=False,
                     error=(
                         "Textarea not found — Google AI Mode DOM may have changed. "
-                        "Expected textarea[placeholder=\"Ask anything\"]."
+                        'Expected textarea[placeholder="Ask anything"].'
                     ),
                     used_provider=self.provider_id,
                 )
@@ -455,7 +470,7 @@ class GoogleAIModeProvider(BaseProvider):
                     ok=False,
                     error=(
                         "Send button not found — Google AI Mode DOM may have changed. "
-                        "Expected button[aria-label=\"Send\"]."
+                        'Expected button[aria-label="Send"].'
                     ),
                     used_provider=self.provider_id,
                 )
@@ -536,7 +551,9 @@ class GoogleAIModeProvider(BaseProvider):
                 used_provider=self.provider_id,
             )
         except ImportError:
-            logger.error("lightpanda package not installed. Install with: pip install lightpanda")
+            logger.error(
+                "lightpanda package not installed. Install with: pip install lightpanda"
+            )
             return ProviderSendResult(
                 ok=False,
                 error=(
@@ -605,7 +622,11 @@ class GoogleAIModeProvider(BaseProvider):
         can raise NodeNotFound on selectors that work fine in raw page JS.
         """
         try:
-            selectors = [s.strip() for s in TEMPORARY_THREAD_TOGGLE_SELECTOR.split(",") if s.strip()]
+            selectors = [
+                s.strip()
+                for s in TEMPORARY_THREAD_TOGGLE_SELECTOR.split(",")
+                if s.strip()
+            ]
             click_script = (
                 "(function() {"
                 "  var selectors = " + json.dumps(selectors) + ";"

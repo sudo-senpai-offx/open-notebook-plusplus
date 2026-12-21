@@ -136,7 +136,7 @@ def _resolve_provider_and_model(
     # Strip SurrealDB record ID prefix if present.
     value = model_override
     if value.startswith("model:"):
-        value = value[len("model:"):]
+        value = value[len("model:") :]
 
     if ":" in value:
         provider_id, model_name = value.split(":", 1)
@@ -241,9 +241,7 @@ async def _load_source_artifacts(
                     f"raw={art.raw_char_count}ch, dense_facts={art.dense_facts_char_count}ch"
                 )
         except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                f"Could not load artifacts for source {clean_id}: {exc}"
-            )
+            logger.warning(f"Could not load artifacts for source {clean_id}: {exc}")
     return source_artifacts
 
 
@@ -277,7 +275,9 @@ async def _send_via_regulated_pipeline(
     if session_id:
         session_ctx = session_continuity_service.build_context_prompt(
             session_id=session_id,
-            target_provider=model_override.split(":")[0] if model_override and ":" in model_override else "google-ai-mode",
+            target_provider=model_override.split(":")[0]
+            if model_override and ":" in model_override
+            else "google-ai-mode",
             user_query=message,
             system_prompt=system_prompt,
         )
@@ -316,9 +316,7 @@ async def _send_via_regulated_pipeline(
             target_provider_id = budget.provider_id
             provider = registry.get(target_provider_id)
             if provider is None:
-                last_error = (
-                    f"Provider '{target_provider_id}' is not registered."
-                )
+                last_error = f"Provider '{target_provider_id}' is not registered."
                 continue
 
             if not await provider.is_available():
@@ -327,6 +325,21 @@ async def _send_via_regulated_pipeline(
                     "Check credentials and configuration in Settings."
                 )
                 continue
+
+            # Extract hierarchical_summary from source artifacts for rolling
+            # history compaction (Google AI Mode Temporary Thread path).
+            hierarchical_summary = None
+            if source_artifacts:
+                summaries = [
+                    a.get("hierarchical_summary", "")
+                    for a in source_artifacts.values()
+                    if a.get("hierarchical_summary")
+                ]
+                if summaries:
+                    hierarchical_summary = "\n\n".join(summaries)
+
+            # Default session TTL for rolling history compaction (4 hours).
+            session_ttl_hours = 4
 
             # ── Step 2: Execute send via regulated budget ──
             if budget.chunked_ingestion and budget.ack_chunks:
@@ -339,6 +352,8 @@ async def _send_via_regulated_pipeline(
                     model=budget.model_id,
                     pc_fallback=pc_fallback,
                     notebook_id=notebook_id,
+                    hierarchical_summary=hierarchical_summary,
+                    session_ttl_hours=session_ttl_hours,
                     chunked_ingestion_required=True,
                     ack_chunks=budget.ack_chunks,
                 )
@@ -358,6 +373,8 @@ async def _send_via_regulated_pipeline(
                     model=budget.model_id,
                     pc_fallback=pc_fallback,
                     notebook_id=notebook_id,
+                    hierarchical_summary=hierarchical_summary,
+                    session_ttl_hours=session_ttl_hours,
                 )
             else:
                 # Normal single-shot send with regulated payload
@@ -369,6 +386,8 @@ async def _send_via_regulated_pipeline(
                     model=budget.model_id,
                     pc_fallback=pc_fallback,
                     notebook_id=notebook_id,
+                    hierarchical_summary=hierarchical_summary,
+                    session_ttl_hours=session_ttl_hours,
                 )
 
             if result.ok:
@@ -381,9 +400,7 @@ async def _send_via_regulated_pipeline(
                     model=budget.model_id,
                 )
                 # Link DeepSeek-web session ID for session series tracking.
-                provider_session_id = getattr(
-                    result, "provider_session_id", None
-                )
+                provider_session_id = getattr(result, "provider_session_id", None)
                 if provider_session_id:
                     await session_continuity_service.set_deepseek_session(
                         session_id=session_id,
@@ -400,9 +417,7 @@ async def _send_via_regulated_pipeline(
 
         except ProviderRateLimitOrCaptchaError as exc:
             last_error = exc.message
-            logger.warning(
-                f"Provider {provider_id} CAPTCHA/rate limit: {exc.message}"
-            )
+            logger.warning(f"Provider {provider_id} CAPTCHA/rate limit: {exc.message}")
             continue
         except Exception as exc:  # noqa: BLE001
             last_error = str(exc)
@@ -1012,6 +1027,7 @@ async def execute_chat(request: ExecuteChatRequest):
         if not provider_id_for_attach:
             provider_id_for_attach = _get_default_provider()
         from open_notebook.ai.provider_registry import get_provider_registry
+
         attach_provider = get_provider_registry().get(provider_id_for_attach)
 
         # Add user message to state
@@ -1145,9 +1161,7 @@ async def execute_chat(request: ExecuteChatRequest):
 
         # ── Session continuity: ON++ conversation history as source of truth ──
         # Create or get the ON++ session for cross-provider context continuity.
-        ons_session = await session_continuity_service.get_session(
-            request.session_id
-        )
+        ons_session = await session_continuity_service.get_session(request.session_id)
         if ons_session is None:
             ons_session = await session_continuity_service.create_session(
                 session_id=request.session_id,
@@ -1199,7 +1213,9 @@ async def execute_chat(request: ExecuteChatRequest):
         # the highest-priority healthy provider via filter_candidates_by_context_fit().
         from ai_prompter import Prompter
 
-        system_prompt = Prompter(prompt_template="chat/system").render(data=state_values)
+        system_prompt = Prompter(prompt_template="chat/system").render(
+            data=state_values
+        )
 
         # History text = all messages before the current user turn.
         # Build from session_continuity_service (source of truth, persisted
@@ -1262,9 +1278,7 @@ async def execute_chat(request: ExecuteChatRequest):
                 model=model_name,
             )
             # Link DeepSeek-web session ID for session series tracking.
-            provider_session_id = getattr(
-                regulated_result, "provider_session_id", None
-            )
+            provider_session_id = getattr(regulated_result, "provider_session_id", None)
             if provider_session_id:
                 await session_continuity_service.set_deepseek_session(
                     session_id=request.session_id,
@@ -1329,7 +1343,9 @@ async def execute_chat(request: ExecuteChatRequest):
                                 provider_id=PROVIDER_OLLAMA,
                                 compacted_context=transformed_prompt,
                                 compacted_token_count=counter_status["token_count"],
-                                reasoning_tokens=counter_status.get("reasoning_tokens", 0),
+                                reasoning_tokens=counter_status.get(
+                                    "reasoning_tokens", 0
+                                ),
                             )
                             # Use compacted context as the message
                             provider_message_content = (
@@ -1339,7 +1355,7 @@ async def execute_chat(request: ExecuteChatRequest):
                                 f"[End of compacted context]\n\n"
                                 f"User: {provider_message_content}"
                             )
-    
+
                     # Ensure Ollama model is loaded (pulls if missing) before sending
                     # Only use the user-requested model name when they explicitly
                     # requested Ollama. Otherwise use the local fallback default —
@@ -1352,7 +1368,7 @@ async def execute_chat(request: ExecuteChatRequest):
                     load_result = await ollama_provider.ensure_model_loaded(
                         ollama_model, auto_pull=True
                     )
-    
+
                     if load_result["status"] in ("loaded", "already_pulled"):
                         # Note: ollama_provider.send_message already handles
                         # ensure_model_loaded + unload_model (keep_alive=0s) internally
@@ -1374,11 +1390,15 @@ async def execute_chat(request: ExecuteChatRequest):
                             fallback_notification = {
                                 "type": "local_fallback",
                                 "message": "All cloud providers unavailable. Using local Ollama model.",
-                                "actions": ["continue_local", "reconnect_cloud", "open_settings"],
+                                "actions": [
+                                    "continue_local",
+                                    "reconnect_cloud",
+                                    "open_settings",
+                                ],
                             }
                             if internet_available:
                                 switch_to_cloud_suggested = True
-    
+
                             # Record assistant turn in session continuity (source of truth).
                             await session_continuity_service.add_turn(
                                 session_id=request.session_id,
@@ -1463,9 +1483,7 @@ async def execute_chat(request: ExecuteChatRequest):
                 session.provider_session_id = send_result.session_id or ""
                 await session.save()
         except Exception as exc:  # noqa: BLE001 - never fail a turn over this
-            logger.warning(
-                f"Could not link chat session to provider series: {exc}"
-            )
+            logger.warning(f"Could not link chat session to provider series: {exc}")
 
         # Build assistant message
         from langchain_core.messages import AIMessage
@@ -1490,9 +1508,7 @@ async def execute_chat(request: ExecuteChatRequest):
         try:
             added = await persist_chat_messages(full_session_id, turn_messages)
             if added:
-                logger.info(
-                    f"Persisted {added} chat message(s) for {full_session_id}"
-                )
+                logger.info(f"Persisted {added} chat message(s) for {full_session_id}")
         except Exception as exc:
             logger.warning(
                 f"Could not persist chat messages for {full_session_id}: "
@@ -1672,6 +1688,7 @@ async def edit_chat_message(
         if not attach_provider_id:
             attach_provider_id = _get_default_provider()
         from open_notebook.ai.provider_registry import get_provider_registry
+
         attach_provider = get_provider_registry().get(attach_provider_id)
 
         if request.new_attachments:
@@ -1729,9 +1746,7 @@ async def edit_chat_message(
                 new_content=message_content,
             )
         except Exception as exc:  # noqa: BLE001 - never fail an edit over this
-            logger.warning(
-                f"Could not record edited turn in session continuity: {exc}"
-            )
+            logger.warning(f"Could not record edited turn in session continuity: {exc}")
 
         # Build context from notebook sources (same as execute)
         context: dict[str, Any] = {}
@@ -1844,9 +1859,7 @@ async def edit_chat_message(
         try:
             added = await persist_chat_messages(full_session_id, turn_messages)
             if added:
-                logger.info(
-                    f"Persisted {added} chat message(s) for {full_session_id}"
-                )
+                logger.info(f"Persisted {added} chat message(s) for {full_session_id}")
         except Exception as exc:
             logger.warning(f"Could not persist chat messages: {exc}")
 

@@ -668,7 +668,9 @@ class ProviderSendResult:
         self.used_provider = used_provider or provider_used
         self.provider_used = self.used_provider
         self.escalated = escalated
-        self.count: int = 0  # Number of items generated (e.g., flashcards) — set by callers
+        self.count: int = (
+            0  # Number of items generated (e.g., flashcards) — set by callers
+        )
         self.ref_file_ids = ref_file_ids
         self.paused = paused
         self.job_id = job_id or []
@@ -698,7 +700,8 @@ class BaseProvider:
             now = time.monotonic()
             # Drop requests outside the window
             self._request_times = [
-                t for t in self._request_times
+                t
+                for t in self._request_times
                 if now - t < self.config.rate_limit_window_seconds
             ]
             if len(self._request_times) >= self.config.rate_limit_requests:
@@ -723,6 +726,10 @@ class BaseProvider:
         ref_file_ids: Optional[List[str]] = None,
         timeout: float = 120.0,
         model: Optional[str] = None,
+        pc_fallback: bool = False,
+        notebook_id: Optional[str] = None,
+        hierarchical_summary: Optional[str] = None,
+        session_ttl_hours: Optional[int] = None,
     ) -> ProviderSendResult:
         """Send a message and return the result. Implemented by each provider."""
         raise NotImplementedError
@@ -738,6 +745,8 @@ class BaseProvider:
         model: Optional[str] = None,
         pc_fallback: bool = False,
         notebook_id: Optional[str] = None,
+        hierarchical_summary: Optional[str] = None,
+        session_ttl_hours: Optional[int] = None,
     ) -> ProviderSendResult:
         """Send a message with transient-error retry and exponential backoff.
 
@@ -768,6 +777,8 @@ class BaseProvider:
                     model=model,
                     pc_fallback=pc_fallback,
                     notebook_id=notebook_id,
+                    hierarchical_summary=hierarchical_summary,
+                    session_ttl_hours=session_ttl_hours,
                 )
             except httpx.HTTPStatusError as e:
                 # _send_message_impl raises httpx.HTTPStatusError for permanent

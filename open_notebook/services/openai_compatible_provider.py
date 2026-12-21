@@ -47,7 +47,7 @@ class OpenAICompatibleProvider(BaseProvider):
 
     async def _resolve_api_key(self) -> Optional[str]:
         """Resolve API key from ProcessingFlags dedicated field, then Credential table.
-        
+
         Accountless providers (AI Horde, Pollinations) work without a user key:
         - AI Horde: uses anonymous key "0000000000" as fallback
         - Pollinations: no auth needed (returns empty string)
@@ -72,9 +72,7 @@ class OpenAICompatibleProvider(BaseProvider):
                     self._api_key = key
                     return key
             except Exception as e:
-                logger.debug(
-                    f"Could not read {flag_field} from ProcessingFlags: {e}"
-                )
+                logger.debug(f"Could not read {flag_field} from ProcessingFlags: {e}")
 
         # Fall back to Credential table
         try:
@@ -83,9 +81,7 @@ class OpenAICompatibleProvider(BaseProvider):
                 self._api_key = creds[0].api_key.get_secret_value()
                 return self._api_key
         except Exception as e:
-            logger.debug(
-                f"Could not load credential for {self.provider_id}: {e}"
-            )
+            logger.debug(f"Could not load credential for {self.provider_id}: {e}")
 
         # Accountless provider fallbacks
         if self.provider_id == "ai-horde":
@@ -160,6 +156,8 @@ class OpenAICompatibleProvider(BaseProvider):
         model: Optional[str] = None,
         pc_fallback: bool = False,
         notebook_id: Optional[str] = None,
+        hierarchical_summary: Optional[str] = None,
+        session_ttl_hours: Optional[int] = None,
     ) -> ProviderSendResult:
         """Send a chat completion request to the OpenAI-compatible endpoint."""
         # Proactive rate limit check

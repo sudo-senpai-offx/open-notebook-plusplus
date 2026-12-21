@@ -21,7 +21,6 @@ Concurrency limits:
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 from typing import Any, Dict, List, Optional
 
@@ -30,10 +29,10 @@ from loguru import logger
 
 from open_notebook.ai.models import ProcessingFlags
 from open_notebook.ai.providers import (
+    PROVIDER_OLLAMA,
     BaseProvider,
     ProviderConfig,
     ProviderSendResult,
-    PROVIDER_OLLAMA,
 )
 
 #: Default Ollama server URL
@@ -289,6 +288,8 @@ class OllamaProvider(BaseProvider):
         model: Optional[str] = None,
         pc_fallback: bool = False,
         notebook_id: Optional[str] = None,
+        hierarchical_summary: Optional[str] = None,
+        session_ttl_hours: Optional[int] = None,
     ) -> ProviderSendResult:
         """Send a message to the local Ollama model.
 

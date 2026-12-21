@@ -153,9 +153,7 @@ class DuckAIProvider(BaseProvider):
 
         return None
 
-    def _mark_bucket_cooled_down(
-        self, model: str, daily_cap: bool = False
-    ) -> None:
+    def _mark_bucket_cooled_down(self, model: str, daily_cap: bool = False) -> None:
         """Mark a specific model bucket as cooling down."""
         bucket = self._get_bucket(model)
         if daily_cap:
@@ -182,7 +180,10 @@ class DuckAIProvider(BaseProvider):
     async def is_available(self) -> bool:
         """Duck.ai is available if any model bucket is healthy and
         p2d-duck/duck_ai is installed or DUCK_AI_URL is configured."""
-        if importlib.util.find_spec("p2d_duck") is not None or importlib.util.find_spec("duck_ai") is not None:
+        if (
+            importlib.util.find_spec("p2d_duck") is not None
+            or importlib.util.find_spec("duck_ai") is not None
+        ):
             return bool(self._get_healthy_buckets())
         flags = await ProcessingFlags.get_instance()
         return bool(flags.duck_ai_url) and bool(self._get_healthy_buckets())
@@ -202,6 +203,8 @@ class DuckAIProvider(BaseProvider):
         model: Optional[str] = None,
         notebook_id: Optional[str] = None,
         pc_fallback: bool = False,
+        hierarchical_summary: Optional[str] = None,
+        session_ttl_hours: Optional[int] = None,
     ) -> ProviderSendResult:
         """Send a message to Duck.ai with per-model bucket rotation.
 
@@ -240,7 +243,10 @@ class DuckAIProvider(BaseProvider):
         model_name = selected_model
 
         # Try p2d-duck/duck_ai first (sync client, run in thread).
-        if importlib.util.find_spec("p2d_duck") is not None or importlib.util.find_spec("duck_ai") is not None:
+        if (
+            importlib.util.find_spec("p2d_duck") is not None
+            or importlib.util.find_spec("duck_ai") is not None
+        ):
             try:
                 response_text = await asyncio.to_thread(
                     self._p2d_duck_send, message, model_name
@@ -327,7 +333,9 @@ class DuckAIProvider(BaseProvider):
                     used_provider=self.provider_id,
                 )
             except Exception as exc:  # noqa: BLE001
-                logger.error(f"Duck.ai server request failed for model {model_name}: {exc}")
+                logger.error(
+                    f"Duck.ai server request failed for model {model_name}: {exc}"
+                )
                 return ProviderSendResult(
                     ok=False,
                     error=f"Duck.ai request failed for model {model_name}: {exc}",
@@ -435,7 +443,8 @@ class DuckAIProvider(BaseProvider):
         """Return provider-specific credentials for diagnostics."""
         return {
             "provider": self.provider_id,
-            "p2d_duck_available": importlib.util.find_spec("p2d_duck") is not None or importlib.util.find_spec("duck_ai") is not None,
+            "p2d_duck_available": importlib.util.find_spec("p2d_duck") is not None
+            or importlib.util.find_spec("duck_ai") is not None,
             "has_duck_ai_url": False,
             "bucket_states": self.get_bucket_states(),
         }
