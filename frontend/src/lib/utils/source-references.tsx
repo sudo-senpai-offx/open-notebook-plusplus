@@ -29,6 +29,21 @@ export interface ReferenceData {
   number: number
   type: ReferenceType
   id: string
+  page?: number | null
+}
+
+/**
+ * Format a page-badge string for a citation.
+ *
+ * Returns `p. ${page}` ONLY when page is a positive integer (> 0).
+ * Returns null for: null, undefined, 0, negative numbers, NaN, non-integers.
+ * This prevents rendering "p. 0", "p. null", "p. -1", or "p. NaN".
+ */
+export function formatPageBadge(page?: number | null): string | null {
+  if (typeof page !== 'number' || !Number.isInteger(page) || page <= 0) {
+    return null
+  }
+  return `p. ${page}`
 }
 
 /**
@@ -273,7 +288,8 @@ export function convertReferencesToMarkdownLinks(text: string): string {
  * @returns React component for rendering links
  */
 export function createReferenceLinkComponent(
-  onReferenceClick: (type: ReferenceType, id: string) => void
+  onReferenceClick: (type: ReferenceType, id: string) => void,
+  pageMap?: Map<string, number | null>
 ) {
   const ReferenceLinkComponent = ({
     href,
@@ -289,6 +305,10 @@ export function createReferenceLinkComponent(
       const parts = href.substring(5).split('-') // Remove '#ref-'
       const type = parts[0] as ReferenceType
       const id = parts.slice(1).join('-') // Rejoin in case ID has dashes
+
+      // Look up page number from the optional page map
+      const page = pageMap?.get(`${type}:${id}`)
+      const badge = formatPageBadge(page)
 
       // Select appropriate icon based on reference type
       const IconComponent =
@@ -308,6 +328,11 @@ export function createReferenceLinkComponent(
         >
           <IconComponent className="h-3 w-3 inline mr-1" aria-hidden="true" />
           {children}
+          {badge && (
+            <span className="ml-1 inline-block px-1.5 py-0.5 rounded text-[10px] font-bold text-muted-foreground bg-secondary">
+              {badge}
+            </span>
+          )}
         </button>
       )
     }
@@ -438,7 +463,8 @@ export function convertReferencesToCompactMarkdown(text: string, referencesLabel
  * <ReactMarkdown components={{ a: LinkComponent }}>...</ReactMarkdown>
  */
 export function createCompactReferenceLinkComponent(
-  onReferenceClick: (type: ReferenceType, id: string) => void
+  onReferenceClick: (type: ReferenceType, id: string) => void,
+  pageMap?: Map<string, number | null>
 ) {
   const CompactReferenceLinkComponent = ({
     href,
@@ -455,6 +481,10 @@ export function createCompactReferenceLinkComponent(
       const type = parts[0] as ReferenceType
       const id = parts.slice(1).join('-') // Rejoin in case ID has dashes
 
+      // Look up page number from the optional page map
+      const page = pageMap?.get(`${type}:${id}`)
+      const badge = formatPageBadge(page)
+
       return (
         <button
           onClick={(e) => {
@@ -466,6 +496,11 @@ export function createCompactReferenceLinkComponent(
           type="button"
         >
           {children}
+          {badge && (
+            <span className="ml-1 inline-block px-1.5 py-0.5 rounded text-[10px] font-bold text-muted-foreground bg-secondary">
+              {badge}
+            </span>
+          )}
         </button>
       )
     }

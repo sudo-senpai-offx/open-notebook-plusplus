@@ -350,6 +350,18 @@ export interface SourceChatSession extends BaseChatSession {
   model_override?: string
 }
 
+export interface Citation {
+  index: number
+  chunk_id: string
+  source_id: string | null
+  source_title: string | null
+  page_number: number | null
+  char_start: number | null
+  char_end: number | null
+  excerpt: string | null
+  unverified: boolean
+}
+
 export interface SourceChatMessage {
   id: string
   type: 'human' | 'ai'
@@ -361,6 +373,8 @@ export interface SourceChatMessage {
   edit_count?: number
   original_content?: string | null
   edited_at?: string | null
+  /** Structured citations attached to this AI message (may be absent on older history). */
+  citations?: Citation[]
 }
 
 export interface SourceChatContextIndicator {

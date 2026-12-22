@@ -43,6 +43,7 @@ import { ContextIndicator } from '@/components/common/ContextIndicator'
 import { SessionManager } from '@/components/sources/SessionManager'
 import { MessageActions } from '@/components/sources/MessageActions'
 import { convertReferencesToCompactMarkdown, createCompactReferenceLinkComponent } from '@/lib/utils/source-references'
+import { CitationCard } from './CitationCard'
 import { useModalManager } from '@/lib/hooks/use-modal-manager'
 import { toast } from 'sonner'
 import { useTranslation } from '@/lib/hooks/use-translation'
@@ -341,6 +342,7 @@ export function ChatPanel({
               notebookId={notebookId}
               onReferenceClick={handleReferenceClick}
               onEditClick={message.type === 'human' ? handleEditClick : undefined}
+              citations={message.citations}
             />
           ))}
             {isStreaming && (
@@ -746,13 +748,16 @@ interface ChatMessageProps {
   notebookId?: string
   onReferenceClick: (type: string, id: string) => void
   onEditClick?: (message: SourceChatMessage) => void
+  /** Citations attached to this AI message (may be absent on older history). */
+  citations?: SourceChatMessage['citations']
 }
 
 const ChatMessage = memo(function ChatMessage({
   message,
   notebookId,
   onReferenceClick,
-  onEditClick
+  onEditClick,
+  citations
 }: ChatMessageProps) {
   const { t } = useTranslation()
   return (
@@ -789,6 +794,7 @@ const ChatMessage = memo(function ChatMessage({
               content={message.content}
               thinking={message.thinking ?? undefined}
               onReferenceClick={onReferenceClick}
+              citations={citations}
             />
           ) : (
             <>
@@ -837,10 +843,12 @@ function AIMessageContent({
   content,
   thinking,
   onReferenceClick,
+  citations
 }: {
   content: string
   thinking?: string
   onReferenceClick: (type: string, id: string) => void
+  citations?: SourceChatMessage['citations']
 }) {
   const { t } = useTranslation()
   const [thinkingExpanded, setThinkingExpanded] = useState(false)
@@ -848,8 +856,18 @@ function AIMessageContent({
   // Convert references to compact markdown with numbered citations
   const markdownWithCompactRefs = convertReferencesToCompactMarkdown(content, t('common.references'))
 
-  // Create custom link component for compact references
-  const LinkComponent = createCompactReferenceLinkComponent(onReferenceClick)
+  // Build pageMap from citations so inline badges render `p. N` (hidden when
+  // page_number is null/0/invalid). Skip citations without a usable id.
+  const pageMap = new Map<string, number | null>()
+  const cits = citations ?? []
+  for (const c of cits) {
+    if (c.source_id) {
+      pageMap.set(`source:${c.source_id}`, c.page_number ?? null)
+    }
+  }
+
+  // Create custom link component for compact references (pageMap wires page badges)
+  const LinkComponent = createCompactReferenceLinkComponent(onReferenceClick, pageMap)
 
   return (
     <>
@@ -888,6 +906,23 @@ function AIMessageContent({
             ? markdownWithCompactRefs
             : markdownWithCompactRefs.split('\n').slice(0, 4).join('\n') + (markdownWithCompactRefs.split('\n').length > 4 ? '\n...' : '')}
         </MarkdownRenderer>
+        {cits.length > 0 && (
+          <div className="mt-3 space-y-2">
+            {cits.map((c) => (
+              <CitationCard
+                key={c.chunk_id ?? c.source_id ?? c.index}
+                citation={{
+                  index: c.index,
+                  source_id: c.source_id,
+                  source_title: c.source_title,
+                  page_number: c.page_number,
+                  excerpt: c.excerpt,
+                  unverified: c.unverified,
+                }}
+              />
+            ))}
+          </div>
+        )}
         {!responseExpanded && content.split('\n').length > 4 && (
           <Button
             variant="ghost"
