@@ -19,6 +19,9 @@ pub struct AppState {
     /// Live API key overrides — updated via PUT /api/settings/processing-flags
     /// without restarting the binary. Checked by providers before startup keys.
     pub live_keys: Arc<Mutex<HashMap<String, Option<String>>>>,
+    /// PseudoMedusa sidecar client — capability discovery, embeddings, URL ingestion.
+    /// Reads PSEUDOMEDUSA_URL / PSEUDOMEDUSA_API_KEY from env at startup.
+    pub pseudomedusa: crate::pseudomedusa::PseudoMedusaClient,
 }
 
 impl AppState {
@@ -463,6 +466,7 @@ impl AppState {
             providers: Arc::new(providers),
             crypto,
             live_keys,
+            pseudomedusa: crate::pseudomedusa::PseudoMedusaClient::from_env(),
         })
     }
 }
@@ -474,6 +478,7 @@ impl Clone for AppState {
             providers: Arc::clone(&self.providers),
             crypto: self.crypto.clone(),
             live_keys: Arc::clone(&self.live_keys),
+            pseudomedusa: self.pseudomedusa.clone(),
         }
     }
 }

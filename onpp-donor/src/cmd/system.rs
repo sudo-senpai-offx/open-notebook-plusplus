@@ -109,15 +109,20 @@ pub struct RuntimeConfigResponse {
 }
 
 pub async fn get_runtime_config(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
 ) -> AppResult<Json<RuntimeConfigResponse>> {
     let experimental = std::env::var("ENABLE_EXPERIMENTAL_FEATURES")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
 
+    // Query PseudoMedusa sidecar for live capability discovery.
+    // Returns None immediately when PSEUDOMEDUSA_URL is unset, and max ~500ms
+    // on a cache miss when configured — never blocks UI loads.
+    let pm_caps = state.pseudomedusa.capabilities().await;
+
     let features = FeatureFlags {
         courses: experimental,
-        podcasts: experimental,
+        podcasts: experimental || pm_caps.as_ref().map(|c| c.tts).unwrap_or(false),
         storytelling: experimental,
         style_scorer: experimental,
         social_accounts: experimental,
