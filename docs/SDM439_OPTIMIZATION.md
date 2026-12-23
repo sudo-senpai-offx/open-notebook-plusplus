@@ -119,6 +119,7 @@ All shadcn/ui, Radix UI, and glassmorphism effects removed per user requirement.
 | GUI Process | ~150MB (WebView/Tauri) | ~250KB (Next.js static) | ~150 MB |
 | API Server | ~100MB (Python uvicorn) | 0 MB (in-process Rust) | 100 MB |
 | Database | ~100MB (SurRealDB server) | 0 MB (embedded SQLite) | 100 MB |
+| PseudoMedusa Sidecar | N/A | 1.8 MB (~8 MB idle RSS, Ollama-backed embeddings) | Optional, ~0 extra if Ollama loaded |
 | **Idle Total** | **~600MB+** | **~13 MB** | **~587 MB (~46x less)** |
 
 **Correction:** Earlier documentation claimed "100x less idle RAM." That was wrong arithmetic: 600MB ÷ 13MB ≈ 46x, not 100x. The ~46x figure is used here.
@@ -236,6 +237,7 @@ The donor implements a **text-only core loop**, not the full "ingest → flashca
 | Flashcard generation | ✅ Works | Groq provider verified working end-to-end |
 | Flashcard review | ✅ Works | CRUD on `flashcards` table works |
 | Chat | ✅ Works (grounded) | Provider chain + Ollama fallback; [Source N] citations injected via POST /api/chat/context |
+| Semantic / Hybrid Retrieval | ✅ Works | 0.7 cosine + 0.3 keyword re-ranking in POST /api/chat/context via PseudoMedusa /v1/embed (nomic-embed-text, 768-dim); falls back to keyword-only if PseudoMedusa is stopped |
 
 The honest core loop is: **paste text → flashcard generation works (Groq provider verified) → review works → chat works grounded**.
 

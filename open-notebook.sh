@@ -2,11 +2,14 @@
 # =============================================================================
 # open-notebook.sh — ON++ stack orchestrator (SDM439 optimized)
 #
-# Manages: Rust binary backend (port 5055), Next.js frontend (port 8502),
-#          Ollama (optional local LLM).
+# Manages: Rust binary backend (port 5055), PseudoMedusa sidecar (port 8090),
+#          Ollama (optional local LLM), Next.js frontend (port 8502).
 #
 # The Rust binary serves the API on port 5055. The Next.js frontend runs on
 # port 8502 and proxies /api/* requests to the backend via next.config.ts.
+# PseudoMedusa provides URL ingestion (POST /v1/ingest) and dense embeddings
+# (POST /v1/embed) via Ollama; it is optional and the stack degrades
+# gracefully when it is stopped.
 #
 # Usage:
 #   open-notebook.sh start          # Start all services
@@ -21,10 +24,15 @@ set -uo pipefail
 
 PROJECT_DIR="/home/dev-sudo-senpai/open-notebook"
 DONOR_DIR="$PROJECT_DIR/onpp-donor"
+PSEUDOMEDUSA_DIR="$PROJECT_DIR/services/pseudomedusa"
+PSEUDOMEDUSA_BIN="$PSEUDOMEDUSA_DIR/target/release/pseudomedusa"
 BINARY="$DONOR_DIR/target/release/onpp-donor"
 FRONTEND_DIR="$PROJECT_DIR/frontend"
 LOG_DIR="/tmp/opencode"
 ENV_FILE="$PROJECT_DIR/.env"
+PSEUDOMEDUSA_LOG="$LOG_DIR/pseudomedusa.log"
+PSEUDOMEDUSA_PORT="${PSEUDOMEDUSA_PORT:-8090}"
+PSEUDOMEDUSA_URL="http://127.0.0.1:${PSEUDOMEDUSA_PORT}"
 
 # ── Load environment ────────────────────────────────────────────────────
 load_env() {
@@ -85,6 +93,7 @@ case "$CMD" in
     pkill -f "next dev" 2>/dev/null || true
     pkill -f "next-server" 2>/dev/null || true
     pkill -f "ollama serve" 2>/dev/null || true
+    pkill -f "services/pseudomedusa/target/release/pseudomedusa" 2>/dev/null || true
     echo "  All services stopped."
     echo "═════════════════════════════════════════════════════════════════════════"
     exit 0
@@ -102,10 +111,20 @@ case "$CMD" in
     is_running "onpp-donor" && echo "  Backend:    RUNNING ($BACKEND_URL)"   || echo "  Backend:    STOPPED"
     is_running "next dev" && echo "  Frontend:   RUNNING ($FRONTEND_URL)"  || echo "  Frontend:   STOPPED"
     pgrep -x ollama >/dev/null 2>&1 && echo "  Ollama:     RUNNING ($OLLAMA_URL)"   || echo "  Ollama:     STOPPED (optional)"
+    if is_running "services/pseudomedusa/target/release/pseudomedusa"; then
+      PM_HEALTH=$(curl -sf -H "X-Service-Token: ${PSEUDOMEDUSA_API_KEY:-}" "http://127.0.0.1:${PSEUDOMEDUSA_PORT}/v1/health" 2>/dev/null || echo "")
+      PM_EMBED=$(echo "$PM_HEALTH" | python3 -c "import sys,json; d=json.load(sys.stdin); print('embeddings='+str(d.get('capabilities',{}).get('embeddings',False)))" 2>/dev/null || echo "embeddings=unknown")
+      echo "  PseudoMedusa: RUNNING (port $PSEUDOMEDUSA_PORT, $PM_EMBED)"
+    else
+      echo "  PseudoMedusa: STOPPED (optional)"
+    fi
     echo ""
     if is_running "onpp-donor"; then
       echo "  Health:     $(curl -s -o /dev/null -w "%{http_code}" "$BACKEND_URL/api/health" 2>/dev/null || echo "000")"
       echo "  Providers:  $(curl -s -o /dev/null -w "%{http_code}" "$BACKEND_URL/api/providers" 2>/dev/null || echo "000")"
+    fi
+    if is_running "services/pseudomedusa/target/release/pseudomedusa"; then
+      echo "  PseudoMedusa Health: $(curl -s -o /dev/null -w "%{http_code}" -H "X-Service-Token: ${PSEUDOMEDUSA_API_KEY:-}" "http://127.0.0.1:${PSEUDOMEDUSA_PORT}/v1/health" 2>/dev/null || echo "000")"
     fi
     echo ""
     echo "  SQLite DB:  $ONPP_DB_PATH (embedded, no server)"
@@ -121,7 +140,7 @@ case "$CMD" in
     echo "═════════════════════════════════════════════════════════════════════════"
     echo "  Tailing logs (Ctrl+C to stop)..."
     echo "═════════════════════════════════════════════════════════════════════════"
-    tail -f "$LOG_DIR/backend.log" "$LOG_DIR/frontend_dev.log" "$LOG_DIR/ollama.log" 2>/dev/null
+    tail -f "$LOG_DIR/backend.log" "$LOG_DIR/frontend_dev.log" "$LOG_DIR/ollama.log" "$LOG_DIR/pseudomedusa.log" 2>/dev/null
     exit 0
     ;;
   build)
@@ -133,6 +152,12 @@ case "$CMD" in
     cd "$DONOR_DIR" && cargo build --release
     echo "  ✅ Binary: $BINARY"
     echo ""
+
+    echo "▶ Building PseudoMedusa sidecar..."
+    cd "$PSEUDOMEDUSA_DIR" && cargo build --release
+    echo "  ✅ Binary: $PSEUDOMEDUSA_BIN"
+    echo ""
+
     echo "▶ Frontend uses 'npm run dev' (no build step needed for dev)"
     echo ""
     echo "═════════════════════════════════════════════════════════════════════════"
@@ -160,6 +185,28 @@ else
   echo "  ✅ Ollama already running."
 fi
 wait_for "Ollama" "$OLLAMA_URL/api/tags"
+
+# ── Start PseudoMedusa sidecar (port 8090) ────────────────────────────────
+# Only start if PSEUDOMEDUSA_URL is configured in .env or binary exists.
+PSEUDOMEDUSA_ENABLED="${ENABLE_PSEUDOMEDUSA:-true}"
+if [ "$PSEUDOMEDUSA_ENABLED" != "false" ] && [ -x "$PSEUDOMEDUSA_BIN" ]; then
+  if ! is_running "services/pseudomedusa/target/release/pseudomedusa"; then
+    echo "▶ Starting PseudoMedusa (port $PSEUDOMEDUSA_PORT)..."
+    PSEUDOMEDUSA_BIND_ADDR="127.0.0.1:${PSEUDOMEDUSA_PORT}" nohup "$PSEUDOMEDUSA_BIN" > "$PSEUDOMEDUSA_LOG" 2>&1 &
+    # Wait up to 3s for /v1/health (optional sidecar — warn, never abort startup)
+    for i in $(seq 1 15); do
+      if curl -sf -H "X-Service-Token: ${PSEUDOMEDUSA_API_KEY:-}" "http://127.0.0.1:${PSEUDOMEDUSA_PORT}/v1/health" >/dev/null 2>&1; then
+        echo "  ✅ PseudoMedusa ready"
+        break
+      fi
+      sleep 0.2
+    done
+  else
+    echo "  ✅ PseudoMedusa already running."
+  fi
+else
+  echo "  ⏭️  PseudoMedusa skipped (ENABLE_PSEUDOMEDUSA=false or binary missing)"
+fi
 
 # ── Start backend (Rust binary on port 5055) ────────────────────────────
 if ! is_running "onpp-donor"; then
@@ -198,11 +245,17 @@ echo "  API:    $BACKEND_URL"
 echo "  UI:     $FRONTEND_URL"
 echo "  Health: $BACKEND_URL/api/health"
 echo "  Ollama: $OLLAMA_URL (optional local LLM)"
+if is_running "services/pseudomedusa/target/release/pseudomedusa"; then
+  echo "  PseudoMedusa: $PSEUDOMEDUSA_URL (URL ingest + embeddings via Ollama)"
+fi
 echo "  DB:     $ONPP_DB_PATH (embedded SQLite)"
 echo ""
 echo "  Logs:   $LOG_DIR/backend.log"
 echo "          $LOG_DIR/frontend_dev.log"
 echo "          $LOG_DIR/ollama.log"
+if [ -f "$PSEUDOMEDUSA_LOG" ]; then
+  echo "          $LOG_DIR/pseudomedusa.log"
+fi
 echo ""
 echo "  Press Ctrl+C to stop all services."
 echo "═════════════════════════════════════════════════════════════════════════"
@@ -217,6 +270,7 @@ cleanup() {
   pkill -f "next dev" 2>/dev/null || true
   pkill -f "next-server" 2>/dev/null || true
   pkill -f "ollama serve" 2>/dev/null || true
+  pkill -f "services/pseudomedusa/target/release/pseudomedusa" 2>/dev/null || true
   echo "  All services stopped."
   echo "═════════════════════════════════════════════════════════════════════════"
   exit 0

@@ -62,6 +62,7 @@ The donor implements a **text-only core loop**, not the full "ingest → flashca
 | Flashcard generation | ✅ Works | Groq provider verified working end-to-end |
 | Flashcard review | ✅ Works | CRUD on `flashcards` table works |
 | Chat | ✅ Works (grounded) | Provider chain + Ollama fallback; [Source N] citations injected via POST /api/chat/context |
+| Semantic / Hybrid Retrieval | ✅ Works | 0.7 cosine + 0.3 keyword re-ranking in POST /api/chat/context via PseudoMedusa /v1/embed (nomic-embed-text, 768-dim); falls back to keyword-only if PseudoMedusa is stopped |
 
 The honest core loop is: **paste text → flashcard generation works (Groq provider verified) → review works → chat works grounded**.
 
@@ -75,6 +76,7 @@ ON++ is designed to run on constrained hardware (tested on Snapdragon 439-class 
 |-------|-----------|------|------|-------|
 | GUI | Next.js + Tailwind | 8502 | ~250KB (static) | Served from filesystem, NOT embedded in binary |
 | Backend | Axum (Rust) | 5055 | 4.4 MB | Single binary, API-only |
+| PseudoMedusa Sidecar | Rust + Axum | 8090 | 1.8 MB (~8 MB idle RSS) | URL ingest (POST /v1/ingest) + dense embeddings (POST /v1/embed via Ollama nomic-embed-text, 768-dim); bounded semaphore concurrency; graceful fallback when stopped |
 | Database | SQLite (embedded) | — | ~2MB cache | Zero server process, WAL mode |
 | Local LLM | Ollama (optional) | 11434 | ~500MB-1GB | llama3.2:1b-instruct-q2_k |
 | Cloud Providers | 15 registered | 0MB | 2 verified working (Groq, NVIDIA); 2 configured but not verified (OpenRouter: TLS reset; Cloudflare: requires CLOUDFLARE_ACCOUNT_ID); Tier 1 curl smoke test: 0 of 6 tested return 200 on chat/completions (ai-horde: 000, pollinations: 000, ovhcloud: 200 on models but 404 on chat); Tier 2 non-functional (base_url=None); Tier 4 (ollama) functional if Ollama installed |
