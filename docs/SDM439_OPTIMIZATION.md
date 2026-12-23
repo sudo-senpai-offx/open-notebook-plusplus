@@ -229,7 +229,7 @@ The donor implements a **text-only core loop**, not the full "ingest → flashca
 | Stage | Status | Detail |
 |-------|--------|--------|
 | Text ingest (paste) | ✅ Works | User can paste text directly via `/api/sources` |
-| URL ingest | ⚠️ Unverified | Does `/api/sources` fetch the URL server-side, or does the frontend paste text? Needs verification |
+| URL ingest | ✅ Wired via PseudoMedusa | POST /api/sources with `url` field fetches via PseudoMedusa `POST /v1/ingest`; returns clean 400 when `PSEUDOMEDUSA_URL` unconfigured |
 | PDF / DOCX / PPTX ingest | ❌ Not implemented | No Docling or PDF parser |
 | Audio ingest (STT) | ❌ Not implemented | No whisper |
 | Image ingest (OCR) | ❌ Not implemented | No tesseract |

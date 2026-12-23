@@ -2,7 +2,7 @@
 name: smoke-e2e
 description: "End-to-end smoke test agent for release preparation. Runs the full happy path (notebook -> sources -> chat -> ask -> transform -> podcast -> search -> cleanup) via API, then verifies UI with Playwright. Last barrier before release."
 
-tools: Read, Write, Edit, Grep, Glob, Bash, mcp__playwright__*, mcp__surrealdb__*
+tools: Read, Write, Edit, Grep, Glob, Bash, mcp__playwright__*
 
 model: sonnet
 
@@ -34,7 +34,7 @@ The test follows a real user journey:
 1. Create a notebook
 2. Add sources (URL, text, PDF)
 3. Wait for processing to complete
-4. Verify content was extracted and embedded
+4. Verify content was extracted
 5. Chat with the notebook
 6. Ask (search + synthesis) about the notebook
 7. Create a note via transformation
@@ -50,24 +50,23 @@ Before anything, verify the system is ready:
 
 ```bash
 # API is up
-curl -sf http://localhost:5055/docs > /dev/null && echo "API: OK" || echo "API: FAIL"
+curl -sf http://localhost:5055/api/health > /dev/null && echo "API: OK" || echo "API: FAIL"
 
 # Frontend is up
-curl -sf http://localhost:3000 > /dev/null && echo "Frontend: OK" || echo "Frontend: FAIL"
+curl -sf http://localhost:8502 > /dev/null && echo "Frontend: OK" || echo "Frontend: FAIL"
+
+# Also check backend directly
+curl -sf http://localhost:5055/api/providers > /dev/null && echo "Providers: OK" || echo "Providers: FAIL"
 ```
 
 Also check via API:
 ```bash
 # Credentials configured
-curl -s http://localhost:5055/api/credentials | python3 -c "import json,sys; data=json.load(sys.stdin); print(f'Credentials: {len(data)}')"
+curl -s http://localhost:5055/api/credentials/status | python3 -c "import json,sys; data=json.load(sys.stdin); print(f'Encryption: {data.get("encryption_configured", False)}')"
 
-# Default models configured (need at least chat and embedding)
-curl -s http://localhost:5055/api/models/defaults | python3 -m json.tool
+# Providers status
+curl -s http://localhost:5055/api/providers/status | python3 -m json.tool
 ```
-
-If SurrealDB MCP is available, also verify:
-- At least one credential record exists (query `SELECT * FROM credential LIMIT 1`)
-- At least one model is configured for chat (query for model_providers)
 
 **If health checks fail, stop immediately.** Report the failures and exit.
 
@@ -78,8 +77,8 @@ Initialize the report file at `.harness/smoke-report.md`:
 
 ## Health Checks
 - [ ] API running (port 5055)
-- [ ] Frontend running (port 3000)
-- [ ] SurrealDB accessible
+- [ ] Frontend running (port 8502)
+- [ ] SQLite database accessible
 - [ ] Credentials configured
 
 ## API Smoke Tests
@@ -88,7 +87,6 @@ Initialize the report file at `.harness/smoke-report.md`:
 - [ ] Add text source
 - [ ] Add PDF source
 - [ ] Sources processed (content extracted)
-- [ ] Sources embedded
 - [ ] Chat — coherent response
 - [ ] Ask — synthesis returned
 - [ ] Transformation — insight created
@@ -201,12 +199,11 @@ curl -s -X POST http://localhost:5055/api/embed \
 ```
 Then wait ~15 seconds and re-check.
 
-If SurrealDB MCP is available, also verify:
-- Query `SELECT count() FROM source_embedding WHERE source = <source_id> GROUP ALL` — should return > 0
+If `embedded` is false after processing completed, note it in the report.
 
 ### 1.5 Chat
 
-Chat requires TWO steps: build context, then send message.
+Chat requires TWO steps: create session, then send message.
 
 ```bash
 # Step 1: Create session
@@ -215,172 +212,49 @@ curl -s -X POST http://localhost:5055/api/chat/sessions \
   -d '{"notebook_id": "<notebook_id>"}'
 ```
 
-Save the `session_id` (format: `chat_session:xxxxx`).
+Save the `session_id` from the response.
 
 ```bash
-# Step 2: Build context for the notebook
-curl -s -X POST http://localhost:5055/api/chat/context \
-  -H "Content-Type: application/json" \
-  -d '{"notebook_id": "<notebook_id>", "context_config": {}}'
-```
-
-Save the returned `context` object — you'll pass it in the execute call.
-
-```bash
-# Step 3: Send message with context
+# Step 2: Send message
 curl -s -X POST http://localhost:5055/api/chat/execute \
   -H "Content-Type: application/json" \
   -d '{
     "session_id": "<session_id>",
     "message": "What are the main topics covered in the sources?",
-    "context": <context_object_from_step_2>
+    "context": {}
   }'
 ```
 
-**Note:** The `context` field is REQUIRED. It's an object containing `sources` and `notes` arrays. Use the output from the context endpoint.
-
-Verify: Response contains a `messages` array with an `ai` type message. The response should reference content from the sources.
+Verify: Response contains a `messages` array with an `assistant` type message.
 
 ### 1.6 Ask (Search + Synthesis)
 
-**Note:** The field is `question` (not `query`), and three model IDs are required.
-
-First, get the default model ID:
-```bash
-curl -s http://localhost:5055/api/models/defaults
-# Use the default_chat_model value for all three model fields
-```
-
-```bash
-curl -s -X POST http://localhost:5055/api/search/ask/simple \
-  -H "Content-Type: application/json" \
-  -d '{
-    "question": "What is the Turing test and how does it relate to AI?",
-    "strategy_model": "<default_chat_model_id>",
-    "answer_model": "<default_chat_model_id>",
-    "final_answer_model": "<default_chat_model_id>"
-  }'
-```
-
-Verify: Response contains `answer` field with a synthesized answer, and `question` field echoing the original question.
-
-Note: ask is **global by design** — `AskRequest` (api/models.py) has no `notebook_id`; an unknown field is silently ignored by Pydantic, so never send one and never assume the answer is scoped to the smoke-test notebook (see 1.9).
+**NOT YET IMPLEMENTED in Rust backend** — `/api/search` and `/api/search/ask/simple` do not exist yet. See missing endpoints list in root AGENTS.md. Skip this section until implemented.
 
 ### 1.7 Transformation -> Note
 
-First, get available transformations:
-```bash
-curl -s http://localhost:5055/api/transformations
-```
-
-Pick a transformation (e.g., "Dense Summary"). Run it on a source:
-```bash
-curl -s -X POST http://localhost:5055/api/sources/<source_id>/insights \
-  -H "Content-Type: application/json" \
-  -d '{"transformation_id": "<transformation_id>"}'
-```
-
-Poll the source's insights until one appears:
-```bash
-curl -s http://localhost:5055/api/sources/<source_id>/insights
-```
-
-Once an insight exists, save it as a note:
-```bash
-# NOTE: endpoint is /api/insights/ (not /api/source_insight/)
-curl -s -X POST http://localhost:5055/api/insights/<insight_id>/save-as-note \
-  -H "Content-Type: application/json" \
-  -d '{"notebook_id": "<notebook_id>"}'
-```
-
-Verify: Note was created with non-empty content.
+**Partially implemented** — `GET /api/transformations` works (returns real data from `transformations` table). But `/api/sources/<id>/insights` and `/api/insights/<id>/save-as-note` do not exist yet. Skip until implemented.
 
 ### 1.8 Podcast Generation
 
-```bash
-# Get episode profiles
-curl -s http://localhost:5055/api/episode-profiles
-
-# Get speaker profiles
-curl -s http://localhost:5055/api/speaker-profiles
-```
-
-**IMPORTANT:** The generate endpoint uses profile **names**, not IDs:
-
-```bash
-curl -s -X POST http://localhost:5055/api/podcasts/generate \
-  -H "Content-Type: application/json" \
-  -d '{
-    "notebook_id": "<notebook_id>",
-    "episode_profile": "<profile_name>",
-    "speaker_profile": "<speaker_name>",
-    "episode_name": "Smoke Test Episode"
-  }'
-```
-
-Fields:
-- `episode_profile`: profile NAME string (e.g., `"tech_discussion"`) — NOT the ID
-- `speaker_profile`: profile NAME string (e.g., `"tech_experts"`) — NOT the ID
-- `episode_name`: REQUIRED string for the episode title
-
-Poll job status every 10 seconds, timeout after 10 minutes:
-```bash
-curl -s http://localhost:5055/api/podcasts/jobs/<job_id>
-```
-
-**Note:** The top-level `episode_id` may be empty. The episode ID is in `result.episode_id`. After job completes, also check:
-```bash
-curl -s http://localhost:5055/api/podcasts/episodes
-```
-
-Verify: Job completes. Episode record exists. Audio file endpoint returns 200:
-```bash
-curl -s -o /dev/null -w "%{http_code}" http://localhost:5055/api/podcasts/episodes/<episode_id>/audio
-```
-
-**If no profiles are configured**, skip podcast test and note it in the report.
+**NOT YET IMPLEMENTED in Rust backend** — `/api/episode-profiles` works (returns real data from `episode_profiles` table), but `/api/podcasts/generate`, `/api/podcasts/jobs/<id>`, `/api/podcasts/episodes` do not exist yet. Skip until implemented.
 
 ### 1.9 Semantic Search
 
-```bash
-# NOTE: the field is `type` (not `search_type`), and search is GLOBAL by
-# design — there is no notebook scoping field. Unknown fields are silently
-# ignored by pydantic and you'd unknowingly run a text search instead.
-curl -s -X POST http://localhost:5055/api/search \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": "artificial intelligence",
-    "type": "vector"
-  }'
-```
-
-Verify: Returns `results` array with items. At least one result should match our sources.
+**NOT YET IMPLEMENTED in Rust backend** — `/api/search` does not exist yet. Skip until implemented.
 
 ### 1.10 Delete Notebook & Verify Cleanup
 
-First, preview:
-```bash
-curl -s http://localhost:5055/api/notebooks/<notebook_id>/delete-preview
-```
+**Partially implemented** — `DELETE /api/notebooks/{id}` works. But `/api/notebooks/<id>/delete-preview` does not exist yet. Skip the preview step.
 
-Then delete WITH exclusive source cleanup:
+First, delete WITH exclusive source cleanup:
 ```bash
-# IMPORTANT: Pass delete_exclusive_sources=true to fully clean up test data
 curl -s -X DELETE "http://localhost:5055/api/notebooks/<notebook_id>?delete_exclusive_sources=true"
 ```
 
 Verify:
 - Notebook returns 404: `curl -s -o /dev/null -w "%{http_code}" http://localhost:5055/api/notebooks/<notebook_id>`
 - Sources deleted (if exclusive): check each source returns 404
-
-Also clean up the podcast episode if one was created:
-```bash
-curl -s -X DELETE http://localhost:5055/api/podcasts/episodes/<episode_id>
-```
-
-If SurrealDB MCP is available:
-- Notebook record gone: `SELECT * FROM notebook WHERE id = <notebook_id>` -> empty
-- Notes removed: `SELECT * FROM note WHERE <-artifact<-notebook = <notebook_id>` -> empty
 
 ---
 
@@ -398,7 +272,7 @@ Create a fresh notebook for UI testing (via API):
 ```bash
 curl -s -X POST http://localhost:5055/api/notebooks \
   -H "Content-Type: application/json" \
-  -d '{"name": "UI Smoke Test", "description": "Automated UI verification — safe to delete"}'
+  -d '{"title": "UI Smoke Test", "description": "Automated UI verification — safe to delete"}'
 ```
 
 Add one text source via API:
@@ -419,22 +293,22 @@ Wait for processing to complete (poll via API).
 If using Playwright MCP, navigate through the app and take screenshots.
 If falling back to `curl`, check HTTP status codes (use `--max-time 30` for SSR pages).
 
-1. **Notebooks page** (`http://localhost:3000/notebooks`)
+1. **Notebooks page** (`http://localhost:8502/notebooks`)
    - Page loads without errors
    - "UI Smoke Test" notebook appears in the list
 
-2. **Notebook detail** (`http://localhost:3000/notebooks/<id>`)
+2. **Notebook detail** (`http://localhost:8502/notebooks/<id>`)
    - Three-column layout renders (Sources, Notes, Chat)
    - Source appears in sources column
 
 3. **Source detail** — click into the source
    - Content is displayed
 
-4. **Search page** (`http://localhost:3000/search`)
+4. **Search page** (`http://localhost:8502/search`)
    - Page loads
    - Search input works
 
-5. **Podcasts page** (`http://localhost:3000/podcasts`)
+5. **Podcasts page** (`http://localhost:8502/podcasts`)
    - Page loads without errors
 
 After all checks with Playwright, **check browser console** for JavaScript errors.
@@ -485,10 +359,12 @@ Skipped tests (e.g., no podcast profiles, no Playwright) are acceptable if noted
 
 These are known issues discovered during testing that may affect smoke test execution:
 
-1. **Source retry endpoint may be broken**: `/api/sources/{id}/retry` can fail with "Source is not associated with any notebooks" due to an incorrect SurrealDB query. If you need to re-embed, use `/api/embed` instead.
+1. **Source retry endpoint may be broken**: `/api/sources/{id}/retry` can fail. If you need to re-embed, note it in the report.
 
-2. **Podcast generation takes 3-5 minutes**: Be patient with the polling loop. The job stays in `running` state for several minutes while generating outline, transcript, and TTS audio.
+2. **Podcast generation takes 3-5 minutes**: Not implemented in Rust backend yet — skip until `/api/podcasts/generate` is added.
 
-3. **Frontend dev server can become unresponsive**: After heavy API operations (especially podcast generation), the Next.js dev server may become slow or unresponsive. This is typically a dev-server-only issue.
+3. **Frontend dev server can become unresponsive**: After heavy API operations, the Next.js dev server may become slow or unresponsive. This is typically a dev-server-only issue.
 
 4. **Delete notebook default doesn't delete sources**: You must pass `?delete_exclusive_sources=true` to delete sources that belong only to the deleted notebook.
+
+5. **Missing endpoints**: `/api/chat/context`, `/api/providers/health`, `/api/providers/current-state`, `/api/session`, `/api/session/refresh` are called by the frontend but not yet implemented in the Rust backend. They will 404 when those features are accessed.

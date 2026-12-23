@@ -43,30 +43,11 @@ which tesseract pdftoppm ffmpeg
 
 ---
 
-## Step 2 — Install SurRealDB (ARM64)
+## Step 2 — SQLite (Embedded, No Installation Required)
 
-**[Debian]**
-```bash
-# SurRealDB official packages support ARM64 — pin a specific version to avoid breaking changes
-curl -fsSL https://install.surrealdb.com | sh -s -- --version v2.1.4
+SQLite is embedded directly in the Rust binary — no separate server process, no installation, no configuration. The database file lives at `~/.local/share/onpp/onpp.db` and is created automatically on first startup.
 
-# Verify the binary name (surreal, not surrealdb in v2.x)
-which surreal
-```
-
-**[Android/Termux]**
-```bash
-# Download ARM64 binary directly (pin to v2.1.4 to match Debian)
-curl -L -o surrealdb.tar.gz https://github.com/surrealdb/surrealdb/releases/download/v2.1.4/surreal-linux-aarch64.tar.gz
-tar xzf surrealdb.tar.gz
-cp surreal $PREFIX/bin/
-chmod +x $PREFIX/bin/surreal
-```
-
-**Verify (both):**
-```bash
-surreal --version
-```
+**Skip this step entirely.** The binary creates the database and schema on first run.
 
 ---
 

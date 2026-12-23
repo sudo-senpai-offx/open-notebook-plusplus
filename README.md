@@ -14,7 +14,7 @@ ON++ is a fork of [lfnovo/open-notebook](https://github.com/lfnovo/open-notebook
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Source ingestion (text paste) | ✅ Available | URL/PDF/audio/image ingest not implemented — text paste only |
+| Source ingestion (text paste) | ✅ Available | URL ingest via PseudoMedusa sidecar (POST /api/sources url field); PDF/audio/image ingest not implemented |
 | Notebook management | ✅ Available | Organize sources into notebooks |
 | Flashcard generation | ✅ Available | Groq provider verified working end-to-end |
 | FSRS-5 spaced repetition review | ✅ Available | Due-card queue, grading, retention tracking |
@@ -55,7 +55,7 @@ The donor implements a **text-only core loop**, not the full "ingest → flashca
 | Stage | Status | Detail |
 |-------|--------|--------|
 | Text ingest (paste) | ✅ Works | User can paste text directly via `/api/sources` |
-| URL ingest | ⚠️ Unverified | Does `/api/sources` fetch the URL server-side, or does the frontend paste text? Needs verification |
+| URL ingest | ✅ Wired via PseudoMedusa | POST /api/sources with `url` field fetches via PseudoMedusa `POST /v1/ingest`; returns clean 400 when `PSEUDOMEDUSA_URL` unconfigured |
 | PDF / DOCX / PPTX ingest | ❌ Not implemented | No Docling or PDF parser |
 | Audio ingest (STT) | ❌ Not implemented | No whisper |
 | Image ingest (OCR) | ❌ Not implemented | No tesseract |
@@ -125,9 +125,9 @@ API keys stored in `processing_flags` are encrypted at rest with AES-256-GCM. `O
 
 ## Test Coverage
 
-`cargo test --release` runs **8 deterministic tests in < 2s**:
+`cargo test --release` runs **10 deterministic tests in < 2s**:
 - 3 AES-256-GCM unit tests (`src/crypto.rs`)
-- 5 `tower::oneshot` integration smoke tests (`tests/api_smoke.rs`): public endpoints, Bearer auth (401/200), CORS preflight allowlist, DB encryption/key clearing, source-grounded chat context retrieval
+- 7 `tower::oneshot` integration smoke tests (`tests/api_smoke.rs`): public endpoints, Bearer auth (401/200), CORS preflight allowlist, DB encryption/key clearing, source-grounded chat context retrieval, PseudoMedusa graceful fallback, URL ingest requires PSEUDOMEDUSA_URL
 
 ---
 

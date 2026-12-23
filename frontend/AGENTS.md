@@ -4,7 +4,7 @@ Normative rules for working on the Next.js frontend. Architecture and flow walkt
 
 ## Commands (run inside `frontend/`)
 
-- Dev server: `npm run dev` (port 3000; API must be up at 5055 first)
+- Dev server: `npm run dev` (port 8502; API must be up at 5055 first, managed by `../open-notebook.sh start`)
 - Lint: `npm run lint` (`eslint src/`)
 - Tests: `npm run test` (`vitest run`) · coverage: `npm run test:coverage`
 - Build: `npm run build`

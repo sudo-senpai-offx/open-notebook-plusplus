@@ -1,35 +1,88 @@
-.PHONY: run frontend check ruff database lint api start-all stop-all status clean-cache worker worker-start worker-stop worker-restart
-.PHONY: docker-buildx-prepare docker-buildx-clean docker-buildx-reset
-.PHONY: docker-push docker-push-latest docker-release docker-build-local tag export-docs
-.PHONY: release-test release-stack release-stack-down
+.PHONY: run check ruff lint api start-all stop-all status clean-cache test health
 
 # Get version from pyproject.toml
 VERSION := $(shell grep -m1 version pyproject.toml | cut -d'"' -f2)
 
-# Image names for both registries
+# Backend port
+BACKEND_PORT := 5055
+
+# SQLite database path (embedded, no server)
+ONPP_DB_PATH := $(HOME)/.local/share/onpp/onpp.db
+
+# ── Lean stack targets (3GB SDM439 optimized) ───────────────────────────
+
+# No SurRealDB — SQLite is embedded in the backend binary.
+database:
+	@echo "✅ SQLite embedded — no separate database server needed"
+	@echo "   DB path: $(ONPP_DB_PATH)"
+
+run:
+	@echo "⚠️  Starting backend only. For full GUI, build Tauri:"
+	@echo "   cd onpp-tauri && cargo tauri dev"
+	uv run --env-file .env python -m uvicorn onpp_backend.src.main:app --host 0.0.0.0 --port $(BACKEND_PORT)
+
+api:
+	uv run --env-file .env python -m uvicorn onpp_backend.src.main:app --host 0.0.0.0 --port $(BACKEND_PORT)
+
+start-all:
+	@echo "🚀 Starting ON++ Lean Stack (SQLite + Ollama + FastAPI)"
+	@echo "📊 SQLite: embedded (no server, DB at $(ONPP_DB_PATH))"
+	@echo "🦙 Ollama: starting optional local LLM..."
+	@if ! pgrep -f "ollama serve" >/dev/null 2>&1; then \
+		nohup ollama serve > /tmp/opencode/ollama.log 2>&1 & \
+		sleep 2; \
+		echo "  ✅ Ollama started (port 11434)"; \
+	else \
+		echo "  ✅ Ollama already running"; \
+	fi
+	@echo "🔧 Starting API backend (port $(BACKEND_PORT))..."
+	@uv run --env-file .env python -m uvicorn onpp_backend.src.main:app --host 0.0.0.0 --port $(BACKEND_PORT) > /tmp/opencode/backend.log 2>&1 &
+	@sleep 3
+	@echo "✅ All services started!"
+	@echo "🔗 API: http://localhost:$(BACKEND_PORT)"
+	@echo "📚 API Docs: http://localhost:$(BACKEND_PORT)/docs"
+	@echo "🖥️  Tauri GUI: cd onpp-tauri && cargo tauri dev"
+
+stop-all:
+	@echo "🛑 Stopping all ON++ services..."
+	@pkill -f "uvicorn onpp_backend" || true
+	@pkill -f "ollama serve" || true
+	@echo "✅ All services stopped!"
+
+status:
+	@echo "📊 ON++ Service Status:"
+	@echo "Backend:"
+	@pgrep -f "uvicorn onpp_backend" >/dev/null && echo "  ✅ Running (port $(BACKEND_PORT))" || echo "  ❌ Not running"
+	@echo "Ollama (optional):"
+	@pgrep -f "ollama serve" >/dev/null && echo "  ✅ Running (port 11434)" || echo "  ⚠️  Not running (local LLM unavailable)"
+	@echo "SQLite DB:"
+	@test -f "$(ONPP_DB_PATH)" && echo "  ✅ Exists: $(ONPP_DB_PATH)" || echo "  ⚠️  Not yet created (created on first backend start)"
+
+test:
+	uv run pytest tests/test_circuit_breaker_fail_fast.py \
+		tests/test_cloud_parse.py \
+		tests/test_attachment_await_regression.py \
+		-v
+
+health:
+	bash open-notebook.sh health
+
+# ── Cleanup ─────────────────────────────────────────────────────────────
+clean-cache:
+	@echo "🧹 Cleaning cache directories..."
+	@find . -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
+	@find . -name ".mypy_cache" -type d -exec rm -rf {} + 2>/dev/null || true
+	@find . -name ".ruff_cache" -type d -exec rm -rf {} + 2>/dev/null || true
+	@find . -name ".pytest_cache" -type d -exec rm -rf {} + 2>/dev/null || true
+	@find . -name "*.pyc" -type f -delete 2>/dev/null || true
+	@echo "✅ Cache directories cleaned!"
+
+# ── Docker (optional, for deployment) ───────────────────────────────────
+.PHONY: docker-build-local docker-buildx-prepare docker-buildx-clean
+
 DOCKERHUB_IMAGE := lfnovo/open_notebook
 GHCR_IMAGE := ghcr.io/lfnovo/open-notebook
 
-# Build platforms
-PLATFORMS := linux/amd64,linux/arm64
-
-database:
-	docker compose up -d surrealdb
-
-run:
-	@echo "⚠️  Warning: Starting frontend only. For full functionality, use 'make start-all'"
-	cd frontend && npm run dev
-
-frontend:
-	cd frontend && npm run dev
-
-lint:
-	uv run python -m mypy .
-
-ruff:
-	ruff check . --fix
-
-# === Docker Build Setup ===
 docker-buildx-prepare:
 	@docker buildx inspect multi-platform-builder >/dev/null 2>&1 || \
 		docker buildx create --use --name multi-platform-builder --driver docker-container
@@ -41,190 +94,11 @@ docker-buildx-clean:
 	@docker ps -a | grep buildx_buildkit | awk '{print $$1}' | xargs -r docker rm -f 2>/dev/null || true
 	@echo "✅ Buildx cleanup complete!"
 
-docker-buildx-reset: docker-buildx-clean docker-buildx-prepare
-	@echo "✅ Buildx reset complete!"
-
-# === Release Testing (see .github/RELEASE_PROCESS.md) ===
-
-# Automated image gate: fresh install + upgrade against real images.
-# Usage: make release-test TAG=1.12.0 OLD_TAG=1.11.0
-release-test:
-	@test -n "$(TAG)" || (echo "usage: make release-test TAG=<new> [OLD_TAG=<previous>]"; exit 1)
-	bash scripts/release-test/release-image-test.sh all \
-		"$(DOCKERHUB_IMAGE):$(TAG)" \
-		$(if $(OLD_TAG),"$(DOCKERHUB_IMAGE):$(OLD_TAG)")
-
-# Browsable RC stack for manual verification (optionally with a data dump).
-# Usage: make release-stack TAG=1.12.0 [DUMP=/tmp/dev-dump.surql]
-release-stack:
-	@test -n "$(TAG)" || (echo "usage: make release-stack TAG=<tag> [DUMP=<dump.surql>]"; exit 1)
-	bash scripts/release-test/rc-stack.sh up "$(TAG)" $(DUMP)
-
-release-stack-down:
-	bash scripts/release-test/rc-stack.sh down "$(or $(TAG),unused)"
-
-# === Docker Build Targets ===
-
-# Build production image for local platform only (no push)
 docker-build-local:
-	@echo "🔨 Building production image locally ($(shell uname -m))..."
+	@echo "🔨 Building ON++ lean production image..."
 	docker build \
 		-t $(DOCKERHUB_IMAGE):$(VERSION) \
 		-t $(DOCKERHUB_IMAGE):local \
 		.
-	@echo "✅ Built $(DOCKERHUB_IMAGE):$(VERSION) and $(DOCKERHUB_IMAGE):local"
-	@echo "Run with: docker run -p 5055:5055 -p 3000:3000 $(DOCKERHUB_IMAGE):local"
-
-# Build and push version tags ONLY (no latest) for both regular and single images
-docker-push: docker-buildx-prepare
-	@echo "📤 Building and pushing version $(VERSION) to both registries..."
-	@echo "🔨 Building regular image..."
-	docker buildx build --pull \
-		--platform $(PLATFORMS) \
-		--progress=plain \
-		-t $(DOCKERHUB_IMAGE):$(VERSION) \
-		-t $(GHCR_IMAGE):$(VERSION) \
-		--push \
-		.
-	@echo "🔨 Building single-container image..."
-	docker buildx build --pull \
-		--platform $(PLATFORMS) \
-		--progress=plain \
-		--target single \
-		-t $(DOCKERHUB_IMAGE):$(VERSION)-single \
-		-t $(GHCR_IMAGE):$(VERSION)-single \
-		--push \
-		.
-	@echo "✅ Pushed version $(VERSION) to both registries (latest NOT updated)"
-	@echo "  📦 Docker Hub:"
-	@echo "    - $(DOCKERHUB_IMAGE):$(VERSION)"
-	@echo "    - $(DOCKERHUB_IMAGE):$(VERSION)-single"
-	@echo "  📦 GHCR:"
-	@echo "    - $(GHCR_IMAGE):$(VERSION)"
-	@echo "    - $(GHCR_IMAGE):$(VERSION)-single"
-
-# Update v1-latest tags to current version (both regular and single images)
-docker-push-latest: docker-buildx-prepare
-	@echo "📤 Updating v1-latest tags to version $(VERSION)..."
-	@echo "🔨 Building regular image with latest tag..."
-	docker buildx build --pull \
-		--platform $(PLATFORMS) \
-		--progress=plain \
-		-t $(DOCKERHUB_IMAGE):$(VERSION) \
-		-t $(DOCKERHUB_IMAGE):v1-latest \
-		-t $(GHCR_IMAGE):$(VERSION) \
-		-t $(GHCR_IMAGE):v1-latest \
-		--push \
-		.
-	@echo "🔨 Building single-container image with latest tag..."
-	docker buildx build --pull \
-		--platform $(PLATFORMS) \
-		--progress=plain \
-		--target single \
-		-t $(DOCKERHUB_IMAGE):$(VERSION)-single \
-		-t $(DOCKERHUB_IMAGE):v1-latest-single \
-		-t $(GHCR_IMAGE):$(VERSION)-single \
-		-t $(GHCR_IMAGE):v1-latest-single \
-		--push \
-		.
-	@echo "✅ Updated v1-latest to version $(VERSION)"
-	@echo "  📦 Docker Hub:"
-	@echo "    - $(DOCKERHUB_IMAGE):$(VERSION) → v1-latest"
-	@echo "    - $(DOCKERHUB_IMAGE):$(VERSION)-single → v1-latest-single"
-	@echo "  📦 GHCR:"
-	@echo "    - $(GHCR_IMAGE):$(VERSION) → v1-latest"
-	@echo "    - $(GHCR_IMAGE):$(VERSION)-single → v1-latest-single"
-
-# Full release: push version AND update latest tags
-docker-release: docker-push-latest
-	@echo "✅ Full release complete for version $(VERSION)"
-
-tag:
-	@version=$$(grep '^version = ' pyproject.toml | sed 's/version = "\(.*\)"/\1/'); \
-	echo "Creating tag v$$version"; \
-	git tag "v$$version"; \
-	git push origin "v$$version"
-
-
-dev:
-	docker compose -f examples/docker-compose-dev.yml --project-directory . up --build
-
-full:
-	docker compose -f examples/docker-compose-full-local.yml --project-directory . up --build
-
-
-api:
-	uv run --env-file .env run_api.py
-
-.PHONY: worker worker-start worker-stop worker-restart
-
-worker: worker-start
-
-worker-start:
-	@echo "Starting surreal-commands worker..."
-	uv run --env-file .env surreal-commands-worker --import-modules commands --max-tasks "$${OPEN_NOTEBOOK_WORKER_MAX_TASKS:-5}"
-
-worker-stop:
-	@echo "Stopping surreal-commands worker..."
-	pkill -f "surreal-commands-worker" || true
-
-worker-restart: worker-stop
-	@sleep 2
-	@$(MAKE) worker-start
-
-# === Service Management ===
-start-all:
-	@echo "🚀 Starting Open Notebook (Database + API + Worker + Frontend)..."
-	@echo "📊 Starting SurrealDB..."
-	@docker compose -f docker-compose.dev.yml up -d surrealdb
-	@sleep 3
-	@echo "🔧 Starting API backend..."
-	@uv run run_api.py &
-	@sleep 3
-	@echo "⚙️ Starting background worker..."
-	@uv run --env-file .env surreal-commands-worker --import-modules commands --max-tasks "$${OPEN_NOTEBOOK_WORKER_MAX_TASKS:-5}" &
-	@sleep 2
-	@echo "🌐 Starting Next.js frontend..."
-	@echo "✅ All services started!"
-	@echo "📱 Frontend: http://localhost:3000"
-	@echo "🔗 API: http://localhost:5055"
-	@echo "📚 API Docs: http://localhost:5055/docs"
-	cd frontend && npm run dev
-
-stop-all:
-	@echo "🛑 Stopping all Open Notebook services..."
-	@pkill -f "next dev" || true
-	@pkill -f "surreal-commands-worker" || true
-	@pkill -f "run_api.py" || true
-	@pkill -f "uvicorn api.main:app" || true
-	@docker compose down
-	@echo "✅ All services stopped!"
-
-status:
-	@echo "📊 Open Notebook Service Status:"
-	@echo "Database (SurrealDB):"
-	@docker compose ps surrealdb 2>/dev/null || echo "  ❌ Not running"
-	@echo "API Backend:"
-	@pgrep -f "run_api.py\|uvicorn api.main:app" >/dev/null && echo "  ✅ Running" || echo "  ❌ Not running"
-	@echo "Background Worker:"
-	@pgrep -f "surreal-commands-worker" >/dev/null && echo "  ✅ Running" || echo "  ❌ Not running"
-	@echo "Next.js Frontend:"
-	@pgrep -f "next dev" >/dev/null && echo "  ✅ Running" || echo "  ❌ Not running"
-
-# === Documentation Export ===
-export-docs:
-	@echo "📚 Exporting documentation..."
-	@uv run python scripts/export_docs.py
-	@echo "✅ Documentation export complete!"
-
-# === Cleanup ===
-clean-cache:
-	@echo "🧹 Cleaning cache directories..."
-	@find . -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
-	@find . -name ".mypy_cache" -type d -exec rm -rf {} + 2>/dev/null || true
-	@find . -name ".ruff_cache" -type d -exec rm -rf {} + 2>/dev/null || true
-	@find . -name ".pytest_cache" -type d -exec rm -rf {} + 2>/dev/null || true
-	@find . -name "*.pyc" -type f -delete 2>/dev/null || true
-	@find . -name "*.pyo" -type f -delete 2>/dev/null || true
-	@find . -name "*.pyd" -type f -delete 2>/dev/null || true
-	@echo "✅ Cache directories cleaned!"
+	@echo "✅ Built $(DOCKERHUB_IMAGE):$(VERSION)"
+	@echo "Run with: docker run -p 5055:5055 $(DOCKERHUB_IMAGE):local"

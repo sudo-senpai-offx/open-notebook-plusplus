@@ -6,20 +6,17 @@ services:
     ports:
       - "5055:5055"
     environment:
-      - SURREAL_USER=root
-      - SURREAL_PASSWORD=root
       - OPEN_NOTEBOOK_ENCRYPTION_KEY=${OPEN_NOTEBOOK_ENCRYPTION_KEY:-dev-key}
-      - OPEN_NOTEBOOK_SYNC_TOKEN=${OPEN_NOTEBOOK_SYNC_TOKEN:-dev-token}
-      - OPEN_NOTEBOOK_API_RATE_LIMIT=${OPEN_NOTEBOOK_API_RATE_LIMIT:-100}
+      - OPEN_NOTEBOOK_PASSWORD=${OPEN_NOTEBOOK_PASSWORD:-secret}
+      - ONPP_DB_PATH=/data/onpp.db
+      - OLLAMA_API_BASE=http://ollama:11434
+      - OLLAMA_DEFAULT_MODEL=llama3.2:1b-instruct-q2_k
+      - CORS_ORIGINS=*
+      - OPEN_NOTEBOOK_REQUIRE_AUTH=false
+    volumes:
+      - onpp-data:/data
     depends_on:
-      - surrealdb
-    restart: unless-stopped
-
-  surrealdb:
-    image: surrealdb/surrealdb:latest
-    ports:
-      - "8000:8000"
-    command: start --user root --pass root memory
+      - ollama
     restart: unless-stopped
 
   ollama:
@@ -30,20 +27,6 @@ services:
       - ollama-data:/root/.ollama
     restart: unless-stopped
 
-  n8n:
-    image: n8nio/n8n
-    ports:
-      - "5678:5678"
-    environment:
-      - N8N_HOST=localhost
-      - N8N_PORT=5678
-      - N8N_PROTOCOL=http
-      - N8N_BASIC_AUTH_ACTIVE=false
-      - GENERIC_TIMEZONE=UTC
-    volumes:
-      - n8n-data:/home/node/.n8n
-    restart: unless-stopped
-
 volumes:
+  onpp-data:
   ollama-data:
-  n8n-data:
