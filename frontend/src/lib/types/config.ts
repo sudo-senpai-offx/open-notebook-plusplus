@@ -9,6 +9,7 @@ export interface BackendConfigResponse {
   hasUpdate?: boolean
   dbStatus?: "online" | "offline"
   draining?: boolean
+  features?: Record<string, boolean>
 }
 
 /**
@@ -23,6 +24,7 @@ export interface AppConfig {
   hasUpdate?: boolean
   dbStatus?: "online" | "offline"
   draining?: boolean
+  features?: Record<string, boolean>
 }
 
 /**

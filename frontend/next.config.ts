@@ -12,6 +12,10 @@ const nextConfig: NextConfig = {
   // Enable standalone output for optimized Docker deployment
   output: "standalone",
 
+  // Ensure lucide-react ESM icon modules are properly transpiled by Turbopack,
+  // preventing "module factory not available" errors during Fast Refresh (HMR).
+  transpilePackages: ["lucide-react"],
+
   ...(allowedDevOrigins && allowedDevOrigins.length > 0 ? { allowedDevOrigins } : {}),
 
   // Experimental features

@@ -248,7 +248,7 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
           const response = await chatApi.buildContext({
             notebook_id: notebookId,
             context_config: contextConfig,
-          })
+          }).catch(() => ({ context: {}, token_count: 0, char_count: 0 }))
 
           if (requestId !== countRequestIdRef.current) {
             return
@@ -391,8 +391,8 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
         const snippet = `${t('common.notebookLabel', { name: notebookName })}\n${contextString}`
         parts.push(snippet)
       } catch (error) {
-        console.error('Failed to build context for notebook', task.notebookId, error)
-        throw new Error(t('podcasts.buildContextFailed'))
+        console.warn('chat/context unavailable for notebook', task.notebookId, '— proceeding ungrounded')
+        parts.push(`${t('common.notebookLabel', { name: task.notebookId })}\n(ungrounded — context unavailable)`)
       }
     }
 

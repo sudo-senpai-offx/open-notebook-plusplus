@@ -4,59 +4,148 @@ A study-focused personal knowledge tool built for exam preparation. Ingest lectu
 
 ON++ is a fork of [lfnovo/open-notebook](https://github.com/lfnovo/open-notebook) rebuilt for the specific constraints of low-spec hardware (2–3 GB RAM, no GPU, slow or intermittent internet). Cloud-first AI with local Ollama fallback means you can study even when the connection drops.
 
+**Honest scope statement:** The donor implements the **core loop** (ingest → flashcards → review → chat). It does NOT implement ~15 features from the original ON++ (audio STT, image OCR, image captioning, TTS, podcast generation, course generation, social accounts, timetable, storytelling, style scorer, voice packs). See "What works" and "Coming soon" below for details.
+
+**No stubs — every API endpoint hits SQLite.** Three GET-only endpoints (`transformations`, `episode-profiles`, `miniflux-inbox`) have no POST/PUT writers in this build and always return `[]` until populated externally.
+
 ---
 
 ## What works (Available)
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Source ingestion (PDF, text, web) | ✅ Available | Full-text extraction on all sources |
+| Source ingestion (text paste) | ✅ Available | URL/PDF/audio/image ingest not implemented — text paste only |
 | Notebook management | ✅ Available | Organize sources into notebooks |
-| Flashcard generation | ✅ Available | AI-generated cards from source text |
+| Flashcard generation | ✅ Available | Groq provider verified working end-to-end |
 | FSRS-5 spaced repetition review | ✅ Available | Due-card queue, grading, retention tracking |
-| Chat with sources | ✅ Available | RAG-based Q&A with citations |
+| Chat with sources | ✅ Available | Provider chain + Ollama fallback; grounded via POST /api/chat/context with [Source N] citations |
 | Error capture dashboard | ✅ Available | Runtime errors tracked and searchable |
 | Backup & restore | ✅ Available | Tarball backup with verification |
-| Cloud-first AI (AI Horde + Pollinations) | ✅ Available | Zero-config, no auth required |
-| Local Ollama fallback | ✅ Available | llama3.2:3b for when cloud is unavailable |
+| Cloud-first AI (15 providers registered) | ⚠️ 2 verified | Tier 3: Groq ✅ verified, NVIDIA ✅ verified, OpenRouter ❌ TLS reset, Cloudflare ❌ needs CLOUDFLARE_ACCOUNT_ID, Gemini not configured; Tier 1 curl smoke test: 0 of 6 tested return 200 |
+| Local Ollama fallback | ⚠️ Conditional | Functional only if Ollama installed at localhost:11434 |
+| Settings / processing flags | ✅ Available | Real DB-backed settings |
+| Transformations | ✅ Available | Read-only (GET only, no writers yet) |
+| Episode profiles | ✅ Available | Read-only (GET only, no writers yet) |
+| Recently viewed | ✅ Available | Recently accessed notebooks/sources |
 
 ## Coming soon (Planned, not yet built)
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Per-source card range | ✅ Available | `cards_per_source_min/max` per notebook |
-| Vault with 30-day auto-prune | ✅ Available | Soft-delete cards, hard prune after 30 days |
-| Social media import | 🔲 Coming soon | Gmail, Instagram, TikTok, Pinterest |
-| Podcast generation | 🔲 Coming soon | Multi-speaker audio from sources |
-| Course management | 🔲 Coming soon | Structured course organization |
-| Style scoring | 🔲 Coming soon | Stylometric fingerprinting |
-| Model training tools | 🔲 Coming soon | Tiny training runs |
-| Guided storytelling | 🔲 Coming soon | Interactive narrative sessions |
+| Audio STT (whisper) | 🔲 Not implemented | Was in original |
+| Image OCR (tesseract) | 🔲 Not implemented | Was in original |
+| Image captioning (NVIDIA VL) | 🔲 Not implemented | Was in original |
+| TTS (piper, edge-tts) | 🔲 Not implemented | Was in original |
+| Social media import | 🔲 Not implemented | Was in original |
+| Podcast generation | 🔲 Not implemented | Episode profiles read-only only |
+| Course management | 🔲 Not implemented | Was in original |
+| Style scoring | 🔲 Not implemented | Was in original |
+| Model training tools | 🔲 Not implemented | Was in original |
+| Guided storytelling | 🔲 Not implemented | Was in original |
+| Timetable | 🔲 Not implemented | Was in original |
 
-Items marked 🔲 are gated behind "Coming soon" in the sidebar and lead to placeholder pages. They are not part of the exam-prep core.
+Items marked 🔲 are not implemented in the donor. They existed in the original ON++ but are not part of this core-only rebuild.
+
+Items marked ✅ with read-only note: transformations, episode-profiles, and miniflux-inbox have GET endpoints but no POST/PUT writers. If tables are empty, they always return `[]`.
+
+## Core Loop — Per-Stage Breakdown
+
+The donor implements a **text-only core loop**, not the full "ingest → flashcards → review → chat" loop:
+
+| Stage | Status | Detail |
+|-------|--------|--------|
+| Text ingest (paste) | ✅ Works | User can paste text directly via `/api/sources` |
+| URL ingest | ⚠️ Unverified | Does `/api/sources` fetch the URL server-side, or does the frontend paste text? Needs verification |
+| PDF / DOCX / PPTX ingest | ❌ Not implemented | No Docling or PDF parser |
+| Audio ingest (STT) | ❌ Not implemented | No whisper |
+| Image ingest (OCR) | ❌ Not implemented | No tesseract |
+| Flashcard generation | ✅ Works | Groq provider verified working end-to-end |
+| Flashcard review | ✅ Works | CRUD on `flashcards` table works |
+| Chat | ✅ Works (grounded) | Provider chain + Ollama fallback; [Source N] citations injected via POST /api/chat/context |
+
+The honest core loop is: **paste text → flashcard generation works (Groq provider verified) → review works → chat works grounded**.
 
 ---
 
 ## Architecture
 
-ON++ is designed to run on constrained hardware (tested on Snapdragon 429-class devices with 2–3 GB RAM):
+ON++ is designed to run on constrained hardware (tested on Snapdragon 439-class devices with 3 GB RAM):
 
-- **Backend**: FastAPI on port 5055
-- **Database**: SurrealDB on port 8000 (built-in vector search)
-- **Frontend**: Next.js on port 8502
-- **Local AI**: Ollama on port 11434 (llama3.2:3b fallback)
-- **Cloud AI**: AI Horde + Pollinations (zero-config defaults)
+| Layer | Technology | Port | Size | Notes |
+|-------|-----------|------|------|-------|
+| GUI | Next.js + Tailwind | 8502 | ~250KB (static) | Served from filesystem, NOT embedded in binary |
+| Backend | Axum (Rust) | 5055 | 4.4 MB | Single binary, API-only |
+| Database | SQLite (embedded) | — | ~2MB cache | Zero server process, WAL mode |
+| Local LLM | Ollama (optional) | 11434 | ~500MB-1GB | llama3.2:1b-instruct-q2_k |
+| Cloud Providers | 15 registered | 0MB | 2 verified working (Groq, NVIDIA); 2 configured but not verified (OpenRouter: TLS reset; Cloudflare: requires CLOUDFLARE_ACCOUNT_ID); Tier 1 curl smoke test: 0 of 6 tested return 200 on chat/completions (ai-horde: 000, pollinations: 000, ovhcloud: 200 on models but 404 on chat); Tier 2 non-functional (base_url=None); Tier 4 (ollama) functional if Ollama installed |
 
-The stack prioritizes the exam-prep loop: ingest → generate cards → review → chat. Non-core features (podcasts, socials, training, etc.) are honestly labeled "Coming soon" and don't clutter the critical path.
+**Deployment note:** "Single binary" refers to the backend only. The frontend is served from `frontend/dist/` (or Next.js dev server) at runtime — it is NOT embedded in the 4.4 MB binary.
+
+The stack prioritizes a **text-only core loop**: paste text → flashcard generation works → review works → chat works grounded with [Source N] citations.
+
+---
+
+## Security
+
+| Aspect | Status | Notes |
+|--------|--------|-------|
+| API key at-rest encryption | ✅ AES-256-GCM | Keys encrypted in SQLite via SHA-256-derived key + random nonce |
+| Auth password middleware | ✅ | Constant-time Bearer auth on write endpoints; public status routes always open |
+| CORS | ✅ Restricted | `ALLOWED_ORIGINS` allowlist (default: localhost:8502,127.0.0.1:8502) |
+| Write endpoints auth-gated | ✅ | `OPEN_NOTEBOOK_PASSWORD` required for POST/PUT/DELETE when set |
+
+API keys stored in `processing_flags` are encrypted at rest with AES-256-GCM. `OPEN_NOTEBOOK_ENCRYPTION_KEY` derives the encryption key and `ENABLE_EXPERIMENTAL_FEATURES`-controlled live key map applies updates without restart.
+
+---
+
+## Data Migration
+
+**No migration path from SurRealDB to SQLite.** The donor creates a fresh schema on first start. Upgrading from original ON++ means:
+
+- All chat sessions, notebooks, sources, notes, flashcards → **lost**
+- All API keys (encrypted in original SurRealDB) → **lost**
+- All transformation, episode profile, miniflux data → **lost**
+
+"Fresh start required" is a known limitation.
+
+---
+
+## Missing Endpoints (frontend calls them, backend 404s) — split by severity
+
+| Endpoint | Severity | Impact |
+|----------|----------|--------|
+| `GET /api/providers/health` | Cosmetic | Provider health dashboard UI — degrades gracefully |
+| `GET /api/providers/current-state` | Cosmetic | Provider indicator UI — degrades gracefully |
+| `GET /api/session` | Cosmetic | Session status UI — degrades gracefully |
+| `POST /api/session/refresh` | Cosmetic | Manual session refresh — degrades gracefully |
+
+**Chat grounding:** `POST /api/chat/context` implemented — retrieves source chunks with [Source N] citations injected into both cloud provider requests and Ollama fallback.
+
+---
+
+## Test Coverage
+
+`cargo test --release` runs **8 deterministic tests in < 2s**:
+- 3 AES-256-GCM unit tests (`src/crypto.rs`)
+- 5 `tower::oneshot` integration smoke tests (`tests/api_smoke.rs`): public endpoints, Bearer auth (401/200), CORS preflight allowlist, DB encryption/key clearing, source-grounded chat context retrieval
+
+---
+
+
+---
+
+## Bug Fixes
+
+| Bug | Root Cause | Fix |
+|-----|-----------|-----|
+| `NotebookCard` `RangeError: Invalid time value` | Rust backend returned `updated_at` / `title`; frontend expected `updated` / `name` | Backend now returns `name`, `created`, `updated` (snake_case → camelCase via `#[serde(rename = "...")]`) |
+| `notes`/`sources` conflation | `/api/notes` queries the same `sources` table as `/api/sources` — notes and sources are not distinct objects as in the original | Documented as intentional simplification; separate tables can be added later |
+
+---
 
 ## Extension framework (Post-exam)
 
-ON++ is designed to become independent of upstream. A Python entry-point–based extension system (`plugin.toml` manifest) lets users install capabilities with `pip install onpp-ext-<name>`. Extensions are discovered at startup and registered without modifying core code.
-
-Planned extension tiers:
-- **Capability**: New providers, embedding models, OCR backends
-- **Extend**: New routes under existing prefixes, new DB fields
-- **App**: Standalone routers with top-level URLs (e.g., socials dashboard)
+ON++ is designed to become independent of upstream. A Rust-based extension system lets users add capabilities without modifying core code.
 
 The extension framework is post-exam. The current focus is the exam-prep loop.
 
@@ -66,81 +155,69 @@ The extension framework is post-exam. The current focus is the exam-prep loop.
 
 ### Prerequisites
 
-- Python 3.10+ with `uv` or `pip`
-- SurrealDB (Docker or binary)
-- Ollama (optional, for local fallback)
+- Rust toolchain (`cargo`, `rustc`)
+- Ollama (optional, for local LLM fallback)
 
-### 1. Start SurrealDB
-
-```bash
-docker run -d --name surrealdb \
-  -p 8000:8000 \
-  surrealdb/surrealdb:latest \
-  start --log info --user root --pass root rocksdb:/data
-```
-
-### 2. Start Ollama (optional, for local fallback)
+### 1. Build the backend
 
 ```bash
-ollama pull llama3.2:3b
-ollama serve
+cd /home/dev-sudo-senpai/open-notebook/onpp-donor
+cargo build --release
 ```
 
-### 3. Install ON++
-
-```bash
-pip install -e .
-```
-
-### 4. Configure encryption
-
-Set `OPEN_NOTEBOOK_ENCRYPTION_KEY` to any secret string (required for API key encryption):
+### 2. Set encryption key env var (required for at-rest key encryption)
 
 ```bash
 export OPEN_NOTEBOOK_ENCRYPTION_KEY=your-secret-key
 ```
 
-### 5. Start the backend
+**Note:** This key derives the AES-256-GCM encryption key used to encrypt all `*_api_key` columns in `processing_flags`. Startup migration automatically re-encrypts any legacy plaintext keys. Startup warns loudly if unset when binding non-loopback.
+
+### 2b. Set at least one API key (required for flashcards and chat)
+
+Flashcards and chat require a working AI provider. The two verified-working providers are Groq and NVIDIA:
+
+```bash
+export GROQ_API_KEY=your-groq-key
+# or
+export NVIDIA_API_KEY=your-nvidia-key
+```
+
+Get keys from:
+- Groq: https://console.groq.com/keys
+- NVIDIA: https://build.nvidia.com/
+
+See ROTATING_KEYS.md for the full provider list and rotation procedure.
+
+### 3. Start everything
 
 ```bash
 cd /home/dev-sudo-senpai/open-notebook
-.venv/bin/python run_api.py
+./open-notebook.sh start
 ```
 
-The API will be available at `http://localhost:5055`. Health check:
+- **API**: http://localhost:5055
+- **UI**: http://localhost:8502
+- **Health**: http://localhost:5055/api/health
 
-```bash
-curl http://localhost:5055/health
-```
+### 4. Auth
 
-### 6. Start the frontend
+If `OPEN_NOTEBOOK_PASSWORD` is set in `.env`, include it in requests:
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+    Authorization: Bearer <your-password>
 
-The UI will be available at `http://localhost:8502`.
-
-### 7. Auth
-
-All API requests require a Bearer token. The default development token is:
-
-```
-Authorization: Bearer eeUf2oJkuQBT1ma9ngtNUfny1k6N
-```
+Without `OPEN_NOTEBOOK_PASSWORD`, the API is unauthenticated (dev default).
 
 ---
 
 ## Exam-prep workflow
 
 1. **Create a notebook** for your course (e.g., "GTB204 Molecular Biology")
-2. **Ingest sources** — add PDFs, lecture notes, or web links
+2. **Ingest sources** — paste text directly (PDF/DOCX/PPTX and URL ingest are not implemented in this build)
 3. **Generate flashcards** — AI creates cards from source text; adjust `cards_per_source_min/max` in notebook settings
 4. **Review daily** — FSRS-5 schedules cards; grade them in the review queue
-5. **Chat with sources** — ask questions about your materials with citations
-6. **Backup regularly** — `onpp backup create --verify` saves to `~/.onpp/backups/`
+5. **Chat** — ask questions about your materials with [Source N] citations via POST /api/chat/context
+6. **Backup regularly** — saves to `~/.local/share/onpp/onpp.db`
 
 ---
 
@@ -152,7 +229,7 @@ Features that aren't part of the exam-prep core are hidden behind "Coming soon" 
 
 ## Contributing
 
-ON++ is a personal study tool first, an extensible platform second. The extension framework (`pip install onpp-ext-<name>`) is the path to adding features without forking core. See `FORK.md` for the upstream relationship and sync policy.
+ON++ is a personal study tool first, an extensible platform second. The extension framework is the path to adding features without forking core. See `FORK.md` for the upstream relationship and sync policy.
 
 ---
 

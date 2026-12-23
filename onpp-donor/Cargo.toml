@@ -1,0 +1,48 @@
+[package]
+name = "onpp-donor"
+version = "0.1.0"
+edition = "2024"
+description = "ON++ Donor Fullstack — Rust + Axum + rusqlite + SQLite + React (single binary, 3GB SDM439 optimized)"
+
+[[bin]]
+name = "onpp-donor"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8" }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "macros", "sync"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.31", features = ["bundled"] }
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+reqwest = { version = "0.12", features = ["json", "gzip"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["fs", "trace", "cors", "timeout"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-log = "0.2"
+async-trait = "0.1"
+log = "0.4"
+anyhow = "1"
+mime = "0.3"
+dotenvy = "0.15"
+# ── At-rest encryption for API keys (AES-256-GCM) ──
+aes-gcm = "0.11"
+base64 = "0.22"
+rand = "0.8"
+sha2 = "0.10"
+zeroize = "1.7"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+tempfile = "3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+overflow-checks = false

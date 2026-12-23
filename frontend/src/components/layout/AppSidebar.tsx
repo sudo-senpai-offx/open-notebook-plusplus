@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/lib/hooks/use-auth'
 import { useSidebarStore } from '@/lib/stores/sidebar-store'
 import { useCreateDialogs } from '@/lib/hooks/use-create-dialogs'
+import { isFeatureEnabled } from '@/lib/features'
+import { getConfig } from '@/lib/config'
 import {
   Tooltip,
   TooltipContent,
@@ -56,35 +58,49 @@ interface NavSection {
   items: NavItem[]
 }
 
-const getNavigation = (t: TFunction): NavSection[] => [
-  {
-    title: t('navigation.workspace'),
-    items: [
-      { name: t('navigation.notebooks'), href: '/notebooks', icon: Book, iconClass: 'text-teal' },
-      { name: t('navigation.search'), href: '/search', icon: Search, iconClass: undefined },
-    ],
-  },
-  {
-    title: t('navigation.creation'),
-    items: [
-      { name: t('navigation.dashboard'), href: '/dashboard', icon: Share2, iconClass: undefined, badge: 'New' },
-      { name: t('navigation.transformations'), href: '/transformations', icon: Shuffle, iconClass: undefined },
-      { name: t('navigation.podcasts'), href: '/podcasts', disabled: true, badge: 'Coming soon' },
+const EXPERIMENTAL_NAV_ITEMS: Record<string, 'courses' | 'podcasts' | 'storytelling' | 'style_scorer' | 'social_accounts'> = {
+  '/podcasts': 'podcasts',
+  '/storytelling': 'storytelling',
+  '/style-scorer': 'style_scorer',
+  '/socials': 'social_accounts',
+}
 
-      { name: t('navigation.storytelling'), href: '/storytelling', disabled: true, badge: 'Coming soon' },
-      { name: t('navigation.styleScorer'), href: '/style-scorer', disabled: true, badge: 'Coming soon' },
-      { name: t('navigation.training'), href: '/training', disabled: true, badge: 'Coming soon' },
-      { name: t('navigation.socials'), href: '/socials', disabled: true, badge: 'Coming soon' },
-    ],
-  },
-  {
-    title: t('navigation.settings'),
-    items: [
-      { name: t('navigation.settings'), href: '/settings', icon: Settings, iconClass: undefined },
-      { name: t('navigation.models'), href: '/settings/models', icon: Bot, iconClass: undefined },
-    ],
-  },
-]
+const getNavigation = (t: TFunction, features?: Record<string, boolean> | null): NavSection[] => {
+  const creationItems = [
+    { name: t('navigation.dashboard'), href: '/dashboard', icon: Share2, iconClass: undefined, badge: 'New' },
+    { name: t('navigation.transformations'), href: '/transformations', icon: Shuffle, iconClass: undefined },
+    { name: t('navigation.podcasts'), href: '/podcasts', disabled: true, badge: 'Coming soon' },
+    { name: t('navigation.storytelling'), href: '/storytelling', disabled: true, badge: 'Coming soon' },
+    { name: t('navigation.styleScorer'), href: '/style-scorer', disabled: true, badge: 'Coming soon' },
+    { name: t('navigation.training'), href: '/training', disabled: true, badge: 'Coming soon' },
+    { name: t('navigation.socials'), href: '/socials', disabled: true, badge: 'Coming soon' },
+  ].filter((item) => {
+    const feature = EXPERIMENTAL_NAV_ITEMS[item.href]
+    if (!feature) return true
+    return isFeatureEnabled(feature, features)
+  })
+
+  return [
+    {
+      title: t('navigation.workspace'),
+      items: [
+        { name: t('navigation.notebooks'), href: '/notebooks', icon: Book, iconClass: 'text-teal' },
+        { name: t('navigation.search'), href: '/search', icon: Search, iconClass: undefined },
+      ],
+    },
+    {
+      title: t('navigation.creation'),
+      items: creationItems,
+    },
+    {
+      title: t('navigation.settings'),
+      items: [
+        { name: t('navigation.settings'), href: '/settings', icon: Settings, iconClass: undefined },
+        { name: t('navigation.models'), href: '/settings/models', icon: Bot, iconClass: undefined },
+      ],
+    },
+  ]
+}
 
 // The tri-hue mark recomposed in the owned palette: fern / gold / teal.
 function LogoPebbles({ className }: { className?: string }) {
@@ -108,7 +124,21 @@ interface AppSidebarProps {
 
 export function AppSidebar({ alwaysExpanded = false, onNavigate }: AppSidebarProps = {}) {
   const { t } = useTranslation()
-  const navigation = getNavigation(t)
+  const [features, setFeatures] = useState<Record<string, boolean> | null>(null)
+  const [navLoaded, setNavLoaded] = useState(false)
+
+  // Load feature flags from backend config to gate experimental nav items
+  useEffect(() => {
+    getConfig().then((cfg) => {
+      setFeatures(cfg.features ?? null)
+      setNavLoaded(true)
+    }).catch(() => {
+      setFeatures(null)
+      setNavLoaded(true)
+    })
+  }, [])
+
+  const navigation = navLoaded ? getNavigation(t, features) : getNavigation(t, null)
   const pathname = usePathname()
   const { logout } = useAuth()
   const { isCollapsed: persistedCollapsed, toggleCollapse } = useSidebarStore()

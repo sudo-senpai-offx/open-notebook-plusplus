@@ -1,5 +1,15 @@
 import apiClient from './client'
+import { isFeatureEnabled } from '@/lib/features'
 import type { CalibrateProfileRequest, ScoreDraftRequest } from '@/lib/types/style'
+
+const STYLE_SCORER_GATE_ERROR =
+  'This feature requires PseudoMedusa integration and is disabled in this build.'
+
+const requireStyleScorer = (): never => {
+  throw new Error(STYLE_SCORER_GATE_ERROR)
+}
+
+const styleScorerEnabled = (): boolean => isFeatureEnabled('style_scorer')
 
 export interface StylometricFingerprint {
   sentence_length_mean: number
@@ -61,6 +71,7 @@ export const styleApi = {
    * List a user's style profiles. GET /style/profiles?user_id=
    */
   listProfiles: async (userId: string): Promise<ProfileResponse[]> => {
+    if (!styleScorerEnabled()) return []
     const response = await apiClient.get<ProfileResponse[]>('/style/profiles', {
       params: { user_id: userId },
     })
@@ -73,6 +84,7 @@ export const styleApi = {
   createProfile: async (
     payload: CreateProfilePayload,
   ): Promise<ProfileResponse> => {
+    if (!styleScorerEnabled()) requireStyleScorer()
     const response = await apiClient.post<ProfileResponse>(
       '/style/profiles',
       payload,
@@ -84,6 +96,7 @@ export const styleApi = {
    * Get a single style profile by ID. GET /style/profiles/{id}
    */
   getProfile: async (profileId: string): Promise<ProfileResponse> => {
+    if (!styleScorerEnabled()) requireStyleScorer()
     const response = await apiClient.get<ProfileResponse>(
       `/style/profiles/${profileId}`,
     )
@@ -97,6 +110,7 @@ export const styleApi = {
     profileId: string,
     payload: Partial<CreateProfilePayload>,
   ): Promise<ProfileResponse> => {
+    if (!styleScorerEnabled()) requireStyleScorer()
     const response = await apiClient.put<ProfileResponse>(
       `/style/profiles/${profileId}`,
       payload,
@@ -108,6 +122,7 @@ export const styleApi = {
    * Delete a style profile. DELETE /style/profiles/{id}
    */
   deleteProfile: async (profileId: string): Promise<void> => {
+    if (!styleScorerEnabled()) requireStyleScorer()
     await apiClient.delete(`/style/profiles/${profileId}`)
   },
 
@@ -119,6 +134,7 @@ export const styleApi = {
     profileId: string,
     payload: CalibrateProfileRequest,
   ): Promise<ProfileResponse> => {
+    if (!styleScorerEnabled()) requireStyleScorer()
     const response = await apiClient.post<ProfileResponse>(
       `/style/profiles/${profileId}/calibrate`,
       payload,
@@ -130,6 +146,7 @@ export const styleApi = {
    * Score a draft against a style profile. POST /style/score
    */
   scoreDraft: async (payload: ScoreDraftRequest): Promise<ScoreResponse> => {
+    if (!styleScorerEnabled()) requireStyleScorer()
     const response = await apiClient.post<ScoreResponse>('/style/score', payload)
     return response.data
   },
@@ -140,6 +157,7 @@ export const styleApi = {
   listScoreRuns: async (
     profileId?: string,
   ): Promise<RunResponse[]> => {
+    if (!styleScorerEnabled()) return []
     const response = await apiClient.get<RunResponse[]>('/style/runs', {
       params: { ...(profileId ? { profile_id: profileId } : {}) },
     })

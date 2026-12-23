@@ -127,6 +127,7 @@ async function fetchConfig(): Promise<AppConfig> {
         hasUpdate: data.hasUpdate || false,
         dbStatus: data.dbStatus, // Can be undefined for old backends
         draining: data.draining ?? false, // T3 hibernate signal; old backends omit it
+        features: data.features, // Feature flags from backend (/api/config)
       }
       if (isDev) console.log('✅ [Config] Successfully loaded API config:', config)
       return config

@@ -55,28 +55,44 @@ self.addEventListener("fetch", (event) => {
     return
   }
 
-  // Static assets: cache-first with network fallback (runtime caching only)
+  // Static assets: network-first for _next/static/ chunks so Turbopack HMR
+  // always gets fresh code; cache-first for other static assets (images, fonts, etc.)
   event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) {
-        return cached
-      }
-      return fetch(request).then((response) => {
-        // Only cache successful responses for Next.js static assets
-        if (
-          response.ok &&
-          (url.pathname.startsWith("/_next/static/") ||
-            url.pathname.startsWith("/static/"))
-        ) {
-          const responseClone = response.clone()
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(request, responseClone)
-          })
+    (async () => {
+      if (url.pathname.startsWith("/_next/static/")) {
+        try {
+          const response = await fetch(request);
+          if (response.ok) {
+            const responseClone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(request, responseClone);
+            });
+          }
+          return response;
+        } catch {
+          return caches.match(request);
         }
-        return response
-      })
-    }),
-  )
+      }
+      return caches.match(request).then((cached) => {
+        if (cached) {
+          return cached;
+        }
+        return fetch(request).then((response) => {
+          if (
+            response.ok &&
+            (url.pathname.startsWith("/_next/static/") ||
+              url.pathname.startsWith("/static/"))
+          ) {
+            const responseClone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(request, responseClone);
+            });
+          }
+          return response;
+        });
+      });
+    })(),
+  );
 })
 
 // Message handler: notify clients of online status or new SW

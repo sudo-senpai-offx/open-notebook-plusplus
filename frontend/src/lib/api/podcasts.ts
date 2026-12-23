@@ -1,4 +1,5 @@
 import apiClient from './client'
+import { isFeatureEnabled } from '@/lib/features'
 import { getApiUrl } from '@/lib/config'
 import {
   PodcastEpisode,
@@ -14,6 +15,15 @@ import {
 
 export type EpisodeProfileInput = Omit<EpisodeProfile, 'id'>
 export type SpeakerProfileInput = Omit<SpeakerProfile, 'id'>
+
+const PODCASTS_GATE_ERROR =
+  'This feature requires PseudoMedusa integration and is disabled in this build.'
+
+const requirePodcasts = (): never => {
+  throw new Error(PODCASTS_GATE_ERROR)
+}
+
+const podcastsEnabled = (): boolean => isFeatureEnabled('podcasts')
 
 export async function resolvePodcastAssetUrl(path?: string | null): Promise<string | undefined> {
   if (!path) {
@@ -35,15 +45,18 @@ export async function resolvePodcastAssetUrl(path?: string | null): Promise<stri
 
 export const podcastsApi = {
   listEpisodes: async () => {
+    if (!podcastsEnabled()) return []
     const response = await apiClient.get<PodcastEpisode[]>('/podcasts/episodes')
     return response.data
   },
 
   deleteEpisode: async (episodeId: string) => {
+    if (!podcastsEnabled()) requirePodcasts()
     await apiClient.delete(`/podcasts/episodes/${episodeId}`)
   },
 
   retryEpisode: async (episodeId: string) => {
+    if (!podcastsEnabled()) requirePodcasts()
     const response = await apiClient.post<{ job_id: string; message: string }>(
       `/podcasts/episodes/${episodeId}/retry`
     )
@@ -51,11 +64,13 @@ export const podcastsApi = {
   },
 
   listEpisodeProfiles: async () => {
+    if (!podcastsEnabled()) return []
     const response = await apiClient.get<EpisodeProfile[]>('/episode-profiles')
     return response.data
   },
 
   createEpisodeProfile: async (payload: EpisodeProfileInput) => {
+    if (!podcastsEnabled()) requirePodcasts()
     const response = await apiClient.post<EpisodeProfile>(
       '/episode-profiles',
       payload
@@ -64,6 +79,7 @@ export const podcastsApi = {
   },
 
   updateEpisodeProfile: async (profileId: string, payload: EpisodeProfileInput) => {
+    if (!podcastsEnabled()) requirePodcasts()
     const response = await apiClient.put<EpisodeProfile>(
       `/episode-profiles/${profileId}`,
       payload
@@ -72,10 +88,12 @@ export const podcastsApi = {
   },
 
   deleteEpisodeProfile: async (profileId: string) => {
+    if (!podcastsEnabled()) requirePodcasts()
     await apiClient.delete(`/episode-profiles/${profileId}`)
   },
 
   duplicateEpisodeProfile: async (profileId: string) => {
+    if (!podcastsEnabled()) requirePodcasts()
     const response = await apiClient.post<EpisodeProfile>(
       `/episode-profiles/${profileId}/duplicate`
     )
@@ -83,11 +101,13 @@ export const podcastsApi = {
   },
 
   listSpeakerProfiles: async () => {
+    if (!podcastsEnabled()) return []
     const response = await apiClient.get<SpeakerProfile[]>('/speaker-profiles')
     return response.data
   },
 
   createSpeakerProfile: async (payload: SpeakerProfileInput) => {
+    if (!podcastsEnabled()) requirePodcasts()
     const response = await apiClient.post<SpeakerProfile>(
       '/speaker-profiles',
       payload
@@ -96,6 +116,7 @@ export const podcastsApi = {
   },
 
   updateSpeakerProfile: async (profileId: string, payload: SpeakerProfileInput) => {
+    if (!podcastsEnabled()) requirePodcasts()
     const response = await apiClient.put<SpeakerProfile>(
       `/speaker-profiles/${profileId}`,
       payload
@@ -104,10 +125,12 @@ export const podcastsApi = {
   },
 
   deleteSpeakerProfile: async (profileId: string) => {
+    if (!podcastsEnabled()) requirePodcasts()
     await apiClient.delete(`/speaker-profiles/${profileId}`)
   },
 
   duplicateSpeakerProfile: async (profileId: string) => {
+    if (!podcastsEnabled()) requirePodcasts()
     const response = await apiClient.post<SpeakerProfile>(
       `/speaker-profiles/${profileId}/duplicate`
     )
@@ -115,6 +138,7 @@ export const podcastsApi = {
   },
 
   generatePodcast: async (payload: PodcastGenerationRequest) => {
+    if (!podcastsEnabled()) requirePodcasts()
     const response = await apiClient.post<PodcastGenerationResponse>(
       '/podcasts/generate',
       payload
@@ -123,11 +147,13 @@ export const podcastsApi = {
   },
 
   listLanguages: async () => {
+    if (!podcastsEnabled()) return []
     const response = await apiClient.get<Language[]>('/languages')
     return response.data
   },
 
   listSegments: async (episodeId: string) => {
+    if (!podcastsEnabled()) return []
     const response = await apiClient.get<PodcastSegment[]>(
       `/podcasts/episodes/${episodeId}/segments`
     )
@@ -138,6 +164,7 @@ export const podcastsApi = {
     episodeId: string,
     payload: SynthesizeScriptRequest
   ) => {
+    if (!podcastsEnabled()) requirePodcasts()
     const response = await apiClient.post<SynthesizeScriptResponse>(
       `/podcasts/episodes/${episodeId}/synthesize`,
       payload

@@ -1,4 +1,5 @@
 import apiClient from './client'
+import { isFeatureEnabled } from '@/lib/features'
 import {
   AdvanceResult,
   BeatChoice,
@@ -13,6 +14,15 @@ import {
   StoryTreeResponse,
 } from '@/lib/types/storytelling'
 
+const STORYTELLING_GATE_ERROR =
+  'This feature requires PseudoMedusa integration and is disabled in this build.'
+
+const requireStorytelling = (): never => {
+  throw new Error(STORYTELLING_GATE_ERROR)
+}
+
+const storytellingEnabled = (): boolean => isFeatureEnabled('storytelling')
+
 export const storytellingApi = {
   /**
    * Initialize a regulated storytelling session: generate canon anchors
@@ -21,6 +31,7 @@ export const storytellingApi = {
    * POST /storytelling/sessions
    */
   createSession: async (payload: CreateSessionRequest) => {
+    if (!storytellingEnabled()) requireStorytelling()
     const response = await apiClient.post<CreateSessionResponse>(
       '/storytelling/sessions',
       payload
@@ -33,6 +44,7 @@ export const storytellingApi = {
    * GET /storytelling/sessions
    */
   listSessions: async (notebookId?: string) => {
+    if (!storytellingEnabled()) return []
     const response = await apiClient.get<StorySession[]>('/storytelling/sessions', {
       params: { ...(notebookId ? { notebook_id: notebookId } : {}) },
     })
@@ -44,6 +56,7 @@ export const storytellingApi = {
    * GET /storytelling/sessions/{id}
    */
   getSession: async (sessionId: string) => {
+    if (!storytellingEnabled()) requireStorytelling()
     const response = await apiClient.get<StorySession>(
       `/storytelling/sessions/${sessionId}`
     )
@@ -55,6 +68,7 @@ export const storytellingApi = {
    * GET /storytelling/sessions/{id}/tree
    */
   getSessionTree: async (sessionId: string) => {
+    if (!storytellingEnabled()) return undefined
     const response = await apiClient.get<StoryTreeResponse>(
       `/storytelling/sessions/${sessionId}/tree`
     )
@@ -67,6 +81,7 @@ export const storytellingApi = {
    * POST /storytelling/sessions/{id}/advance
    */
   advanceBeat: async (sessionId: string) => {
+    if (!storytellingEnabled()) requireStorytelling()
     const response = await apiClient.post<AdvanceResult>(
       `/storytelling/sessions/${sessionId}/advance`
     )
@@ -79,6 +94,7 @@ export const storytellingApi = {
    * POST /storytelling/sessions/{id}/divert
    */
   divertBeat: async (sessionId: string, payload: DivertRequest) => {
+    if (!storytellingEnabled()) requireStorytelling()
     const response = await apiClient.post<DivertResult>(
       `/storytelling/sessions/${sessionId}/divert`,
       payload
@@ -92,6 +108,7 @@ export const storytellingApi = {
    * POST /storytelling/sessions/{id}/jump
    */
   jumpToAnchor: async (sessionId: string, payload: JumpRequest) => {
+    if (!storytellingEnabled()) requireStorytelling()
     const response = await apiClient.post<JumpResult>(
       `/storytelling/sessions/${sessionId}/jump`,
       payload

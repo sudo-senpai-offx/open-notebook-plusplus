@@ -37,6 +37,12 @@
   ],
   "exclude": [
     "node_modules",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.spec.ts",
+    "**/*.spec.tsx",
+    "e2e",
+    "playwright.config.ts",
     "vitest.config.ts"
   ]
 }

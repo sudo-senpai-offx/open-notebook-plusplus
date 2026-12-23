@@ -268,7 +268,6 @@ export const enUS = {
     chinese: "简体中文",
     clickToEdit: "Click to edit",
     close: "Close",
-    completed: "completed",
     confirm: "Confirm",
     connectionError: "Connection Error",
     contentUnavailable: {
@@ -389,7 +388,6 @@ export const enUS = {
     noNotebooks: "No notebooks available",
     promoting: "Promoting...",
     triage: "Triage",
-    active: "Active",
     completed: "Completed",
     archived: "Archived",
     unknown: "Unknown",

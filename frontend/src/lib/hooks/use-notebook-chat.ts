@@ -175,17 +175,25 @@ export function useNotebookChat({ notebookId, sources, notes, contextSelections 
     // dump: the server returns the passages matching the question instead
     // of every selected source in full. Omitting it keeps the old
     // behaviour, which is what the podcast path still wants.
-    const response = await chatApi.buildContext({
-      notebook_id: notebookId,
-      context_config,
-      ...(query ? { query } : {})
-    })
+    let context: Record<string, unknown> = {}
+    try {
+      const response = await chatApi.buildContext({
+        notebook_id: notebookId,
+        context_config,
+        ...(query ? { query } : {})
+      })
+      context = response.context ?? {}
 
-    // Store token and char counts
-    setTokenCount(response.token_count)
-    setCharCount(response.char_count)
+      // Store token and char counts
+      setTokenCount(response.token_count)
+      setCharCount(response.char_count)
+    } catch {
+      console.warn('chat/context unavailable — proceeding ungrounded')
+      setTokenCount(0)
+      setCharCount(0)
+    }
 
-    return response.context
+    return context
   }, [notebookId, sources, notes, contextSelections])
 
   // Send message (synchronous, no streaming)
@@ -237,7 +245,10 @@ export function useNotebookChat({ notebookId, sources, notes, contextSelections 
 
     try {
       // Build context and send message
-      const context = await buildContext(message)
+      const context = (await buildContext(message)) as {
+        sources: Array<Record<string, unknown>>
+        notes: Array<Record<string, unknown>>
+      }
       const response = await chatApi.sendMessage({
         session_id: sessionId,
         message,

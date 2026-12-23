@@ -1,0 +1,180 @@
+//! Tauri-style command module — all HTTP handlers exposed as Axum routes.
+//!
+//! Each sub-module contains handlers for a domain (chat, providers, sources, etc.).
+//! Handlers receive `State<AppState>` and return JSON.
+//!
+//! Error pattern: all handlers return `Result<T, String>`. Use `.map_err(|e| e.to_string())`
+//! instead of `?` on anyhow errors, since `String` doesn't implement `StdError`.
+
+use axum::{
+    extract::Request,
+    http::{header, Method, StatusCode},
+    middleware::Next,
+    response::Response,
+    routing::{get, post, put},
+    Router,
+};
+use crate::state::AppState;
+
+/// Constant-time byte comparison to avoid timing side-channels.
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// Bearer auth middleware applied to all routes.
+/// Always allows CORS preflight (OPTIONS) and public status endpoints
+/// so the frontend can probe health without a token.
+/// If OPEN_NOTEBOOK_PASSWORD is unset, all requests pass through (dev mode).
+pub async fn bearer_auth_middleware(req: Request, next: Next) -> Result<Response, StatusCode> {
+    let path = req.uri().path();
+
+    // Always allow CORS preflight and public status endpoints
+    if req.method() == Method::OPTIONS
+        || path == "/api/health"
+        || path == "/api/config"
+        || path == "/api/auth/status"
+    {
+        return Ok(next.run(req).await);
+    }
+
+    let expected = std::env::var("OPEN_NOTEBOOK_PASSWORD").unwrap_or_default();
+    if expected.trim().is_empty() {
+        // Dev mode (unauthenticated): let everything through
+        return Ok(next.run(req).await);
+    }
+
+    let auth_header = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    let provided = auth_header.strip_prefix("Bearer ").unwrap_or("");
+
+    if constant_time_eq(provided.as_bytes(), expected.trim().as_bytes()) {
+        Ok(next.run(req).await)
+    } else {
+        Err(StatusCode::UNAUTHORIZED)
+    }
+}
+
+mod chat;
+
+mod providers;
+mod sources;
+mod settings;
+mod flashcards;
+mod attachments;
+mod system;
+mod notebooks;
+mod quotas;
+mod notes;
+
+/// Build the Axum router with all routes and shared state.
+pub fn build_router(state: AppState) -> Router {
+    Router::new()
+        // ── System ───────────────────────────────────────────────────
+        .route("/api/health", get(system::health_check))
+        .route("/api/system/probe-internet", get(system::probe_internet))
+        .route("/api/config", get(system::get_runtime_config))
+        .route("/api/auth/status", get(system::auth_status))
+        .route("/api/credentials/status", get(system::credentials_status))
+        .route("/api/credentials/env-status", get(system::credentials_env_status))
+        .route("/api/recently-viewed", get(system::recently_viewed))
+        .route("/api/settings", get(system::settings_get))
+        .route("/api/transformations", get(system::transformations_list))
+        .route("/api/episode-profiles", get(system::episode_profiles))
+
+        // ── Providers ────────────────────────────────────────────────
+        .route("/api/providers", get(providers::list_providers))
+        .route("/api/providers/status", get(providers::get_provider_status))
+        .route(
+            "/api/providers/circuit-breakers",
+            get(providers::list_circuit_breakers),
+        )
+        .route(
+            "/api/providers/circuit-breakers/{provider_id}/reset",
+            post(providers::reset_circuit_breaker),
+        )
+
+        // ── Quotas ────────────────────────────────────────────────────
+        .route("/api/services/quota", get(quotas::get_quota_status))
+        .route(
+            "/api/services/quota/{provider}",
+            put(quotas::set_quota_limit),
+        )
+
+        // ── Notes ─────────────────────────────────────────────────────
+        .route("/api/notes", get(notes::list_notes).post(notes::create_note))
+        .route(
+            "/api/notes/{note_id}",
+            get(notes::get_note)
+                .put(notes::update_note)
+                .delete(notes::delete_note),
+        )
+
+        // ── Session Continuity ────────────────────────────────────────
+        .route(
+            "/api/sessions/{session_id}/series",
+            get(chat::get_session_series),
+        )
+        .route(
+            "/api/sessions/{session_id}/counters",
+            get(chat::get_session_counters),
+        )
+
+        // ── Flashcards CRUD ───────────────────────────────────────────
+        .route("/api/flashcards", get(flashcards::list_flashcards).post(flashcards::create_flashcard))
+        .route(
+            "/api/flashcards/{card_id}",
+            get(flashcards::get_flashcard)
+                .put(flashcards::update_flashcard)
+                .delete(flashcards::delete_flashcard),
+        )
+
+        // ── Chat ─────────────────────────────────────────────────────
+        .route("/api/chat/sessions", get(chat::get_sessions).post(chat::create_session))
+        .route(
+            "/api/chat/sessions/{id}",
+            get(chat::get_session)
+                .put(chat::update_session)
+                .delete(chat::delete_session),
+        )
+        .route("/api/chat/context", post(chat::build_context))
+        .route("/api/chat/execute", post(chat::execute_chat))
+
+        // ── Sources ──────────────────────────────────────────────────
+        .route("/api/sources", get(sources::list_sources).post(sources::create_source))
+        .route("/api/sources/{source_id}", get(sources::get_source))
+        .route("/api/sources/inbox/miniflux", get(sources::miniflux_inbox))
+
+        // ── Notebooks ────────────────────────────────────────────────
+        .route("/api/notebooks", get(notebooks::list_notebooks).post(notebooks::create_notebook))
+        .route(
+            "/api/notebooks/{id}",
+            get(notebooks::get_notebook)
+                .put(notebooks::update_notebook)
+                .delete(notebooks::delete_notebook),
+        )
+
+        // ── Settings ─────────────────────────────────────────────────
+        .route(
+            "/api/settings/processing-flags",
+            get(settings::get_processing_flags).put(settings::update_processing_flags),
+        )
+
+        // ── Flashcards ───────────────────────────────────────────────
+        .route("/api/flashcards/generate", post(flashcards::generate_flashcards))
+
+        // ── Attachments ──────────────────────────────────────────────
+        .route("/api/attachments/upload", post(attachments::upload_attachment))
+
+        .with_state(state)
+}
