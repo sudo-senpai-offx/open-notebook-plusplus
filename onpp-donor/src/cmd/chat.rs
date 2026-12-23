@@ -572,148 +572,162 @@ pub async fn build_context(
     let notebook_id = request.notebook_id.clone();
     let context_config = request.context_config.clone();
     let query = request.query.clone();
+    let query_for_spawn = query.clone();
     let retrieval_limit = request.retrieval_limit.unwrap_or(10);
     let db_path = state.db_path.0.clone();
+    let pseudomedusa = state.pseudomedusa.clone();
 
-    let result = tokio::task::spawn_blocking(move || -> Result<BuildContextResponse, String> {
-        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+    // Phase 1: DB operations + keyword scoring in spawn_blocking
+    let (context_sources, context_notes, total_chars, top_keyword, query_terms_len) =
+        tokio::task::spawn_blocking(move || -> Result<
+            (
+                Vec<serde_json::Value>,
+                Vec<serde_json::Value>,
+                usize,
+                Vec<(Source, usize)>,
+                usize,
+            ),
+            String,
+        > {
+            let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
 
-        // Verify notebook exists
-        let notebook_exists: bool = query_row(
-            &conn,
-            "SELECT COUNT(*) FROM notebooks WHERE id = ?1",
-            vec![box_param(notebook_id.clone())],
-            |row| Ok(row.get::<_, i64>(0).map(|c| c > 0).unwrap_or(false)),
-        )
-        .map_err(|e| e.to_string())?
-        .unwrap_or(false);
+            // Verify notebook exists
+            let notebook_exists: bool = query_row(
+                &conn,
+                "SELECT COUNT(*) FROM notebooks WHERE id = ?1",
+                vec![box_param(notebook_id.clone())],
+                |row| Ok(row.get::<_, i64>(0).map(|c| c > 0).unwrap_or(false)),
+            )
+            .map_err(|e| e.to_string())?
+            .unwrap_or(false);
 
-        if !notebook_exists {
-            return Err(format!("Notebook not found: {}", notebook_id));
-        }
-
-        // Get all sources for the notebook
-        let sources: Vec<Source> = query_map(
-            &conn,
-            "SELECT id, notebook_id, title, full_text, raw_text, artifacts, extraction_method,
-             raw_char_count, created_at, updated_at FROM sources WHERE notebook_id = ?1
-             ORDER BY updated_at DESC",
-            vec![box_param(notebook_id.clone())],
-            |row| {
-                Ok(Source {
-                    id: row.get(0).map_err(|e| e.to_string())?,
-                    notebook_id: row.get(1).map_err(|e| e.to_string())?,
-                    title: row.get(2).map_err(|e| e.to_string())?,
-                    full_text: row.get(3).map_err(|e| e.to_string())?,
-                    raw_text: row.get(4).map_err(|e| e.to_string())?,
-                    artifacts: serde_json::from_str(
-                        &row.get::<_, String>(5).map_err(|e| e.to_string())?,
-                    )
-                    .unwrap_or_default(),
-                    extraction_method: row.get(6).map_err(|e| e.to_string())?,
-                    raw_char_count: row.get(7).map_err(|e| e.to_string())?,
-                    created_at: row.get(8).map_err(|e| e.to_string())?,
-                    updated_at: row.get(9).map_err(|e| e.to_string())?,
-                })
-            },
-        )
-        .map_err(|e| e.to_string())?;
-
-        let source_map: std::collections::HashMap<String, &Source> =
-            sources.iter().map(|s| (s.id.clone(), s)).collect();
-
-        // Parse context_config: { sources: Record<string, string>, notes: Record<string, string> }
-        let sources_config = context_config
-            .get("sources")
-            .and_then(|v| v.as_object())
-            .cloned()
-            .unwrap_or_default();
-        let notes_config = context_config
-            .get("notes")
-            .and_then(|v| v.as_object())
-            .cloned()
-            .unwrap_or_default();
-
-        let mut context_sources: Vec<serde_json::Value> = Vec::new();
-        let mut context_notes: Vec<serde_json::Value> = Vec::new();
-        let mut total_chars: usize = 0;
-
-        // Process sources based on selection mode
-        for (source_id, mode) in &sources_config {
-            let mode_str = mode.as_str().unwrap_or("off");
-            if mode_str == "off" {
-                continue;
+            if !notebook_exists {
+                return Err(format!("Notebook not found: {}", notebook_id));
             }
-            let source = match source_map.get(source_id) {
-                Some(s) => s,
-                None => continue,
-            };
-            let content = match mode_str {
-                "full" => source.full_text.clone(),
-                "insights" => source.full_text.clone().map(|t| {
-                    if t.len() > 1500 {
-                        format!("{}...", &t[..1500])
-                    } else {
-                        t
-                    }
-                }),
-                _ => continue,
-            };
-            if let Some(content) = content {
-                let char_count = content.len();
-                total_chars += char_count;
-                context_sources.push(serde_json::json!({
-                    "id": source.id,
-                    "title": source.title,
-                    "content": content,
-                    "mode": mode_str,
-                    "char_count": char_count,
-                    "extraction_method": source.extraction_method,
-                    "created_at": source.created_at,
-                    "updated_at": source.updated_at,
-                }));
-            }
-        }
 
-        // Process notes (notes share the sources table; skip if already included as a source)
-        let included_ids: std::collections::HashSet<String> = context_sources
-            .iter()
-            .filter_map(|v| v.get("id").and_then(|id| id.as_str()).map(|s| s.to_string()))
-            .collect();
+            // Get all sources for the notebook
+            let sources: Vec<Source> = query_map(
+                &conn,
+                "SELECT id, notebook_id, title, full_text, raw_text, artifacts, extraction_method,
+                 raw_char_count, created_at, updated_at FROM sources WHERE notebook_id = ?1
+                 ORDER BY updated_at DESC",
+                vec![box_param(notebook_id.clone())],
+                |row| {
+                    Ok(Source {
+                        id: row.get(0).map_err(|e| e.to_string())?,
+                        notebook_id: row.get(1).map_err(|e| e.to_string())?,
+                        title: row.get(2).map_err(|e| e.to_string())?,
+                        full_text: row.get(3).map_err(|e| e.to_string())?,
+                        raw_text: row.get(4).map_err(|e| e.to_string())?,
+                        artifacts: serde_json::from_str(
+                            &row.get::<_, String>(5).map_err(|e| e.to_string())?,
+                        )
+                        .unwrap_or_default(),
+                        extraction_method: row.get(6).map_err(|e| e.to_string())?,
+                        raw_char_count: row.get(7).map_err(|e| e.to_string())?,
+                        created_at: row.get(8).map_err(|e| e.to_string())?,
+                        updated_at: row.get(9).map_err(|e| e.to_string())?,
+                    })
+                },
+            )
+            .map_err(|e| e.to_string())?;
 
-        for (note_id, mode) in &notes_config {
-            let mode_str = mode.as_str().unwrap_or("off");
-            if mode_str == "off" || included_ids.contains(note_id) {
-                continue;
-            }
-            let source = match source_map.get(note_id) {
-                Some(s) => s,
-                None => continue,
-            };
-            let content = match mode_str {
-                "full" => source.full_text.clone(),
-                _ => continue,
-            };
-            if let Some(content) = content {
-                let char_count = content.len();
-                total_chars += char_count;
-                context_notes.push(serde_json::json!({
-                    "id": source.id,
-                    "title": source.title,
-                    "content": content,
-                    "mode": mode_str,
-                    "char_count": char_count,
-                }));
-            }
-        }
+            let source_map: std::collections::HashMap<String, &Source> =
+                sources.iter().map(|s| (s.id.clone(), s)).collect();
 
-        // Simple keyword-based retrieval when a query is provided
-        let mut retrieval: Option<serde_json::Value> = None;
-        if let Some(q) = &query {
-            let query_terms: Vec<&str> = q
+            // Parse context_config: { sources: Record<string, string>, notes: Record<string, string> }
+            let sources_config = context_config
+                .get("sources")
+                .and_then(|v| v.as_object())
+                .cloned()
+                .unwrap_or_default();
+            let notes_config = context_config
+                .get("notes")
+                .and_then(|v| v.as_object())
+                .cloned()
+                .unwrap_or_default();
+
+            let mut context_sources: Vec<serde_json::Value> = Vec::new();
+            let mut context_notes: Vec<serde_json::Value> = Vec::new();
+            let mut total_chars: usize = 0;
+
+            // Process sources based on selection mode
+            for (source_id, mode) in &sources_config {
+                let mode_str = mode.as_str().unwrap_or("off");
+                if mode_str == "off" {
+                    continue;
+                }
+                let source = match source_map.get(source_id) {
+                    Some(s) => s,
+                    None => continue,
+                };
+                let content = match mode_str {
+                    "full" => source.full_text.clone(),
+                    "insights" => source.full_text.clone().map(|t| {
+                        if t.len() > 1500 {
+                            format!("{}...", &t[..1500])
+                        } else {
+                            t
+                        }
+                    }),
+                    _ => continue,
+                };
+                if let Some(content) = content {
+                    let char_count = content.len();
+                    total_chars += char_count;
+                    context_sources.push(serde_json::json!({
+                        "id": source.id,
+                        "title": source.title,
+                        "content": content,
+                        "mode": mode_str,
+                        "char_count": char_count,
+                        "extraction_method": source.extraction_method,
+                        "created_at": source.created_at,
+                        "updated_at": source.updated_at,
+                    }));
+                }
+            }
+
+            // Process notes (notes share the sources table; skip if already included as a source)
+            let included_ids: std::collections::HashSet<String> = context_sources
+                .iter()
+                .filter_map(|v| v.get("id").and_then(|id| id.as_str()).map(|s| s.to_string()))
+                .collect();
+
+            for (note_id, mode) in &notes_config {
+                let mode_str = mode.as_str().unwrap_or("off");
+                if mode_str == "off" || included_ids.contains(note_id) {
+                    continue;
+                }
+                let source = match source_map.get(note_id) {
+                    Some(s) => s,
+                    None => continue,
+                };
+                let content = match mode_str {
+                    "full" => source.full_text.clone(),
+                    _ => continue,
+                };
+                if let Some(content) = content {
+                    let char_count = content.len();
+                    total_chars += char_count;
+                    context_notes.push(serde_json::json!({
+                        "id": source.id,
+                        "title": source.title,
+                        "content": content,
+                        "mode": mode_str,
+                        "char_count": char_count,
+                    }));
+                }
+            }
+
+            // Keyword-based scoring for candidate selection
+            let query_terms: Vec<&str> = query_for_spawn
+                .as_deref()
+                .unwrap_or("")
                 .split_whitespace()
                 .filter(|w| w.len() > 2)
                 .collect();
+            let query_terms_len = query_terms.len();
             let mut scored: Vec<(usize, &Source)> = Vec::new();
             for source in &sources {
                 let full_text = source.full_text.as_deref().unwrap_or("");
@@ -733,50 +747,87 @@ pub async fn build_context(
             }
             scored.sort_by(|a, b| b.0.cmp(&a.0));
             let limit = retrieval_limit.min(scored.len());
-            let top: Vec<&Source> = scored.into_iter().take(limit).map(|(_, s)| s).collect();
+            let top: Vec<(Source, usize)> = scored
+                .into_iter()
+                .take(limit)
+                .map(|(score, source)| (source.clone(), score))
+                .collect();
 
-            let chunks = top.len();
-            let documents = top
-                .iter()
-                .map(|s| s.id.as_str())
-                .collect::<std::collections::HashSet<_>>()
-                .len();
-            let characters: usize = top
-                .iter()
-                .filter_map(|s| s.full_text.as_ref().map(|t| t.len()))
-                .sum();
-
-            let mode = if chunks > 0 {
-                "retrieval"
-            } else {
-                "empty"
-            };
-
-            retrieval = Some(serde_json::json!({
-                "mode": mode,
-                "chunks": chunks,
-                "documents": documents,
-                "characters": characters,
-            }));
-        }
-
-        let token_count = total_chars / 4; // rough token estimate
-
-        Ok(BuildContextResponse {
-            context: serde_json::json!({
-                "sources": context_sources,
-                "notes": context_notes,
-            }),
-            token_count,
-            char_count: total_chars,
-            retrieval,
+            Ok((
+                context_sources,
+                context_notes,
+                total_chars,
+                top,
+                query_terms_len,
+            ))
         })
-    })
-    .await
-    .map_err(|e| AppError::Internal(format!("{e:?}")))?
-    .map_err(|e| AppError::Internal(e.to_string()))?;
+        .await
+        .map_err(|e| AppError::Internal(format!("{e:?}")))?
+        .map_err(|e| AppError::Internal(e.to_string()))?;
 
-    Ok(Json(result))
+    // Phase 2: Hybrid embedding retrieval (outside spawn_blocking)
+    let mut final_top: Vec<&Source> = top_keyword.iter().map(|(s, _)| s).collect();
+    if let Some(q) = &query {
+        if !top_keyword.is_empty() && pseudomedusa.is_configured() {
+            let batch_texts: Vec<String> = std::iter::once(q.clone())
+                .chain(
+                    top_keyword
+                        .iter()
+                        .filter_map(|(s, _)| s.full_text.clone())
+                )
+                .take(crate::pseudomedusa::MAX_EMBED_CHUNKS + 1)
+                .collect();
+
+            if let Some(embeddings) = pseudomedusa.embed(&batch_texts).await {
+                if let Some(query_vec) = embeddings.first() {
+                    let mut reranked: Vec<(&Source, f32)> = Vec::new();
+                    for (i, source) in top_keyword.iter().enumerate() {
+                        if let Some(chunk_vec) = embeddings.get(i + 1) {
+                            let cosine = crate::pseudomedusa::cosine_similarity(query_vec, chunk_vec);
+                            let keyword_score = source.1 as f32 / query_terms_len as f32;
+                            let blended = 0.7 * cosine + 0.3 * keyword_score;
+                            reranked.push((&source.0, blended));
+                        }
+                    }
+                    reranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                    final_top = reranked.into_iter().map(|(s, _)| s).collect();
+                }
+            }
+        }
+    }
+
+    // Phase 3: Build response
+    let chunks = final_top.len();
+    let documents = final_top
+        .iter()
+        .map(|s| s.id.as_str())
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    let characters: usize = final_top
+        .iter()
+        .filter_map(|s| s.full_text.as_ref().map(|t| t.len()))
+        .sum();
+
+    let mode = if chunks > 0 { "retrieval" } else { "empty" };
+
+    let retrieval = Some(serde_json::json!({
+        "mode": mode,
+        "chunks": chunks,
+        "documents": documents,
+        "characters": characters,
+    }));
+
+    let token_count = total_chars / 4; // rough token estimate
+
+    Ok(Json(BuildContextResponse {
+        context: serde_json::json!({
+            "sources": context_sources,
+            "notes": context_notes,
+        }),
+        token_count,
+        char_count: total_chars,
+        retrieval,
+    }))
 }
 
 #[derive(Deserialize)]

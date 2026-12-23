@@ -294,3 +294,170 @@ async fn smoke_notebook_source_and_chat_context_retrieval() {
     assert!(ctx["token_count"].as_u64().unwrap_or(0) > 0);
     assert_eq!(ctx["context"]["sources"].as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn smoke_pseudomedusa_graceful_fallback_when_unreachable() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    // Point PseudoMedusa at a closed local port — it should never be reachable
+    unsafe {
+        std::env::set_var("PSEUDOMEDUSA_URL", "http://127.0.0.1:59999");
+        std::env::remove_var("PSEUDOMEDUSA_API_KEY");
+    }
+
+    let (_dir, _db, app) = setup_test_env(Some("pass"), Some("0123456789abcdef0123456789abcdef"));
+
+    // 1. GET /api/config completes fast (< 600ms) with 200 OK and features.podcasts == false
+    let start = std::time::Instant::now();
+    let config_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/config")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let elapsed = start.elapsed();
+
+    assert_eq!(config_res.status(), StatusCode::OK);
+    assert!(
+        elapsed < std::time::Duration::from_millis(600),
+        "GET /api/config took {:?} — PseudoMedusa health probe should not block",
+        elapsed
+    );
+
+    let config: Value = body_json(config_res).await;
+    assert_eq!(config["features"]["podcasts"], false);
+    assert_eq!(config["features"]["courses"], false);
+
+    // 2. POST /api/chat/context still retrieves source chunks via SQLite keyword fallback
+    // Create notebook
+    let nb_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/notebooks")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "PM Test"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(nb_res.status(), StatusCode::OK);
+    let nb_val = body_json(nb_res).await;
+    let nb_id = nb_val["id"].as_str().unwrap();
+
+    // Add source
+    let src_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/sources")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "notebook_id": nb_id,
+                        "title": "PM Source",
+                        "full_text": "The mitochondrial membrane potential is maintained by Complex I, III, and IV proton pumping."
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(src_res.status(), StatusCode::OK);
+    let src_val = body_json(src_res).await;
+    let src_id = src_val["id"].as_str().unwrap();
+
+    // Retrieve chat context — should work via SQLite keyword fallback
+    let ctx_res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/chat/context")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "notebook_id": nb_id,
+                        "query": "membrane potential",
+                        "context_config": {
+                            "sources": { src_id: "full" },
+                            "notes": {}
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ctx_res.status(), StatusCode::OK);
+    let ctx = body_json(ctx_res).await;
+    assert_eq!(ctx["context"]["sources"].as_array().unwrap().len(), 1);
+    assert_eq!(ctx["context"]["sources"][0]["id"], src_id);
+}
+
+#[tokio::test]
+async fn smoke_url_ingest_requires_pseudomedusa() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    // Ensure PSEUDOMEDUSA_URL is NOT set -> URL ingestion must return 400
+    unsafe {
+        std::env::remove_var("PSEUDOMEDUSA_URL");
+        std::env::remove_var("PSEUDOMEDUSA_API_KEY");
+    }
+
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // Create a notebook first
+    let nb_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/notebooks")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "URL Ingest Test"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(nb_res.status(), StatusCode::OK);
+    let nb_val = body_json(nb_res).await;
+    let nb_id = nb_val["id"].as_str().unwrap();
+
+    // POST /api/sources with a URL but no PSEUDOMEDUSA_URL -> 400 Bad Request
+    let src_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/sources")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "notebook_id": nb_id,
+                        "title": "URL Source",
+                        "url": "https://example.com/article"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        src_res.status(),
+        StatusCode::BAD_REQUEST,
+        "URL ingestion without PSEUDOMEDUSA_URL must return 400"
+    );
+}
