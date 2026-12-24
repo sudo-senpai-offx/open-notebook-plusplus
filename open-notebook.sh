@@ -33,6 +33,7 @@ ENV_FILE="$PROJECT_DIR/.env"
 PSEUDOMEDUSA_LOG="$LOG_DIR/pseudomedusa.log"
 PSEUDOMEDUSA_PORT="${PSEUDOMEDUSA_PORT:-8090}"
 PSEUDOMEDUSA_URL="http://127.0.0.1:${PSEUDOMEDUSA_PORT}"
+export PSEUDOMEDUSA_URL
 
 # ── Load environment ────────────────────────────────────────────────────
 load_env() {
@@ -214,6 +215,7 @@ if ! is_running "onpp-donor"; then
   cd "$PROJECT_DIR"
   export ONPP_DB_PATH="$ONPP_DB_PATH"
   export OLLAMA_API_BASE="$OLLAMA_URL"
+  export PSEUDOMEDUSA_URL="$PSEUDOMEDUSA_URL"
   export OPEN_NOTEBOOK_PASSWORD="$AUTH_TOKEN"
   export OPEN_NOTEBOOK_REQUIRE_AUTH="${OPEN_NOTEBOOK_REQUIRE_AUTH:-true}"
   export CORS_ORIGINS="*"

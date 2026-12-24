@@ -3,7 +3,9 @@
 //! Provides bounded-concurrency HTTP access to:
 //!   GET  /v1/health    — capability discovery + queue depth
 //!   POST /v1/embed     — dense embeddings for hybrid retrieval
-//!   POST /v1/ingest    — URL ingestion (JSON mode)
+//!   POST /v1/ingest    — URL ingestion (JSON) + file ingestion (multipart)
+//!   POST /v1/ocr       — image OCR (multipart)
+//!   POST /v1/stt       — audio transcription (multipart)
 //!
 //! Design constraints for SDM439 (3GB RAM):
 //!   - Zero new heavy crates: reuses existing reqwest::Client + tokio::sync::RwLock
@@ -90,6 +92,21 @@ pub struct IngestResult {
     pub markdown: String,
     #[serde(default)]
     pub chunks: Vec<IngestChunk>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct OcrResult {
+    pub text: String,
+    pub confidence: f32,
+    pub engine: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SttResult {
+    pub transcript: String,
+    pub language: String,
+    pub duration_sec: f64,
+    pub engine: String,
 }
 
 // ── Client ────────────────────────────────────────────────────────────
@@ -253,6 +270,119 @@ impl PseudoMedusaClient {
         resp.json::<IngestResult>()
             .await
             .map_err(|e| format!("Invalid PseudoMedusa ingest payload: {e}"))
+    }
+
+    /// Upload a file for document/PDF ingestion via POST /v1/ingest (multipart).
+    /// Routes to the correct extractor based on MIME type on the server side.
+    pub async fn ingest_file(
+        &self,
+        bytes: Vec<u8>,
+        filename: &str,
+        mime_type: &str,
+    ) -> Result<IngestResult, String> {
+        let base = self
+            .base_url
+            .as_ref()
+            .ok_or_else(|| "PSEUDOMEDUSA_URL is not configured".to_string())?;
+
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(filename.to_string())
+            .mime_str(mime_type)
+            .map_err(|e| format!("invalid mime type: {e}"))?;
+        let form = reqwest::multipart::Form::new().part("file", part);
+
+        let endpoint = format!("{base}/v1/ingest");
+        let req = self
+            .apply_headers(self.http.post(&endpoint).timeout(INGEST_URL_TIMEOUT).multipart(form));
+
+        let resp = req.send().await.map_err(|e| format!("PseudoMedusa unreachable: {e}"))?;
+        let status = resp.status();
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            return Err("PseudoMedusa queue full (429)".to_string());
+        }
+        if status == reqwest::StatusCode::NOT_IMPLEMENTED {
+            return Err("Document ingestion capability disabled in PseudoMedusa (501)".to_string());
+        }
+        if !status.is_success() {
+            return Err(format!("PseudoMedusa ingest failed with HTTP {status}"));
+        }
+        resp.json::<IngestResult>()
+            .await
+            .map_err(|e| format!("Invalid PseudoMedusa ingest payload: {e}"))
+    }
+
+    /// Upload an image for OCR via POST /v1/ocr (multipart).
+    pub async fn ocr_image(
+        &self,
+        bytes: Vec<u8>,
+        filename: &str,
+        mime_type: &str,
+    ) -> Result<OcrResult, String> {
+        let base = self
+            .base_url
+            .as_ref()
+            .ok_or_else(|| "PSEUDOMEDUSA_URL is not configured".to_string())?;
+
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(filename.to_string())
+            .mime_str(mime_type)
+            .map_err(|e| format!("invalid mime type: {e}"))?;
+        let form = reqwest::multipart::Form::new().part("file", part);
+
+        let endpoint = format!("{base}/v1/ocr");
+        let resp = self
+            .apply_headers(self.http.post(&endpoint).timeout(INGEST_URL_TIMEOUT).multipart(form))
+            .send()
+            .await
+            .map_err(|e| format!("PseudoMedusa unreachable: {e}"))?;
+
+        let status = resp.status();
+        if status == reqwest::StatusCode::NOT_IMPLEMENTED {
+            return Err("OCR capability disabled in PseudoMedusa (501)".to_string());
+        }
+        if !status.is_success() {
+            return Err(format!("PseudoMedusa OCR failed with HTTP {status}"));
+        }
+        resp.json::<OcrResult>()
+            .await
+            .map_err(|e| format!("Invalid PseudoMedusa OCR payload: {e}"))
+    }
+
+    /// Upload audio for speech-to-text via POST /v1/stt (multipart).
+    pub async fn stt_audio(
+        &self,
+        bytes: Vec<u8>,
+        filename: &str,
+        mime_type: &str,
+    ) -> Result<SttResult, String> {
+        let base = self
+            .base_url
+            .as_ref()
+            .ok_or_else(|| "PSEUDOMEDUSA_URL is not configured".to_string())?;
+
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(filename.to_string())
+            .mime_str(mime_type)
+            .map_err(|e| format!("invalid mime type: {e}"))?;
+        let form = reqwest::multipart::Form::new().part("file", part);
+
+        let endpoint = format!("{base}/v1/stt");
+        let resp = self
+            .apply_headers(self.http.post(&endpoint).timeout(INGEST_URL_TIMEOUT).multipart(form))
+            .send()
+            .await
+            .map_err(|e| format!("PseudoMedusa unreachable: {e}"))?;
+
+        let status = resp.status();
+        if status == reqwest::StatusCode::NOT_IMPLEMENTED {
+            return Err("STT capability disabled in PseudoMedusa (501)".to_string());
+        }
+        if !status.is_success() {
+            return Err(format!("PseudoMedusa STT failed with HTTP {status}"));
+        }
+        resp.json::<SttResult>()
+            .await
+            .map_err(|e| format!("Invalid PseudoMedusa STT payload: {e}"))
     }
 }
 

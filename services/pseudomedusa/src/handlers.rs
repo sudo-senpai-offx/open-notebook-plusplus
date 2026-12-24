@@ -1,12 +1,15 @@
-//! HTTP handlers: GET /v1/health, POST /v1/ingest (URL mode), POST /v1/embed (501 stub).
+//! HTTP handlers: GET /v1/health, POST /v1/ingest (URL + multipart file),
+//! POST /v1/ocr, POST /v1/stt, POST /v1/embed.
 
-use axum::extract::{State, Json};
+use axum::extract::{FromRequest, Json, Multipart, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Json as ResponseJson;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::doc::chunk_text;
 use crate::embed::{EmbedRequest, EmbedResponse, EMBED_DIM};
+use crate::extract::{pdftotext, tesseract_ocr, whisper_stt};
 use crate::state::AppState;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -14,6 +17,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const FETCH_TIMEOUT_SECS: u64 = 15;
 /// Approx chars per chunk (~400 tokens for English prose).
 const CHUNK_CHARS: usize = 400;
+// Max upload body size is enforced at the router layer (DefaultBodyLimit).
 
 // ── Request / Response types ──────────────────────────────────────────
 
@@ -26,6 +30,16 @@ pub struct IngestUrlRequest {
 
 fn default_max_chars() -> usize {
     100_000
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OcrRequest {
+    #[serde(default = "default_ocr_lang")]
+    pub lang: String,
+}
+
+fn default_ocr_lang() -> String {
+    "eng".to_string()
 }
 
 #[derive(Debug, Serialize)]
@@ -52,9 +66,23 @@ pub struct IngestResult {
     pub meta: Value,
 }
 
+#[derive(Debug, Serialize)]
+pub struct OcrResult {
+    pub text: String,
+    pub confidence: f32,
+    pub engine: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SttResult {
+    pub transcript: String,
+    pub language: String,
+    pub duration_sec: f64,
+    pub engine: &'static str,
+}
+
 // ── GET /v1/health ────────────────────────────────────────────────────
 pub async fn health(State(state): State<AppState>) -> ResponseJson<HealthResponse> {
-    // Reflect live embedding readiness (lazy-loaded on first /v1/embed).
     let mut capabilities = state.capabilities.clone();
     capabilities.embeddings = state.embedder.is_ready().await;
 
@@ -66,12 +94,11 @@ pub async fn health(State(state): State<AppState>) -> ResponseJson<HealthRespons
     })
 }
 
-// ── POST /v1/ingest (URL mode) ────────────────────────────────────────
-
-pub async fn ingest_url(
+// ── POST /v1/ingest (dual-mode: JSON URL or multipart file) ───────────
+pub async fn ingest(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(req): Json<IngestUrlRequest>,
+    req: Request,
 ) -> Result<ResponseJson<IngestResult>, StatusCode> {
     let caller = headers
         .get("x-caller-app")
@@ -84,12 +111,42 @@ pub async fn ingest_url(
         .unwrap_or_default()
         .to_string();
 
+    let content_type = headers
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    // JSON mode: { "url": "...", "max_chars": 100000 }
+    if content_type.starts_with("application/json") {
+        return ingest_url_json(state.clone(), caller, request_id, req).await;
+    }
+
+    // Multipart mode: file upload
+    if content_type.starts_with("multipart/form-data") {
+        return ingest_file_multipart(state.clone(), caller, request_id, req).await;
+    }
+
+    Err(StatusCode::UNSUPPORTED_MEDIA_TYPE)
+}
+
+async fn ingest_url_json(
+    state: AppState,
+    caller: String,
+    request_id: String,
+    req: Request,
+) -> Result<ResponseJson<IngestResult>, StatusCode> {
+    let body_bytes = axum::body::to_bytes(req.into_body(), usize::MAX)
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+
+    let req: IngestUrlRequest = serde_json::from_slice(&body_bytes)
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+
     eprintln!(
         "[pseudomedusa] caller={caller} request_id={request_id} ingest_url url={} max_chars={}",
         req.url, req.max_chars
     );
 
-    // Bounded concurrency — reject with 429 + Retry-After when queue is full.
     let _permit = match state.acquire().await {
         Some(p) => p,
         None => {
@@ -99,7 +156,6 @@ pub async fn ingest_url(
             return Err(StatusCode::TOO_MANY_REQUESTS);
         }
     };
-    // Ensure the job counter is released even on early return.
     let _guard = JobGuard { state: state.clone() };
 
     let url = req.url.trim();
@@ -107,20 +163,16 @@ pub async fn ingest_url(
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    // Fetch HTML with a browser UA and a hard timeout.
-    let html = match fetch_html(url, FETCH_TIMEOUT_SECS).await {
-        Ok(h) => h,
-        Err(_) => return Err(StatusCode::BAD_GATEWAY),
-    };
+    let html = fetch_html(url, FETCH_TIMEOUT_SECS)
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
 
-    // Strip script/style/nav/header/footer, then convert to plain text.
     let text = html_to_text(&html);
     let markdown = truncate_chars(&text, req.max_chars);
 
-    // Title: prefer <title>, else hostname.
-    let title = extract_title(&html).unwrap_or_else(|| hostname(url).unwrap_or_else(|| "Untitled".into()));
+    let title = extract_title(&html)
+        .unwrap_or_else(|| hostname(url).unwrap_or_else(|| "Untitled".into()));
 
-    // Chunk into ~400-token pieces.
     let chunks: Vec<IngestChunk> = chunk_text(&markdown, CHUNK_CHARS)
         .into_iter()
         .enumerate()
@@ -150,8 +202,261 @@ pub async fn ingest_url(
     }))
 }
 
-// ── POST /v1/embed ─────────────────────────────────────────────────────
+async fn ingest_file_multipart(
+    state: AppState,
+    caller: String,
+    request_id: String,
+    req: Request,
+) -> Result<ResponseJson<IngestResult>, StatusCode> {
+    let mut multipart = Multipart::from_request(req, &state)
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
 
+    let mut file_bytes: Option<Vec<u8>> = None;
+    let mut filename: Option<String> = None;
+    let mut mime_type: Option<String> = None;
+    let mut max_chars: usize = 100_000;
+
+    while let Some(field) = multipart.next_field().await.map_err(|_| StatusCode::BAD_REQUEST)? {
+        let name = field.name().unwrap_or("").to_string();
+        match name.as_str() {
+            "file" => {
+                filename = field.file_name().map(|s| s.to_string());
+                mime_type = field.content_type().map(|s| s.to_string());
+                file_bytes = Some(
+                    field.bytes().await.map_err(|_| StatusCode::BAD_REQUEST)?.to_vec(),
+                );
+            }
+            "max_chars" => {
+                if let Ok(s) = field.text().await {
+                    if let Ok(n) = s.parse::<usize>() {
+                        max_chars = n;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let bytes = file_bytes.ok_or(StatusCode::BAD_REQUEST)?;
+    let fname = filename.as_deref().unwrap_or("upload");
+    let mime = mime_type.as_deref().unwrap_or("application/octet-stream");
+
+    eprintln!(
+        "[pseudomedusa] caller={caller} request_id={request_id} ingest_file file={} mime={} size={}",
+        fname, mime, bytes.len()
+    );
+
+    // Route by MIME type / extension.
+    let (title, markdown) = if mime == "application/pdf"
+        || fname.to_lowercase().ends_with(".pdf")
+    {
+        let text = crate::extract::pdftotext(&bytes).await.map_err(|_| {
+            eprintln!("[pseudomedusa] caller={caller} request_id={request_id} pdftotext failed");
+            StatusCode::BAD_GATEWAY
+        })?;
+        let md = truncate_chars(&text, max_chars);
+        (fname.to_string(), md)
+    } else if mime.starts_with("application/vnd")
+        || fname.to_lowercase().ends_with(".docx")
+        || fname.to_lowercase().ends_with(".pptx")
+        || fname.to_lowercase().ends_with(".epub")
+    {
+        let (text, doc_title) =
+            crate::doc::extract_office_text(&bytes, fname).map_err(|_| StatusCode::BAD_GATEWAY)?;
+        let md = truncate_chars(&text, max_chars);
+        (doc_title, md)
+    } else {
+        return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    };
+
+    let chunks: Vec<IngestChunk> = chunk_text(&markdown, CHUNK_CHARS)
+        .into_iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let len = t.chars().count();
+            IngestChunk {
+                index: i,
+                text: t,
+                page: None,
+                token_estimate: Some(len),
+            }
+        })
+        .collect();
+
+    let extractor = if mime == "application/pdf" || fname.to_lowercase().ends_with(".pdf") {
+        "pseudomedusa-pdf"
+    } else {
+        "pseudomedusa-doc"
+    };
+
+    let meta = serde_json::json!({
+        "extractor": extractor,
+        "fetched_chars": markdown.len(),
+        "markdown_chars": markdown.len(),
+        "chunk_count": chunks.len(),
+    });
+
+    Ok(ResponseJson(IngestResult {
+        title,
+        markdown,
+        chunks,
+        meta,
+    }))
+}
+
+// ── POST /v1/ocr ──────────────────────────────────────────────────────
+pub async fn ocr(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    req: axum::extract::Request,
+) -> Result<ResponseJson<OcrResult>, StatusCode> {
+    let caller = headers
+        .get("x-caller-app")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("unknown")
+        .to_string();
+    let request_id = headers
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+
+    if !state.capabilities.ocr {
+        eprintln!(
+            "[pseudomedusa] caller={caller} request_id={request_id} ocr disabled (501)"
+        );
+        return Err(StatusCode::NOT_IMPLEMENTED);
+    }
+
+    let mut multipart = Multipart::from_request(req, &state)
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+
+    let mut image_bytes: Option<Vec<u8>> = None;
+    let mut lang = "eng".to_string();
+
+    while let Some(field) = multipart.next_field().await.map_err(|_| StatusCode::BAD_REQUEST)? {
+        let name = field.name().unwrap_or("").to_string();
+        match name.as_str() {
+            "file" => {
+                image_bytes = Some(
+                    field.bytes().await.map_err(|_| StatusCode::BAD_REQUEST)?.to_vec(),
+                );
+            }
+            "lang" => {
+                if let Ok(s) = field.text().await {
+                    lang = s;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let bytes = image_bytes.ok_or(StatusCode::BAD_REQUEST)?;
+
+    eprintln!(
+        "[pseudomedusa] caller={caller} request_id={request_id} ocr lang={} size={}",
+        lang, bytes.len()
+    );
+
+    let _permit = match state.acquire().await {
+        Some(p) => p,
+        None => return Err(StatusCode::TOO_MANY_REQUESTS),
+    };
+    let _guard = JobGuard { state: state.clone() };
+
+    let (text, confidence) =
+        crate::extract::tesseract_ocr(&bytes, &lang).await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+
+    Ok(ResponseJson(OcrResult {
+        text,
+        confidence,
+        engine: "tesseract",
+    }))
+}
+
+// ── POST /v1/stt ──────────────────────────────────────────────────────
+pub async fn stt(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    req: axum::extract::Request,
+) -> Result<ResponseJson<SttResult>, StatusCode> {
+    let caller = headers
+        .get("x-caller-app")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("unknown")
+        .to_string();
+    let request_id = headers
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+
+    if !state.capabilities.stt {
+        eprintln!(
+            "[pseudomedusa] caller={caller} request_id={request_id} stt disabled (501)"
+        );
+        return Err(StatusCode::NOT_IMPLEMENTED);
+    }
+
+    let mut multipart = Multipart::from_request(req, &state)
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+
+    let mut audio_bytes: Option<Vec<u8>> = None;
+    let mut model = "tiny.en".to_string();
+    let mut language = "en".to_string();
+
+    while let Some(field) = multipart.next_field().await.map_err(|_| StatusCode::BAD_REQUEST)? {
+        let name = field.name().unwrap_or("").to_string();
+        match name.as_str() {
+            "file" => {
+                audio_bytes = Some(
+                    field.bytes().await.map_err(|_| StatusCode::BAD_REQUEST)?.to_vec(),
+                );
+            }
+            "model" => {
+                if let Ok(s) = field.text().await {
+                    model = s;
+                }
+            }
+            "language" => {
+                if let Ok(s) = field.text().await {
+                    language = s;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let bytes = audio_bytes.ok_or(StatusCode::BAD_REQUEST)?;
+
+    eprintln!(
+        "[pseudomedusa] caller={caller} request_id={request_id} stt model={} lang={} size={}",
+        model, language, bytes.len()
+    );
+
+    let _permit = match state.acquire().await {
+        Some(p) => p,
+        None => return Err(StatusCode::TOO_MANY_REQUESTS),
+    };
+    let _guard = JobGuard { state: state.clone() };
+
+    let (transcript, lang_out, duration_sec) =
+        crate::extract::whisper_stt(&bytes, &model, &language, &state.tmp_dir)
+            .await
+            .map_err(|_| StatusCode::BAD_GATEWAY)?;
+
+    Ok(ResponseJson(SttResult {
+        transcript,
+        language: lang_out,
+        duration_sec,
+        engine: "whisper-cli",
+    }))
+}
+
+// ── POST /v1/embed ────────────────────────────────────────────────────
 pub async fn embed(
     State(state): State<AppState>,
     Json(req): Json<EmbedRequest>,
@@ -160,7 +465,7 @@ pub async fn embed(
         Ok(embeddings) => Ok(ResponseJson(EmbedResponse {
             embeddings,
             dim: EMBED_DIM,
-            model: "BAAI/bge-small-en-v1.5-q".to_string(),
+            model: "nomic-embed-text".to_string(),
         })),
         Err(501) => Err(StatusCode::NOT_IMPLEMENTED),
         Err(400) => Err(StatusCode::BAD_REQUEST),
@@ -169,14 +474,14 @@ pub async fn embed(
     }
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────
+// ── Helpers (moved here from the old handlers.rs) ─────────────────────
 
 async fn fetch_html(url: &str, timeout_secs: u64) -> Result<String, reqwest::Error> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .user_agent(
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) \
-             Chrome/120.0 Safari/537.36 PseudoMedusa/0.1.0",
+             Chrome/120.0 Safari/537.36 PseudoMedusa/0.2.0",
         )
         .build()?;
     let resp = client.get(url).send().await?;
@@ -188,19 +493,15 @@ async fn fetch_html(url: &str, timeout_secs: u64) -> Result<String, reqwest::Err
 /// remaining tags and collapse whitespace into readable text.
 fn html_to_text(html: &str) -> String {
     let mut s = html.to_string();
-
-    // Remove entire blocks (case-insensitive tag names via lowercase copy).
     let lower = s.to_lowercase();
     for tag in ["script", "style", "nav", "header", "footer"] {
         s = strip_block(&s, &lower, tag);
     }
 
-    // Replace block-level boundaries with newlines.
     for tag in ["<p", "<div", "<br", "<tr", "<li", "<h1", "<h2", "<h3", "<h4", "<h5", "<h6"] {
         s = s.replace(tag, "\n");
     }
 
-    // Strip remaining HTML tags.
     let mut out = String::with_capacity(s.len());
     let mut in_tag = false;
     for ch in s.chars() {
@@ -213,11 +514,9 @@ fn html_to_text(html: &str) -> String {
         }
     }
 
-    // Unescape a few common entities.
     let out = out.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
         .replace("&nbsp;", " ").replace("&quot;", "\"").replace("&#39;", "'");
 
-    // Collapse whitespace: one space between words, keep newlines as paragraph breaks.
     let mut result = String::with_capacity(out.len());
     let mut pending_space = false;
     for ch in out.chars() {
@@ -241,7 +540,6 @@ fn html_to_text(html: &str) -> String {
     result.trim().to_string()
 }
 
-/// Remove `<tag>...</tag>` blocks (case-insensitive via parallel lowercase string).
 fn strip_block(s: &str, lower: &str, tag: &str) -> String {
     let open = format!("<{tag}");
     let close = format!("</{tag}>");
@@ -250,7 +548,6 @@ fn strip_block(s: &str, lower: &str, tag: &str) -> String {
     let bytes = s.as_bytes();
     let lower_bytes = lower.as_bytes();
     while i < bytes.len() {
-        // Find next '<' at or after i.
         let mut tag_start = None;
         for j in i..bytes.len() {
             if bytes[j] == b'<' {
@@ -263,13 +560,11 @@ fn strip_block(s: &str, lower: &str, tag: &str) -> String {
             break;
         };
         out.push_str(&s[i..ts]);
-        // Check if this is an opening tag for `tag`.
         let after_lt = ts + 1;
         let tag_len = open.len();
         if after_lt + tag_len <= bytes.len()
             && &lower_bytes[after_lt..after_lt + tag_len] == open.as_bytes()
         {
-            // Find matching close tag.
             let search_from = after_lt + tag_len;
             let close_pos = lower[search_from..].find(&close).map(|p| search_from + p);
             if let Some(cp) = close_pos {
@@ -278,7 +573,6 @@ fn strip_block(s: &str, lower: &str, tag: &str) -> String {
                 continue;
             }
         }
-        // Not a matching block opener; keep the '<' and move on.
         out.push('<');
         i = ts + 1;
     }
@@ -315,41 +609,6 @@ fn truncate_chars(s: &str, max: usize) -> String {
     s.to_string()
 }
 
-fn chunk_text(text: &str, chunk_chars: usize) -> Vec<String> {
-    if text.is_empty() {
-        return Vec::new();
-    }
-    let mut chunks = Vec::new();
-    let mut start = 0;
-    while start < text.len() {
-        // Try to break at a sentence boundary near the chunk limit.
-        let mut end = start + chunk_chars.min(text.len() - start);
-        if end < text.len() {
-            // Backtrack to nearest '.', '!', or '?' within last 80 chars.
-            let backtrack_start = end.saturating_sub(80).max(start);
-            if let Some(bp) = text[backtrack_start..end]
-                .rfind(|c| c == '.' || c == '!' || c == '?')
-            {
-                end = backtrack_start + bp + 1;
-            }
-        }
-        let chunk = text[start..end].trim().to_string();
-        if !chunk.is_empty() {
-            chunks.push(chunk);
-        }
-        if end >= text.len() {
-            break;
-        }
-        start = end;
-        // Skip leading whitespace.
-        while start < text.len() && text[start..].starts_with(char::is_whitespace) {
-            start += 1;
-        }
-    }
-    chunks
-}
-
-/// RAII guard ensuring active_jobs is decremented when a job completes.
 struct JobGuard {
     state: AppState,
 }

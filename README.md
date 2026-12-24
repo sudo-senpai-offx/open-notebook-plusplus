@@ -14,7 +14,7 @@ ON++ is a fork of [lfnovo/open-notebook](https://github.com/lfnovo/open-notebook
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Source ingestion (text paste) | ✅ Available | URL ingest via PseudoMedusa sidecar (POST /api/sources url field); PDF/audio/image ingest not implemented |
+| Source ingestion (text paste, URL, PDF/DOCX/PPTX/EPUB, image OCR, audio STT) | ✅ Available | Multipart upload via `/api/sources` → PseudoMedusa sidecar (`pdftotext`, pure-Rust zip+quick-xml, `tesseract`, `whisper-cli`); returns clean 400 when `PSEUDOMEDUSA_URL` unconfigured |
 | Notebook management | ✅ Available | Organize sources into notebooks |
 | Flashcard generation | ✅ Available | Groq provider verified working end-to-end |
 | FSRS-5 spaced repetition review | ✅ Available | Due-card queue, grading, retention tracking |
@@ -32,8 +32,8 @@ ON++ is a fork of [lfnovo/open-notebook](https://github.com/lfnovo/open-notebook
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Audio STT (whisper) | 🔲 Not implemented | Was in original |
-| Image OCR (tesseract) | 🔲 Not implemented | Was in original |
+| Audio STT (whisper) | ✅ Available | Via PseudoMedusa `/v1/stt` (whisper-cli, tiny.en) → `POST /api/sources` multipart audio |
+| Image OCR (tesseract) | ✅ Available | Via PseudoMedusa `/v1/ocr` (tesseract CLI) → `POST /api/sources` multipart image |
 | Image captioning (NVIDIA VL) | 🔲 Not implemented | Was in original |
 | TTS (piper, edge-tts) | 🔲 Not implemented | Was in original |
 | Social media import | 🔲 Not implemented | Was in original |
@@ -56,9 +56,9 @@ The donor implements a **text-only core loop**, not the full "ingest → flashca
 |-------|--------|--------|
 | Text ingest (paste) | ✅ Works | User can paste text directly via `/api/sources` |
 | URL ingest | ✅ Wired via PseudoMedusa | POST /api/sources with `url` field fetches via PseudoMedusa `POST /v1/ingest`; returns clean 400 when `PSEUDOMEDUSA_URL` unconfigured |
-| PDF / DOCX / PPTX ingest | ❌ Not implemented | No Docling or PDF parser |
-| Audio ingest (STT) | ❌ Not implemented | No whisper |
-| Image ingest (OCR) | ❌ Not implemented | No tesseract |
+| PDF / DOCX / PPTX / EPUB ingest | ✅ Works | PseudoMedusa `/v1/ingest` multipart: pdftotext (PDF) or pure-Rust zip+quick-xml (Office/EPUB) |
+| Audio ingest (STT) | ✅ Works | PseudoMedusa `/v1/stt` multipart: whisper-cli → transcript |
+| Image ingest (OCR) | ✅ Works | PseudoMedusa `/v1/ocr` multipart: tesseract → text |
 | Flashcard generation | ✅ Works | Groq provider verified working end-to-end |
 | Flashcard review | ✅ Works | CRUD on `flashcards` table works |
 | Chat | ✅ Works (grounded) | Provider chain + Ollama fallback; [Source N] citations injected via POST /api/chat/context |
@@ -76,12 +76,22 @@ ON++ is designed to run on constrained hardware (tested on Snapdragon 439-class 
 |-------|-----------|------|------|-------|
 | GUI | Next.js + Tailwind | 8502 | ~250KB (static) | Served from filesystem, NOT embedded in binary |
 | Backend | Axum (Rust) | 5055 | 4.4 MB | Single binary, API-only |
-| PseudoMedusa Sidecar | Rust + Axum | 8090 | 1.8 MB (~8 MB idle RSS) | URL ingest (POST /v1/ingest) + dense embeddings (POST /v1/embed via Ollama nomic-embed-text, 768-dim); bounded semaphore concurrency; graceful fallback when stopped |
+| PseudoMedusa Sidecar | Rust + Axum | 8090 | 2.2 MB (~8 MB idle RSS) | URL ingest + file ingest + dense embeddings via Ollama; bounded semaphore; graceful fallback |
 | Database | SQLite (embedded) | — | ~2MB cache | Zero server process, WAL mode |
 | Local LLM | Ollama (optional) | 11434 | ~500MB-1GB | llama3.2:1b-instruct-q2_k |
 | Cloud Providers | 15 registered | 0MB | 2 verified working (Groq, NVIDIA); 2 configured but not verified (OpenRouter: TLS reset; Cloudflare: requires CLOUDFLARE_ACCOUNT_ID); Tier 1 curl smoke test: 0 of 6 tested return 200 on chat/completions (ai-horde: 000, pollinations: 000, ovhcloud: 200 on models but 404 on chat); Tier 2 non-functional (base_url=None); Tier 4 (ollama) functional if Ollama installed |
 
 **Deployment note:** "Single binary" refers to the backend only. The frontend is served from `frontend/dist/` (or Next.js dev server) at runtime — it is NOT embedded in the 4.4 MB binary.
+
+**Full-stack RAM estimate (SDM439, 3 GB):**
+| Stack | Approx. Idle RSS | Notes |
+|-------|-----------------|-------|
+| Backend only (ON++ + PseudoMedusa) | ~25 MB | 4.4 MB binary + 2.2 MB sidecar, no Ollama |
+| + Next.js frontend | ~200 MB | Production build served on port 8502 |
+| + Caddy reverse proxy | ~220 MB | Optional LAN/TLS termination |
+| + Ollama (`llama3.2:1b-q2_k`) | ~700 MB - 1.2 GB | Loaded during inference only |
+
+Without Ollama, the full stack runs under ~220 MB — well within the SDM439's ~1.6-2.1 GB app budget. With Ollama loaded, expect ~700 MB - 1.2 GB, leaving ~400-900 MB headroom.
 
 The stack prioritizes a **text-only core loop**: paste text → flashcard generation works → review works → chat works grounded with [Source N] citations.
 

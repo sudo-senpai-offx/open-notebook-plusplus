@@ -119,10 +119,12 @@ All shadcn/ui, Radix UI, and glassmorphism effects removed per user requirement.
 | GUI Process | ~150MB (WebView/Tauri) | ~250KB (Next.js static) | ~150 MB |
 | API Server | ~100MB (Python uvicorn) | 0 MB (in-process Rust) | 100 MB |
 | Database | ~100MB (SurRealDB server) | 0 MB (embedded SQLite) | 100 MB |
-| PseudoMedusa Sidecar | N/A | 1.8 MB (~8 MB idle RSS, Ollama-backed embeddings) | Optional, ~0 extra if Ollama loaded |
-| **Idle Total** | **~600MB+** | **~13 MB** | **~587 MB (~46x less)** |
+| PseudoMedusa Sidecar | N/A | 2.2 MB (~8 MB idle RSS) | Optional, ~0 extra if Ollama + CLIs loaded |
+| **Backend-only Idle Total** | **~600MB+** | **~25 MB** | **~575 MB (~24x less)** |
+| **+ Next.js Frontend** | — | **~200 MB** | — |
+| **+ Ollama (llama3.2:1b-q2_k)** | — | **~700 MB - 1.2 GB** | — |
 
-**Correction:** Earlier documentation claimed "100x less idle RAM." That was wrong arithmetic: 600MB ÷ 13MB ≈ 46x, not 100x. The ~46x figure is used here.
+**Correction:** Earlier documentation claimed "100x less idle RAM." That was wrong arithmetic: 600MB ÷ 13MB ≈ 46x, not 100x. The backend-only figure (~25 MB with PseudoMedusa) is ~24x less than brute force (~600 MB). The full stack with Ollama loaded runs ~700 MB - 1.2 GB, leaving ~400-900 MB headroom on the SDM439's ~1.6-2.1 GB app budget.
 
 ---
 
@@ -151,11 +153,12 @@ The SDM439 has 3GB RAM, typically running Android/Linux with:
 - Swaps under load, becomes unresponsive
 
 **Optimized approach** (Donor split binary):
-- Consumes ~13MB for backend infrastructure
-- Leaves ~987MB for frontend + Ollama + app
-- Runs smoothly with headroom
-
-**Ollama (`llama3.2:1b-instruct-q2_k`)** needs ~500MB-1GB RAM. With the brute force stack, there's no room. With the optimized stack, there's plenty.
+- Backend only (ON++ + PseudoMedusa): ~25 MB idle RSS
+- + Next.js frontend: ~200 MB
+- + Ollama (llama3.2:1b-q2_k, loaded): ~700 MB - 1.2 GB
+- Without Ollama: ~200 MB, leaving ~800 MB headroom
+- With Ollama loaded: ~700 MB - 1.2 GB, leaving ~0-300 MB headroom
+- Runs smoothly; Ollama can be stopped when not needed to free ~500 MB+
 
 ---
 
@@ -165,11 +168,11 @@ The SDM439 has 3GB RAM, typically running Android/Linux with:
 |--------|-------|--------|
 | Binary Size | 4.4 MB | ~4.3 MB |
 | Startup Time | ~8ms | <15ms |
-| Idle RSS | ~13 MB | ~13 MB |
+| Idle RSS (backend only) | ~25 MB | ~25 MB |
 | Threads | 13 | — |
 | Avg Latency | 9ms | — |
 | Concurrent (20) | 31ms | — |
-| Idle RAM vs original (~600MB) | ~46x less | — |
+| Idle RAM vs original (~600MB, backend only) | ~24x less | — |
 | Binary vs original (~256MB) | ~60x smaller | — |
 | Startup vs original (8-18s) | ~10x faster | — |
 
@@ -231,9 +234,9 @@ The donor implements a **text-only core loop**, not the full "ingest → flashca
 |-------|--------|--------|
 | Text ingest (paste) | ✅ Works | User can paste text directly via `/api/sources` |
 | URL ingest | ✅ Wired via PseudoMedusa | POST /api/sources with `url` field fetches via PseudoMedusa `POST /v1/ingest`; returns clean 400 when `PSEUDOMEDUSA_URL` unconfigured |
-| PDF / DOCX / PPTX ingest | ❌ Not implemented | No Docling or PDF parser |
-| Audio ingest (STT) | ❌ Not implemented | No whisper |
-| Image ingest (OCR) | ❌ Not implemented | No tesseract |
+| Audio ingest (STT) | ✅ Works | PseudoMedusa `/v1/stt` multipart: whisper-cli → transcript |
+| Image ingest (OCR) | ✅ Works | PseudoMedusa `/v1/ocr` multipart: tesseract → text |
+| PDF / DOCX / PPTX ingest | ✅ Works | PseudoMedusa `/v1/ingest` multipart: pdftotext (PDF) or pure-Rust zip+quick-xml (Office/EPUB) |
 | Flashcard generation | ✅ Works | Groq provider verified working end-to-end |
 | Flashcard review | ✅ Works | CRUD on `flashcards` table works |
 | Chat | ✅ Works (grounded) | Provider chain + Ollama fallback; [Source N] citations injected via POST /api/chat/context |

@@ -1,7 +1,12 @@
 //! Source commands — list sources, get source, create source.
 //! Ported from Tauri cmd/sources.rs
 
-use axum::{extract::{State, Path, Query}, Json};
+use axum::{
+    extract::{State, Path, Query, Request},
+    http::HeaderMap,
+    Json,
+};
+use axum::body::to_bytes;
 use crate::db::{box_param, execute, new_id, now_iso, query_map, query_row, Source, DbPath, MinifluxInboxItem};
 use crate::state::AppState;
 use crate::AppError;
@@ -164,7 +169,32 @@ pub async fn get_source(
 
 pub async fn create_source(
     State(state): State<AppState>,
-    Json(request): Json<CreateSourceRequest>,
+    headers: HeaderMap,
+    req: Request,
+) -> crate::AppResult<Json<SourceResponse>> {
+    let content_type = headers
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    // ── Multipart mode: file upload ─────────────────────────────────────
+    if content_type.starts_with("multipart/form-data") {
+        return create_source_multipart(state.clone(), headers.clone(), req).await;
+    }
+
+    // ── JSON mode: text paste or URL ingestion ──────────────────────────
+    let body_bytes = to_bytes(req.into_body(), usize::MAX)
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    let request: CreateSourceRequest = serde_json::from_slice(&body_bytes)
+        .map_err(|e| AppError::BadRequest(format!("invalid JSON: {e}")))?;
+
+    create_source_inner(state.clone(), request).await
+}
+
+async fn create_source_inner(
+    state: AppState,
+    request: CreateSourceRequest,
 ) -> crate::AppResult<Json<SourceResponse>> {
     let notebook_id = request.notebook_id.clone();
     let title = request.title.clone();
@@ -176,7 +206,7 @@ pub async fn create_source(
     let pseudomedusa = state.pseudomedusa.clone();
 
     // If URL ingestion requested and no full_text provided, fetch via PseudoMedusa
-    let (full_text, extraction_method, title) =
+    let (full_text, extraction_method, title, raw_text) =
         if url.as_deref().map(|u| !u.is_empty()).unwrap_or(false) && full_text.is_none() {
             if !pseudomedusa.is_configured() {
                 return Err(AppError::BadRequest(
@@ -195,13 +225,213 @@ pub async fn create_source(
                 } else {
                     Some(title)
                 },
+                None,
             )
         } else {
-            (full_text, extraction_method, Some(title))
+            (full_text, extraction_method, Some(title), raw_text)
         };
 
+    persist_source(state, notebook_id, title, full_text, raw_text, extraction_method).await
+}
+
+/// Multipart file upload: extract file, notebook_id, title from form fields,
+/// route by MIME type to the appropriate PseudoMedusa extractor, persist.
+async fn create_source_multipart(
+    state: AppState,
+    headers: HeaderMap,
+    req: Request,
+) -> crate::AppResult<Json<SourceResponse>> {
+    // Read the entire body as bytes
+    let body_bytes = to_bytes(req.into_body(), usize::MAX)
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    // Extract boundary from Content-Type header
+    let content_type = headers
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let boundary = content_type
+        .split("boundary=")
+        .nth(1)
+        .and_then(|b| b.split(';').next())
+        .map(|b| b.trim().to_string())
+        .ok_or_else(|| AppError::BadRequest("missing multipart boundary".to_string()))?;
+
+    // Parse multipart body manually
+    let fields = parse_multipart(&body_bytes, &boundary)
+        .map_err(|e| AppError::BadRequest(format!("multipart parse error: {e}")))?;
+
+    let mut file_bytes: Option<Vec<u8>> = None;
+    let mut filename: Option<String> = None;
+    let mut mime_type: Option<String> = None;
+    let mut notebook_id: Option<String> = None;
+    let mut title: Option<String> = None;
+
+    for field in fields {
+        match field.name.as_deref() {
+            Some("file") => {
+                file_bytes = Some(field.data);
+                filename = field.filename;
+                mime_type = field.content_type;
+            }
+            Some("notebook_id") => {
+                notebook_id = Some(String::from_utf8_lossy(&field.data).to_string());
+            }
+            Some("title") => {
+                title = Some(String::from_utf8_lossy(&field.data).to_string());
+            }
+            _ => {}
+        }
+    }
+
+    let notebook_id = notebook_id.ok_or_else(|| {
+        AppError::BadRequest("missing notebook_id field".to_string())
+    })?;
+    let bytes = file_bytes.ok_or_else(|| {
+        AppError::BadRequest("missing file field".to_string())
+    })?;
+    let fname = filename.as_deref().unwrap_or("upload");
+    let mime = mime_type.as_deref().unwrap_or("application/octet-stream");
+
+    let pseudomedusa = state.pseudomedusa.clone();
+    if !pseudomedusa.is_configured() {
+        return Err(AppError::BadRequest(
+            "File ingestion requires PseudoMedusa sidecar (PSEUDOMEDUSA_URL)".into(),
+        ));
+    }
+
+    // Route by MIME type / extension
+    let is_pdf = mime == "application/pdf" || fname.to_lowercase().ends_with(".pdf");
+    let is_office = mime.starts_with("application/vnd")
+        || fname.to_lowercase().ends_with(".docx")
+        || fname.to_lowercase().ends_with(".pptx")
+        || fname.to_lowercase().ends_with(".epub");
+    let is_image = mime.starts_with("image/");
+    let is_audio = mime.starts_with("audio/") || mime.starts_with("video/");
+
+    let (full_text, extraction_method) = if is_pdf || is_office {
+        let ingested = pseudomedusa
+            .ingest_file(bytes, fname, mime)
+            .await
+            .map_err(AppError::BadRequest)?;
+        (Some(ingested.markdown), Some("pseudomedusa-doc".to_string()))
+    } else if is_image {
+        let ocr_result = pseudomedusa
+            .ocr_image(bytes, fname, mime)
+            .await
+            .map_err(AppError::BadRequest)?;
+        (Some(ocr_result.text), Some("pseudomedusa-ocr".to_string()))
+    } else if is_audio {
+        let stt_result = pseudomedusa
+            .stt_audio(bytes, fname, mime)
+            .await
+            .map_err(AppError::BadRequest)?;
+        (Some(stt_result.transcript), Some("pseudomedusa-stt".to_string()))
+    } else {
+        return Err(AppError::BadRequest(format!(
+            "unsupported file type: {mime} ({fname})"
+        )));
+    };
+
+    let title = title.or_else(|| Some(fname.to_string()));
+    let db_path = state.db_path.0.clone();
+
+    persist_source(
+        state,
+        notebook_id,
+        title,
+        full_text,
+        None,
+        extraction_method,
+    )
+    .await
+}
+
+/// A parsed multipart form field.
+#[derive(Debug)]
+struct MultipartField {
+    name: Option<String>,
+    filename: Option<String>,
+    content_type: Option<String>,
+    data: Vec<u8>,
+}
+
+/// Parse a multipart/form-data body into fields.
+/// Simple parser — handles the common case of form fields and file uploads.
+fn parse_multipart(body: &[u8], boundary: &str) -> Result<Vec<MultipartField>, String> {
+    let boundary = format!("--{boundary}");
+    let body_str = String::from_utf8_lossy(body);
+    let mut fields = Vec::new();
+
+    let mut start = 0;
+    while let Some(pos) = body_str[start..].find(&boundary) {
+        let block_start = start + pos;
+        let block_end = body_str[block_start..]
+            .find("\r\n\r\n")
+            .map(|e| block_start + e + 4)
+            .unwrap_or(block_start);
+
+        // Parse headers
+        let header_section = &body_str[block_start..block_end];
+        let mut name: Option<String> = None;
+        let mut filename: Option<String> = None;
+        let mut content_type: Option<String> = None;
+
+        for line in header_section.lines().skip(1) {
+            // skip the boundary line itself
+            if line.starts_with("Content-Disposition:") {
+                for part in line.split(';') {
+                    let part = part.trim();
+                    if let Some(val) = part.strip_prefix("name=\"") {
+                        name = Some(val.trim_end_matches('"').to_string());
+                    } else if let Some(val) = part.strip_prefix("filename=\"") {
+                        filename = Some(val.trim_end_matches('"').to_string());
+                    }
+                }
+            } else if line.starts_with("Content-Type:") {
+                content_type = Some(line.strip_prefix("Content-Type:").unwrap_or(line).trim().to_string());
+            }
+        }
+
+        // Find the end of this part (next boundary or end of body)
+        let data_start = block_end;
+        let next_boundary = body_str[data_start..].find(&boundary);
+        let data_end = match next_boundary {
+            Some(offset) => data_start + offset,
+            None => body_str.len(),
+        };
+
+        let data_raw = &body_str[data_start..data_end];
+        // Strip trailing \r\n
+        let data = data_raw.trim_end_matches("\r\n").as_bytes().to_vec();
+
+        fields.push(MultipartField {
+            name,
+            filename,
+            content_type,
+            data,
+        });
+
+        start = data_end;
+    }
+
+    Ok(fields)
+}
+
+/// Persist a source to SQLite with the given fields.
+async fn persist_source(
+    state: AppState,
+    notebook_id: String,
+    title: Option<String>,
+    full_text: Option<String>,
+    raw_text: Option<String>,
+    extraction_method: Option<String>,
+) -> crate::AppResult<Json<SourceResponse>> {
+    let db_path = state.db_path.0.clone();
+    let notebook_id_for_response = notebook_id.clone();
+
     let result = tokio::task::spawn_blocking(move || -> Result<SourceResponse, String> {
-        let notebook_id_for_response = notebook_id.clone();
         let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
         let id = new_id();
         let now = now_iso();
@@ -217,7 +447,7 @@ pub async fn create_source(
             &conn,
             "INSERT INTO sources (id, notebook_id, title, full_text, raw_text, artifacts,
              extraction_method, raw_char_count, created_at, updated_at)
-              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             vec![
                 box_param(id.clone()),
                 box_param(notebook_id),

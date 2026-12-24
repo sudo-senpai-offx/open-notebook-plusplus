@@ -1,6 +1,7 @@
 //! Shared PseudoMedusa service state: bounded semaphore, capability flags,
 //! and live job counters for /v1/health reporting.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -15,7 +16,7 @@ const MAX_CONCURRENCY: usize = 2;
 const MAX_QUEUE_DEPTH: usize = 8;
 
 /// Capability flags reported by GET /v1/health.
-/// v0.1.0: URL ingest is live; embeddings is false (stubbed to 501 until Increment B).
+/// Flags reflect engines actually installed on the host (probed at startup).
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Capabilities {
     #[serde(default)]
@@ -48,28 +49,51 @@ pub struct AppState {
     pub api_key: Option<String>,
     /// Dense embedding engine — lazily initialized on first /v1/embed request.
     pub embedder: Embedder,
+    /// Directory for temp files (whisper-cli needs a file path).
+    pub tmp_dir: PathBuf,
 }
 
 impl AppState {
     pub fn new(api_key: Option<String>) -> Self {
+        let tmp_dir = std::env::var("PSEUDOMEDUSA_TMP_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir().join("pseudomedusa"));
+
+        let _ = std::fs::create_dir_all(&tmp_dir);
+
         Self {
             semaphore: Arc::new(Semaphore::new(MAX_CONCURRENCY)),
             active_jobs: Arc::new(AtomicUsize::new(0)),
             queued_jobs: Arc::new(AtomicUsize::new(0)),
             capabilities: Capabilities {
                 ingest_url: true,
+                ingest_documents: true, // pure-Rust doc extraction always available
                 embeddings: false,
                 ..Default::default()
             },
             api_key,
             embedder: Embedder::from_env(),
+            tmp_dir,
         }
+    }
+
+    /// Probe CLI tools (pdftotext, tesseract, whisper-cli) and report live
+    /// capabilities. Called once at startup before the HTTP server binds.
+    pub async fn probe_capabilities(&mut self) {
+        self.capabilities.ocr = crate::extract::which("tesseract").await;
+        self.capabilities.stt = crate::extract::which("whisper-cli").await;
+        // pdftotext is implied by ingest_documents; probe separately for reporting.
+        let _pdftotext = crate::extract::which("pdftotext").await;
+
+        eprintln!(
+            "[pseudomedusa] capabilities: ingest_url=true ingest_documents=true ocr={} stt={} embeddings=lazy pdftotext={}",
+            self.capabilities.ocr, self.capabilities.stt, _pdftotext
+        );
     }
 
     /// Acquire a bounded semaphore permit, returning None (caller should emit 429)
     /// when the queue is full. Increments active_jobs while the permit is held.
     pub async fn acquire(&self) -> Option<tokio::sync::SemaphorePermit<'_>> {
-        // Fast-path: if queue appears full, reject immediately without waiting.
         let available = self.semaphore.available_permits();
         if available == 0 {
             self.queued_jobs.fetch_add(1, Ordering::Relaxed);

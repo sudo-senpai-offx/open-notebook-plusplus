@@ -16,7 +16,7 @@ serde_json = "1"
 rusqlite = { version = "0.31", features = ["bundled"] }
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
-reqwest = { version = "0.12", features = ["json", "gzip"] }
+reqwest = { version = "0.12", features = ["json", "gzip", "multipart"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["fs", "trace", "cors", "timeout"] }
 tracing = "0.1"

@@ -461,3 +461,125 @@ async fn smoke_url_ingest_requires_pseudomedusa() {
         "URL ingestion without PSEUDOMEDUSA_URL must return 400"
     );
 }
+
+#[tokio::test]
+async fn smoke_multipart_upload_requires_pseudomedusa() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    // Ensure PSEUDOMEDUSA_URL is NOT set -> file upload must return 400
+    unsafe {
+        std::env::remove_var("PSEUDOMEDUSA_URL");
+        std::env::remove_var("PSEUDOMEDUSA_API_KEY");
+    }
+
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // Create a notebook first
+    let nb_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/notebooks")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Multipart Test"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(nb_res.status(), StatusCode::OK);
+    let nb_val = body_json(nb_res).await;
+    let nb_id = nb_val["id"].as_str().unwrap();
+
+    // POST /api/sources with a file but no PSEUDOMEDUSA_URL -> 400 Bad Request
+    let boundary = "----TestBoundary12345";
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"notebook_id\"\r\n\r\n{nb_id}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"test.txt\"\r\nContent-Type: text/plain\r\n\r\nhello world\r\n--{boundary}--\r\n"
+    );
+
+    let src_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/sources")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={boundary}"),
+                )
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        src_res.status(),
+        StatusCode::BAD_REQUEST,
+        "File upload without PSEUDOMEDUSA_URL must return 400"
+    );
+}
+
+#[tokio::test]
+async fn smoke_multipart_unsupported_file_type() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    // Set PSEUDOMEDUSA_URL so the client is "configured" but the file type is unsupported
+    unsafe {
+        std::env::set_var("PSEUDOMEDUSA_URL", "http://127.0.0.1:1");
+        std::env::set_var("PSEUDOMEDUSA_API_KEY", "test-key");
+    }
+
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // Create a notebook first
+    let nb_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/notebooks")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Unsupported Type Test"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(nb_res.status(), StatusCode::OK);
+    let nb_val = body_json(nb_res).await;
+    let nb_id = nb_val["id"].as_str().unwrap();
+
+    // POST /api/sources with an unsupported binary file -> 400 Bad Request
+    let boundary = "----TestBoundary67890";
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"notebook_id\"\r\n\r\n{nb_id}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"test.xyz\"\r\nContent-Type: application/octet-stream\r\n\r\nbinarydata\r\n--{boundary}--\r\n"
+    );
+
+    let src_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/sources")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={boundary}"),
+                )
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        src_res.status(),
+        StatusCode::BAD_REQUEST,
+        "Unsupported file type must return 400"
+    );
+
+    // Clean up env
+    unsafe {
+        std::env::remove_var("PSEUDOMEDUSA_URL");
+        std::env::remove_var("PSEUDOMEDUSA_API_KEY");
+    }
+}
