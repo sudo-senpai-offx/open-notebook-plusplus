@@ -361,11 +361,24 @@ struct MultipartField {
 /// Simple parser — handles the common case of form fields and file uploads.
 fn parse_multipart(body: &[u8], boundary: &str) -> Result<Vec<MultipartField>, String> {
     let boundary = format!("--{boundary}");
+    let closing_boundary = format!("{boundary}--");
     let body_str = String::from_utf8_lossy(body);
     let mut fields = Vec::new();
-
     let mut start = 0;
-    while let Some(pos) = body_str[start..].find(&boundary) {
+
+    while start < body_str.len() {
+        let remaining = &body_str[start..];
+
+        // Check for closing boundary --boundary--
+        if remaining.starts_with(&closing_boundary) {
+            break;
+        }
+
+        let pos = match remaining.find(&boundary) {
+            Some(p) => p,
+            None => break,
+        };
+
         let block_start = start + pos;
         let block_end = body_str[block_start..]
             .find("\r\n\r\n")
@@ -479,4 +492,30 @@ async fn persist_source(
     .map_err(|e| AppError::Internal(e.to_string()))?;
 
     Ok(Json(result))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_multipart_boundary_at_end() {
+        // Bug: when the body ends exactly at the closing boundary (no trailing
+        // data after "--boundary--"), the old code looped forever because
+        // start never advanced past the closing boundary.
+        let boundary = "TestBoundary12345";
+        let body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"notebook_id\"\r\n\r\nnb-123\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"test.txt\"\r\nContent-Type: text/plain\r\n\r\nhello world\r\n--{boundary}--"
+        );
+
+        let result = parse_multipart(body.as_bytes(), boundary);
+        assert!(result.is_ok(), "parse_multipart should not loop on trailing boundary");
+        let fields = result.unwrap();
+        assert_eq!(fields.len(), 2);
+        assert_eq!(fields[0].name.as_deref(), Some("notebook_id"));
+        assert_eq!(fields[0].data, b"nb-123");
+        assert_eq!(fields[1].name.as_deref(), Some("file"));
+        assert_eq!(fields[1].filename.as_deref(), Some("test.txt"));
+        assert_eq!(fields[1].data, b"hello world");
+    }
 }
