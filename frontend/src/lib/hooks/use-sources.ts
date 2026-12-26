@@ -10,10 +10,27 @@ import {
   UpdateSourceRequest,
   SourceResponse,
   SourceStatusResponse,
-  SourceListResponse
+  SourceListResponse,
+  SourceDetailResponse
 } from '@/lib/types/api'
 
 const NOTEBOOK_SOURCES_PAGE_SIZE = 30
+
+// ── PseudoMedusa source markers ──────────────────────────────────────────
+// Sources processed through the PseudoMedusa gateway carry a marker in
+// `processing_info`. These helpers let the UI render an ingest badge without
+// coupling to the gateway client. Graceful: returns false for any source
+// that lacks the marker (including when PseudoMedusa is unreachable).
+export const PSEUDOMEDUSA_SOURCE_MARKER = 'pseudomedusa'
+
+export function isPseudoMedusaSource(
+  source: SourceListResponse | SourceDetailResponse | null | undefined,
+): boolean {
+  if (!source) return false
+  const info = source.processing_info
+  if (!info || typeof info !== 'object') return false
+  return Object(info)[PSEUDOMEDUSA_SOURCE_MARKER] === true
+}
 
 export function useSources(notebookId?: string) {
   return useQuery({

@@ -129,6 +129,22 @@ async function fetchConfig(): Promise<AppConfig> {
         draining: data.draining ?? false, // T3 hibernate signal; old backends omit it
         features: data.features, // Feature flags from backend (/api/config)
       }
+
+      // STEP 4: PseudoMedusa gateway — graceful degradation only.
+      // Fetch health + manifests through the ON++ backend proxy; never let a
+      // unreachable gateway break config loading.
+      try {
+        const gatewayDefaults = await fetchPseudoMedusaConfig(baseUrl)
+        config = { ...config, ...gatewayDefaults }
+        if (isDev) console.log('🔧 [Config] PseudoMedusa gateway config:', gatewayDefaults)
+      } catch {
+        // Swallowed on purpose — gateway unreachable is not a config failure.
+        config = {
+          ...config,
+          pseudoMedusaGatewayUrl: process.env.NEXT_PUBLIC_PSEUDOMEDUSA_GATEWAY_URL ?? undefined,
+        }
+      }
+
       if (isDev) console.log('✅ [Config] Successfully loaded API config:', config)
       return config
     } else {
@@ -138,6 +154,63 @@ async function fetchConfig(): Promise<AppConfig> {
   } catch (error) {
     // Don't log error here - ConnectionGuard will display it with proper UI
     throw error
+  }
+}
+
+/**
+ * Fetch PseudoMedusa gateway health + capabilities manifests through the ON++
+ * backend proxy. Never throws: returns safe defaults when the gateway or
+ * proxy is unreachable.
+ *
+ * Returns:
+ *   pseudoMedusaGatewayUrl — from NEXT_PUBLIC_PSEUDOMEDUSA_GATEWAY_URL env
+ *   var, else the default gateway address.
+ *   pseudoMedusaCapabilities — which capabilities the gateway reports, or
+ *   undefined when unreachable.
+ */
+async function fetchPseudoMedusaConfig(
+  baseUrl: string,
+): Promise<{
+  pseudoMedusaGatewayUrl?: string
+  pseudoMedusaCapabilities?: Record<string, boolean>
+}> {
+  // Fallback to build-time env var, then the well-known gateway address.
+  const gatewayUrl =
+    process.env.NEXT_PUBLIC_PSEUDOMEDUSA_GATEWAY_URL ?? 'http://127.0.0.1:8080'
+
+  let capabilities: Record<string, boolean> | undefined
+
+  // Probe health + manifests in parallel through the ON++ backend proxy
+  // (/api/pseudomedusa/*). Both are auth-gated by the backend; the browser
+  // sends the stored bearer token via the same-origin /api rewrite.
+  const [healthRes, manifestsRes] = await Promise.allSettled([
+    fetch(`${baseUrl}/api/pseudomedusa/health`, { cache: 'no-store' }),
+    fetch(`${baseUrl}/api/pseudomedusa/manifests`, { cache: 'no-store' }),
+  ])
+
+  const gatewayHealthy =
+    healthRes.status === 'fulfilled' && healthRes.value.ok
+
+  if (
+    gatewayHealthy &&
+    manifestsRes.status === 'fulfilled' &&
+    manifestsRes.value.ok
+  ) {
+    try {
+      const data = await manifestsRes.value.json()
+      capabilities =
+        data.capabilities ?? (typeof data === 'object' && data !== null
+          ? (data as Record<string, boolean>)
+          : undefined)
+    } catch {
+      // Malformed manifests body — treat as unavailable.
+      capabilities = undefined
+    }
+  }
+
+  return {
+    pseudoMedusaGatewayUrl: gatewayUrl,
+    ...(capabilities ? { pseudoMedusaCapabilities: capabilities } : {}),
   }
 }
 

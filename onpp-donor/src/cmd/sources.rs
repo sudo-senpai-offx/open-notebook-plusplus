@@ -204,34 +204,113 @@ async fn create_source_inner(
     let url = request.url.clone();
     let db_path = state.db_path.0.clone();
     let pseudomedusa = state.pseudomedusa.clone();
+    let pseudomedusa_gateway = state.pseudomedusa_gateway.clone();
 
     // If URL ingestion requested and no full_text provided, fetch via PseudoMedusa
+    // Gateway first (full provider surface), sidecar as fallback.
     let (full_text, extraction_method, title, raw_text) =
         if url.as_deref().map(|u| !u.is_empty()).unwrap_or(false) && full_text.is_none() {
-            if !pseudomedusa.is_configured() {
+            // Neither gateway nor sidecar configured -> URL ingestion impossible
+            if !pseudomedusa_gateway.is_configured() && !pseudomedusa.is_configured() {
                 return Err(AppError::BadRequest(
-                    "URL ingestion requires PseudoMedusa sidecar (PSEUDOMEDUSA_URL)".into(),
+                    "URL ingestion requires PseudoMedusa (PSEUDOMEDUSA_GATEWAY_URL or PSEUDOMEDUSA_URL)".into(),
                 ));
             }
-            let ingested = pseudomedusa
-                .ingest_url(&url.as_deref().unwrap(), 100_000)
-                .await
-                .map_err(AppError::BadRequest)?;
-            (
-                Some(ingested.markdown),
-                Some("pseudomedusa-url".to_string()),
-                if title.is_empty() {
-                    Some(ingested.title)
+            // Try gateway first
+            if pseudomedusa_gateway.is_configured() {
+                let body = serde_json::json!({"url": &url.as_deref().unwrap()});
+                if let Some(value) = pseudomedusa_gateway.run_capability("web2md", &body).await {
+                    let markdown = value
+                        .get("markdown")
+                        .and_then(|md_val| md_val.as_str())
+                        .or_else(|| value.get("text").and_then(|txt_val| txt_val.as_str()))
+                        .or_else(|| value.get("content").and_then(|cnt_val| cnt_val.as_str()))
+                        .unwrap_or("")
+                        .to_string();
+                    let gateway_title = value
+                        .get("title")
+                        .and_then(|t_val| t_val.as_str())
+                        .filter(|t| !t.is_empty())
+                        .map(|t| t.to_string());
+                    let final_title = if title.is_empty() {
+                        gateway_title.or_else(|| Some(url.as_deref().unwrap().to_string()))
+                    } else {
+                        Some(title.clone())
+                    };
+                    if !markdown.is_empty() {
+                        (
+                            Some(markdown),
+                            Some("pseudomedusa-gateway-web2md".to_string()),
+                            final_title,
+                            None::<String>,
+                        )
+                    } else {
+                        (full_text.clone(), extraction_method, Some(title.clone()), raw_text)
+                    }
                 } else {
-                    Some(title)
-                },
-                None,
-            )
+                    // Gateway failed, fall through to sidecar
+                    fallback_ingest(
+                        pseudomedusa,
+                        &url.as_deref().unwrap(),
+                        Some(title.clone()),
+                        full_text.clone(),
+                    )
+                    .await
+                }
+            } else {
+                // Gateway not configured, fall through to sidecar
+                fallback_ingest(
+                    pseudomedusa,
+                    &url.as_deref().unwrap(),
+                    Some(title.clone()),
+                    full_text.clone(),
+                )
+                .await
+            }
         } else {
-            (full_text, extraction_method, Some(title), raw_text)
+            (full_text.clone(), extraction_method, Some(title.clone()), raw_text.clone())
         };
 
     persist_source(state, notebook_id, title, full_text, raw_text, extraction_method).await
+}
+
+/// Fallback: sidecar URL ingestion when gateway is unavailable.
+async fn fallback_ingest(
+    pseudomedusa: crate::pseudomedusa::PseudoMedusaClient,
+    target_url: &str,
+    title: Option<String>,
+    full_text: Option<String>,
+) -> (Option<String>, Option<String>, Option<String>, Option<String>) {
+    if !pseudomedusa.is_configured() {
+        return (
+            full_text.clone(),
+            extraction_method_from_opt(&full_text),
+            title.clone(),
+            full_text.clone(),
+        );
+    }
+    match pseudomedusa.ingest_url(target_url, 100_000).await {
+        Ok(ingested) => (
+            Some(ingested.markdown),
+            Some("pseudomedusa-url".to_string()),
+            if title.as_deref().map(|t| t.is_empty()).unwrap_or(true) {
+                Some(ingested.title)
+            } else {
+                title
+            },
+            None,
+        ),
+        Err(_) => (
+            full_text.clone(),
+            extraction_method_from_opt(&full_text),
+            title.clone(),
+            full_text.clone(),
+        ),
+    }
+}
+
+fn extraction_method_from_opt(opt: &Option<String>) -> Option<String> {
+    opt.clone()
 }
 
 /// Multipart file upload: extract file, notebook_id, title from form fields,

@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
-import { LoaderIcon, CheckCircleIcon, XCircleIcon } from 'lucide-react'
+import { LoaderIcon, CheckCircleIcon, XCircleIcon, Circle } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { WizardContainer, WizardStep } from '@/components/ui/wizard-container'
 import { SourceTypeStep, parseAndValidateUrls } from './steps/SourceTypeStep'
 import { NotebooksStep } from './steps/NotebooksStep'
@@ -22,7 +23,10 @@ import { ProcessingStep } from './steps/ProcessingStep'
 import { useNotebooks } from '@/lib/hooks/use-notebooks'
 import { useTransformations } from '@/lib/hooks/use-transformations'
 import { useCreateSource } from '@/lib/hooks/use-sources'
+import { isPseudoMedusaSource } from '@/lib/hooks/use-sources'
+import { usePseudoMedusaManifests } from '@/lib/hooks/use-pseudomedusa'
 import { useSettings } from '@/lib/hooks/use-settings'
+import { isFeatureEnabled } from '@/lib/features'
 import { CreateSourceRequest } from '@/lib/types/api'
 import { sitesApi } from '@/lib/api/sites'
 import { QUERY_KEYS } from '@/lib/api/query-client'
@@ -125,7 +129,18 @@ export function AddSourceDialog({
   const { data: notebooks = [], isLoading: notebooksLoading } = useNotebooks()
   const { data: transformations = [], isLoading: transformationsLoading } = useTransformations()
   const { data: settings } = useSettings()
+  const { data: manifests } = usePseudoMedusaManifests()
   const queryClient = useQueryClient()
+
+  // PseudoMedusa URL ingest is advertised when the `web2md` capability is
+  // reported by the gateway and the feature flag is on. Shown as a badge in
+  // the URL ingest step; degrades silently when the gateway is unreachable.
+  const pseudoMedusaIngestAvailable = useMemo(
+    () =>
+      isFeatureEnabled('web2md') &&
+      Boolean(manifests?.capabilities?.web2md),
+    [manifests],
+  )
 
   // Form setup
   const {
@@ -636,6 +651,16 @@ export function AddSourceDialog({
               />
             )}
           </WizardContainer>
+
+          {/* PseudoMedusa URL ingest availability badge */}
+          {pseudoMedusaIngestAvailable && (
+            <div className="px-6 py-2 text-xs">
+              <Badge variant="secondary" className="flex items-center gap-1.5">
+                <Circle className="h-3 w-3" />
+                {t('sources.pseudoMedusaUrlIngestBadge')}
+              </Badge>
+            </div>
+          )}
 
           {/* Navigation */}
           <div className="flex justify-between items-center px-6 py-4 border-t border-border">

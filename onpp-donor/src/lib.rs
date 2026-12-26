@@ -102,6 +102,7 @@ pub mod cmd;
 pub mod crypto;
 pub mod db;
 pub mod pseudomedusa;
+pub mod pseudomedusa_gateway;
 pub mod providers;
 pub mod state;
 
@@ -110,7 +111,7 @@ pub use state::AppState;
 /// Build the Axum application with all middleware (CORS + bearer auth).
 /// Used by both main.rs (production server) and tests/api_smoke.rs (integration tests).
 pub fn build_app(state: state::AppState) -> axum::Router {
-    use axum::http::{header, HeaderValue, Method};
+    use axum::http::{header, HeaderName, HeaderValue, Method};
     use tower_http::cors::CorsLayer;
 
     let allowed_origins_raw = std::env::var("ALLOWED_ORIGINS")
@@ -134,6 +135,8 @@ pub fn build_app(state: state::AppState) -> axum::Router {
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
             header::ACCEPT,
+            HeaderName::from_static("x-medusa-token"),
+            HeaderName::from_static("x-request-id"),
         ]);
 
     cmd::build_router(state)

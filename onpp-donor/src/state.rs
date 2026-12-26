@@ -22,6 +22,10 @@ pub struct AppState {
     /// PseudoMedusa sidecar client — capability discovery, embeddings, URL ingestion.
     /// Reads PSEUDOMEDUSA_URL / PSEUDOMEDUSA_API_KEY from env at startup.
     pub pseudomedusa: crate::pseudomedusa::PseudoMedusaClient,
+    /// PseudoMedusa gateway client — URL ingest, embeddings, OCR, STT, and
+    /// future capabilities via the PseudoMedusa gateway (127.0.0.1:8080).
+    /// Reads PSEUDOMEDUSA_GATEWAY_URL / PSEUDOMEDUSA_GATEWAY_API_KEY from env.
+    pub pseudomedusa_gateway: crate::pseudomedusa_gateway::PseudoMedusaGatewayClient,
 }
 
 impl AppState {
@@ -467,6 +471,7 @@ impl AppState {
             crypto,
             live_keys,
             pseudomedusa: crate::pseudomedusa::PseudoMedusaClient::from_env(),
+            pseudomedusa_gateway: crate::pseudomedusa_gateway::PseudoMedusaGatewayClient::from_env(),
         })
     }
 }
@@ -479,6 +484,7 @@ impl Clone for AppState {
             crypto: self.crypto.clone(),
             live_keys: Arc::clone(&self.live_keys),
             pseudomedusa: self.pseudomedusa.clone(),
+            pseudomedusa_gateway: self.pseudomedusa_gateway.clone(),
         }
     }
 }

@@ -25,6 +25,9 @@ export interface AppConfig {
   dbStatus?: "online" | "offline"
   draining?: boolean
   features?: Record<string, boolean>
+  // PseudoMedusa gateway integration
+  pseudoMedusaGatewayUrl?: string
+  pseudoMedusaCapabilities?: Record<string, boolean>
 }
 
 /**

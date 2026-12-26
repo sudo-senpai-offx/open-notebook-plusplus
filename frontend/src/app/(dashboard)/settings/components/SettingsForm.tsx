@@ -18,8 +18,10 @@ import {
   ProviderHealth,
 } from '@/lib/types/api'
 import { useCallback, useEffect, useState } from 'react'
-import { ChevronUp, ChevronDown, RefreshCw, Key, ShieldAlert, AlertCircle } from 'lucide-react'
+import { ChevronUp, ChevronDown, RefreshCw, Key, ShieldAlert, AlertCircle, Wifi } from 'lucide-react'
 import { useTranslation } from '@/lib/hooks/use-translation'
+import { usePseudoMedusaHealth, usePseudoMedusaManifests } from '@/lib/hooks/use-pseudomedusa'
+import { isFeatureEnabled } from '@/lib/features'
 
 const SECTION_0 = 'section0'
 const SECTION_1 = 'section1'
@@ -800,7 +802,69 @@ function Section4({ settings, registerChange }: {
           />
         </CardContent>
       </Card>
+
+      {/* PseudoMedusa Gateway capabilities badge (feature-gated) */}
+      {isFeatureEnabled('web2md') && (
+        <Card className="space-y-4">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Wifi className="h-5 w-5" />
+              {t('catPseudoMedusa')}
+            </CardTitle>
+            <CardDescription>{t('catPseudoMedusaDesc')}</CardDescription>
+          </CardHeader>
+          <PseudoMedusaBadgeCard />
+        </Card>
+      )}
     </div>
+  )
+}
+
+function PseudoMedusaBadgeCard() {
+  const { t } = useTranslation()
+  const health = usePseudoMedusaHealth()
+  const manifests = usePseudoMedusaManifests()
+
+  const capabilityNames: string[] = []
+  const caps = manifests?.data?.capabilities
+  if (caps) {
+    for (const key of Object.keys(caps)) {
+      if (caps[key] === true) capabilityNames.push(key)
+    }
+  }
+
+  return (
+    <CardContent className="space-y-3">
+      <div className="flex items-center gap-3">
+        <Badge
+          variant={health.data?.ok ? 'default' : 'secondary'}
+          className="text-xs px-3"
+        >
+          {health.data?.ok
+            ? t('pseudoMedusa.gatewayOnline')
+            : t('pseudoMedusa.gatewayOffline')}
+        </Badge>
+        <span className="text-xs text-muted-foreground font-mono">
+          {health.data?.status ?? '-'}
+        </span>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {capabilityNames.length === 0 ? (
+          <span className="text-xs text-muted-foreground">
+            {t('pseudoMedusa.noCapabilities')}
+          </span>
+        ) : (
+          capabilityNames.map(([name]) => (
+            <Badge key={name} variant="outline" className="text-xs">
+              {String(name).replace(/_/g, ' ').replace(/\b\w/g, (c) =>
+                c.toUpperCase(),
+              )}
+            </Badge>
+          ))
+        )}
+      </div>
+    </CardContent>
   )
 }
 

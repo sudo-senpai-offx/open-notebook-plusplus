@@ -17,6 +17,13 @@ export type ExperimentalFeature =
   | 'storytelling'
   | 'style_scorer'
   | 'social_accounts'
+  // PseudoMedusa gateway-powered capabilities
+  | 'ocr_extract'
+  | 'media_transcribe'
+  | 'image_optimize'
+  | 'pdf_split'
+  | 'web2md'
+  | 'client_wasm_tools'
 
 const ENV_EXPERIMENTAL =
   process.env.NEXT_PUBLIC_ENABLE_EXPERIMENTAL_FEATURES === 'true' ||

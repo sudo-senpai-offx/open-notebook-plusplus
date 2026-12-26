@@ -28,7 +28,7 @@ static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 /// Well-known gateway address and bearer token (ground truth for this sprint).
 const GATEWAY_URL: &str = "http://127.0.0.1:8080";
-const GATEWAY_TOKEN: &str = "5c4ea4c608966f8c69a577d1d4e7f8262c9607959cea6e4d";
+const GATEWAY_TOKEN: &str = "194d8def1630d232cd5dc88c68e9554178901a599e3262f9";
 /// Closed local port: nothing listens, so the gateway client times out fast.
 const DEAD_URL: &str = "http://127.0.0.1:59999";
 
@@ -250,20 +250,21 @@ async fn test_pseudomedusa_gateway_manifests() {
 }
 
 #[tokio::test]
-async fn test_cors_preflight_allows_3000() {
+async fn test_cors_preflight_allows_8502() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (_dir, _db, app) = setup_test_env(Some("pass"));
 
     // OPTIONS preflight from the frontend origin is allowed (CORS preflight is
     // always let through by the auth middleware and answered by the CORS
-    // layer — no bearer token needed).
+    // layer — no bearer token needed). Port 8502 is the default frontend dev
+    // port; port 3000 was intentionally removed from the CORS allowlist.
     let res = app
         .clone()
         .oneshot(
             Request::builder()
                 .method(Method::OPTIONS)
                 .uri("/api/pseudomedusa/health")
-                .header("Origin", "http://localhost:3000")
+                .header("Origin", "http://localhost:8502")
                 .header("Access-Control-Request-Method", "GET")
                 .header("Access-Control-Request-Headers", "authorization,content-type")
                 .body(Body::empty())
@@ -274,7 +275,7 @@ async fn test_cors_preflight_allows_3000() {
 
     assert_eq!(
         res.headers().get("access-control-allow-origin").unwrap(),
-        "http://localhost:3000"
+        "http://localhost:8502"
     );
     assert!(
         res.headers().get("access-control-allow-methods").is_some(),

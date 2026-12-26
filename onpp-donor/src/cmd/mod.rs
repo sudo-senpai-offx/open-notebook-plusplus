@@ -76,6 +76,7 @@ mod system;
 mod notebooks;
 mod quotas;
 mod notes;
+mod pseudomedusa_gateway;
 
 /// Build the Axum router with all routes and shared state.
 pub fn build_router(state: AppState) -> Router {
@@ -175,6 +176,21 @@ pub fn build_router(state: AppState) -> Router {
 
         // ── Attachments ──────────────────────────────────────────────
         .route("/api/attachments/upload", post(attachments::upload_attachment))
+
+        // ── PseudoMedusa Gateway ─────────────────────────────────────
+        .route("/api/pseudomedusa/health", get(pseudomedusa_gateway::gateway_health))
+        .route(
+            "/api/pseudomedusa/manifests",
+            get(pseudomedusa_gateway::gateway_manifests),
+        )
+        .route(
+            "/api/pseudomedusa/run/{capability}",
+            post(pseudomedusa_gateway::gateway_run),
+        )
+        .route(
+            "/api/pseudomedusa/pipeline",
+            post(pseudomedusa_gateway::gateway_pipeline),
+        )
 
         .with_state(state)
 }

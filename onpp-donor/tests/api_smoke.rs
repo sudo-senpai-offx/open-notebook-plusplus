@@ -408,10 +408,13 @@ async fn smoke_pseudomedusa_graceful_fallback_when_unreachable() {
 #[tokio::test]
 async fn smoke_url_ingest_requires_pseudomedusa() {
     let _guard = ENV_LOCK.lock().unwrap();
-    // Ensure PSEUDOMEDUSA_URL is NOT set -> URL ingestion must return 400
+    // Ensure PSEUDOMEDUSA_URL and PSEUDOMEDUSA_GATEWAY_URL are NOT set ->
+    // URL ingestion must return 400 (no PseudoMedusa backend available)
     unsafe {
         std::env::remove_var("PSEUDOMEDUSA_URL");
         std::env::remove_var("PSEUDOMEDUSA_API_KEY");
+        std::env::remove_var("PSEUDOMEDUSA_GATEWAY_URL");
+        std::env::remove_var("PSEUDOMEDUSA_GATEWAY_API_KEY");
     }
 
     let (_dir, _db, app) = setup_test_env(Some("pass"), None);
