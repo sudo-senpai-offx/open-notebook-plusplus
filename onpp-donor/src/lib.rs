@@ -115,7 +115,7 @@ pub fn build_app(state: state::AppState) -> axum::Router {
     use tower_http::cors::CorsLayer;
 
     let allowed_origins_raw = std::env::var("ALLOWED_ORIGINS")
-        .unwrap_or_else(|_| "http://localhost:8502,http://127.0.0.1:8502".to_string());
+        .unwrap_or_else(|_| "http://localhost:8502,http://127.0.0.1:8502,http://localhost:3000,http://127.0.0.1:3000".to_string());
 
     let allowed_origins: Vec<HeaderValue> = allowed_origins_raw
         .split(',')
