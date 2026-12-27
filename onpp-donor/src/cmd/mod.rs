@@ -35,12 +35,16 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 pub async fn bearer_auth_middleware(req: Request, next: Next) -> Result<Response, StatusCode> {
     let path = req.uri().path();
 
-    // Always allow CORS preflight and public status endpoints
-    if req.method() == Method::OPTIONS
-        || path == "/api/health"
-        || path == "/api/config"
-        || path == "/api/auth/status"
-    {
+    // Always allow CORS preflight and public endpoints.
+    // Public shell paths (/, /sw.js, /manifest.webmanifest, /icons/*, /_next/*)
+    // must load without auth so the PWA service worker can register.
+    let is_public = matches!(
+        path,
+        "/" | "/index.html" | "/manifest.webmanifest" | "/sw.js" | "/favicon.ico"
+            | "/api/health" | "/api/config" | "/api/auth/status" | "/api/providers"
+    ) || path.starts_with("/icons/") || path.starts_with("/_next/");
+
+    if req.method() == Method::OPTIONS || is_public {
         return Ok(next.run(req).await);
     }
 
