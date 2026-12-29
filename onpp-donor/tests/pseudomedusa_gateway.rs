@@ -32,6 +32,22 @@ const GATEWAY_TOKEN: &str = "194d8def1630d232cd5dc88c68e9554178901a599e3262f9";
 /// Closed local port: nothing listens, so the gateway client times out fast.
 const DEAD_URL: &str = "http://127.0.0.1:59999";
 
+/// Returns `true` if the PseudoMedusa gateway appears reachable on port 8080.
+/// Used to skip gateway-dependent integration tests when the sidecar isn't running.
+fn gateway_reachable() -> bool {
+    std::net::TcpStream::connect("127.0.0.1:8080").is_ok()
+}
+
+/// Skips the test if the PseudoMedusa gateway is not running.
+macro_rules! skip_unless_gateway {
+    () => {
+        if !gateway_reachable() {
+            eprintln!("skipping: PseudoMedusa gateway not reachable at {}", GATEWAY_URL);
+            return;
+        }
+    };
+}
+
 fn setup_test_env(password: Option<&str>) -> (TempDir, DbPath, axum::Router) {
     match password {
         Some(p) => unsafe { std::env::set_var("OPEN_NOTEBOOK_PASSWORD", p) },
@@ -72,6 +88,7 @@ async fn post_json(app: &axum::Router, path: &str, body: &Value) -> axum::respon
 #[tokio::test]
 async fn test_pseudomedusa_gateway_health_when_running() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    skip_unless_gateway!();
     unsafe {
         std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", GATEWAY_URL);
         std::env::set_var("PSEUDOMEDUSA_GATEWAY_API_KEY", GATEWAY_TOKEN);
@@ -147,6 +164,7 @@ async fn test_pseudomedusa_gateway_health_when_stopped() {
 #[tokio::test]
 async fn test_pseudomedusa_gateway_run_capability() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    skip_unless_gateway!();
     unsafe {
         std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", GATEWAY_URL);
         std::env::set_var("PSEUDOMEDUSA_GATEWAY_API_KEY", GATEWAY_TOKEN);
@@ -173,6 +191,7 @@ async fn test_pseudomedusa_gateway_run_capability() {
 #[tokio::test]
 async fn test_pseudomedusa_gateway_pipeline() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    skip_unless_gateway!();
     unsafe {
         std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", GATEWAY_URL);
         std::env::set_var("PSEUDOMEDUSA_GATEWAY_API_KEY", GATEWAY_TOKEN);
@@ -212,6 +231,7 @@ async fn test_pseudomedusa_gateway_pipeline() {
 #[tokio::test]
 async fn test_pseudomedusa_gateway_manifests() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    skip_unless_gateway!();
     unsafe {
         std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", GATEWAY_URL);
         std::env::set_var("PSEUDOMEDUSA_GATEWAY_API_KEY", GATEWAY_TOKEN);

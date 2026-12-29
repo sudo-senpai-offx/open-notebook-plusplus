@@ -1,6 +1,6 @@
 [package]
 name = "onpp-donor"
-version = "0.1.0"
+version = "1.2.3"
 edition = "2024"
 description = "ON++ Donor Fullstack — Rust + Axum + rusqlite + SQLite + React (single binary, 3GB SDM439 optimized)"
 

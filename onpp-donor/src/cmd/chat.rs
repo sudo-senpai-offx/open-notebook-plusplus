@@ -409,7 +409,8 @@ pub async fn execute_chat(
                     .and_then(|c| c.get("content"))
                     .and_then(|c| c.as_str())
                     .or_else(|| pg_result.get("content").and_then(|c| c.as_str()))
-                    .map(|s| s.to_string());
+                    .map(|s| s.to_string())
+                    .filter(|s| !s.trim().is_empty());
                 if let Some(text) = content {
                     send_result = Some(ProviderSendResult {
                         ok: true,

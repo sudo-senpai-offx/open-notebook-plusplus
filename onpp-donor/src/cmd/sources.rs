@@ -7,6 +7,7 @@ use axum::{
     Json,
 };
 use axum::body::to_bytes;
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use crate::db::{box_param, execute, new_id, now_iso, query_map, query_row, Source, DbPath, MinifluxInboxItem};
 use crate::state::AppState;
 use crate::AppError;
@@ -374,9 +375,12 @@ async fn create_source_multipart(
     let mime = mime_type.as_deref().unwrap_or("application/octet-stream");
 
     let pseudomedusa = state.pseudomedusa.clone();
-    if !pseudomedusa.is_configured() {
+    let pseudomedusa_gateway = state.pseudomedusa_gateway.clone();
+
+    // Neither gateway nor sidecar configured → no ingestion path available.
+    if !pseudomedusa_gateway.is_configured() && !pseudomedusa.is_configured() {
         return Err(AppError::BadRequest(
-            "File ingestion requires PseudoMedusa sidecar (PSEUDOMEDUSA_URL)".into(),
+            "File ingestion requires PseudoMedusa (PSEUDOMEDUSA_GATEWAY_URL or PSEUDOMEDUSA_URL)".into(),
         ));
     }
 
@@ -396,17 +400,60 @@ async fn create_source_multipart(
             .map_err(AppError::BadRequest)?;
         (Some(ingested.markdown), Some("pseudomedusa-doc".to_string()))
     } else if is_image {
-        let ocr_result = pseudomedusa
-            .ocr_image(bytes, fname, mime)
-            .await
-            .map_err(AppError::BadRequest)?;
-        (Some(ocr_result.text), Some("pseudomedusa-ocr".to_string()))
+        // Try gateway OCR first, fall back to sidecar
+        let ocr_text = if pseudomedusa_gateway.is_configured() {
+            let body = serde_json::json!({
+                "filename": fname,
+                "mime_type": mime,
+                "data": B64.encode(bytes.clone()),
+            });
+            pseudomedusa_gateway.run_capability("ocr", &body).await
+                .and_then(|value| value.get("text")
+                    .and_then(|t| t.as_str())
+                    .or_else(|| value.get("content").and_then(|c| c.as_str()))
+                    .map(|s| s.to_string()))
+                .filter(|s| !s.is_empty())
+        } else {
+            None
+        };
+        match ocr_text {
+            Some(text) => (Some(text), Some("pseudomedusa-gateway-ocr".to_string())),
+            None => {
+                let ocr_result = pseudomedusa
+                    .ocr_image(bytes, fname, mime)
+                    .await
+                    .map_err(AppError::BadRequest)?;
+                (Some(ocr_result.text), Some("pseudomedusa-ocr".to_string()))
+            }
+        }
     } else if is_audio {
-        let stt_result = pseudomedusa
-            .stt_audio(bytes, fname, mime)
-            .await
-            .map_err(AppError::BadRequest)?;
-        (Some(stt_result.transcript), Some("pseudomedusa-stt".to_string()))
+        // Try gateway STT first, fall back to sidecar
+        let stt_text = if pseudomedusa_gateway.is_configured() {
+            let body = serde_json::json!({
+                "filename": fname,
+                "mime_type": mime,
+                "data": B64.encode(bytes.clone()),
+            });
+            pseudomedusa_gateway.run_capability("stt", &body).await
+                .and_then(|value| value.get("transcript")
+                    .and_then(|t| t.as_str())
+                    .or_else(|| value.get("text").and_then(|t| t.as_str()))
+                    .or_else(|| value.get("content").and_then(|c| c.as_str()))
+                    .map(|s| s.to_string()))
+                .filter(|s| !s.is_empty())
+        } else {
+            None
+        };
+        match stt_text {
+            Some(text) => (Some(text), Some("pseudomedusa-gateway-stt".to_string())),
+            None => {
+                let stt_result = pseudomedusa
+                    .stt_audio(bytes, fname, mime)
+                    .await
+                    .map_err(AppError::BadRequest)?;
+                (Some(stt_result.transcript), Some("pseudomedusa-stt".to_string()))
+            }
+        }
     } else {
         return Err(AppError::BadRequest(format!(
             "unsupported file type: {mime} ({fname})"
@@ -436,41 +483,61 @@ struct MultipartField {
     data: Vec<u8>,
 }
 
+/// Find a byte pattern in a haystack, returning the byte offset.
+/// Returns None if needle is empty or longer than haystack.
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return None;
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+/// Strip trailing CRLF pairs from a byte slice.
+fn strip_trailing_crlf(data: &[u8]) -> &[u8] {
+    let mut end = data.len();
+    while end >= 2 && &data[end - 2..end] == b"\r\n" {
+        end -= 2;
+    }
+    &data[..end]
+}
+
 /// Parse a multipart/form-data body into fields.
 /// Simple parser — handles the common case of form fields and file uploads.
+/// Byte-safe: works on &[u8] directly instead of String::from_utf8_lossy,
+/// so PNG/PDF/WAV binary payloads are not corrupted by UTF-8 replacement.
 fn parse_multipart(body: &[u8], boundary: &str) -> Result<Vec<MultipartField>, String> {
-    let boundary = format!("--{boundary}");
-    let closing_boundary = format!("{boundary}--");
-    let body_str = String::from_utf8_lossy(body);
+    let boundary_str = format!("--{boundary}");
+    let boundary = boundary_str.clone().into_bytes();
+    let closing_boundary = format!("{boundary_str}--").into_bytes();
     let mut fields = Vec::new();
     let mut start = 0;
 
-    while start < body_str.len() {
-        let remaining = &body_str[start..];
+    while start < body.len() {
+        let remaining = &body[start..];
 
         // Check for closing boundary --boundary--
         if remaining.starts_with(&closing_boundary) {
             break;
         }
 
-        let pos = match remaining.find(&boundary) {
+        let pos = match find_bytes(remaining, &boundary) {
             Some(p) => p,
             None => break,
         };
 
         let block_start = start + pos;
-        let block_end = body_str[block_start..]
-            .find("\r\n\r\n")
+        let block_end = find_bytes(&body[block_start..], b"\r\n\r\n")
             .map(|e| block_start + e + 4)
             .unwrap_or(block_start);
 
-        // Parse headers
-        let header_section = &body_str[block_start..block_end];
+        // Parse headers (ASCII text — safe to lossy-convert)
+        let header_section = &body[block_start..block_end];
+        let header_str = String::from_utf8_lossy(header_section);
         let mut name: Option<String> = None;
         let mut filename: Option<String> = None;
         let mut content_type: Option<String> = None;
 
-        for line in header_section.lines().skip(1) {
+        for line in header_str.lines().skip(1) {
             // skip the boundary line itself
             if line.starts_with("Content-Disposition:") {
                 for part in line.split(';') {
@@ -488,15 +555,12 @@ fn parse_multipart(body: &[u8], boundary: &str) -> Result<Vec<MultipartField>, S
 
         // Find the end of this part (next boundary or end of body)
         let data_start = block_end;
-        let next_boundary = body_str[data_start..].find(&boundary);
-        let data_end = match next_boundary {
-            Some(offset) => data_start + offset,
-            None => body_str.len(),
-        };
+        let next_boundary = find_bytes(&body[data_start..], &boundary);
+        let data_end = next_boundary.map(|o| data_start + o).unwrap_or(body.len());
 
-        let data_raw = &body_str[data_start..data_end];
-        // Strip trailing \r\n
-        let data = data_raw.trim_end_matches("\r\n").as_bytes().to_vec();
+        let data_raw = &body[data_start..data_end];
+        // Strip trailing \r\n (byte-safe)
+        let data = strip_trailing_crlf(data_raw).to_vec();
 
         fields.push(MultipartField {
             name,
