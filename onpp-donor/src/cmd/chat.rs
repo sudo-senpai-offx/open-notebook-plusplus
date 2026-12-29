@@ -39,6 +39,7 @@ pub struct ExecuteChatResponse {
     pub model_name: Option<String>,
     pub reasoning: Option<String>,
     pub local_fallback_used: bool,
+    pub keyless_cloud_fallback_used: bool,
     pub cloud_exhausted: bool,
     pub fallback_notification: Option<serde_json::Value>,
     pub sources_cited: Vec<String>,
@@ -384,9 +385,53 @@ pub async fn execute_chat(
         cloud_exhausted = true;
     }
 
-    // Phase 2b: Local fallback (Ollama)
-    let mut local_fallback_used = false;
+    // Phase 2b: PseudoMedusa gateway — keyless cloud fallback (Kilo)
+    let mut pg_fallback_used = false;
+    let mut keyless_cloud_fallback_used = false;
     let mut fallback_notification: Option<serde_json::Value> = None;
+    if send_result.is_none() {
+        let grounded_prompt = build_grounded_prompt(&message, &context);
+        let pg = state.pseudomedusa_gateway.clone();
+        if pg.is_configured() {
+            let pg_body = serde_json::json!({
+                "model": "kilo-auto/free",
+                "messages": [{"role": "user", "content": grounded_prompt}],
+                "stream": false,
+                "max_tokens": 1024,
+            });
+            if let Some(pg_result) = pg.run_capability("ai.complete", &pg_body).await {
+                // Kilo returns OpenAI-compatible JSON: {"choices":[{"message":{"content":"..."}}]}
+                // Other providers may return {"type":"text","content":"..."}
+                let content = pg_result
+                    .get("choices")
+                    .and_then(|c| c.get(0))
+                    .and_then(|c| c.get("message"))
+                    .and_then(|c| c.get("content"))
+                    .and_then(|c| c.as_str())
+                    .or_else(|| pg_result.get("content").and_then(|c| c.as_str()))
+                    .map(|s| s.to_string());
+                if let Some(text) = content {
+                    send_result = Some(ProviderSendResult {
+                        ok: true,
+                        response: Some(text),
+                        thinking: None,
+                        error: None,
+                        used_provider: Some("kilo-free".to_string()),
+                        model: Some("kilo-auto/free".to_string()),
+                    });
+                    pg_fallback_used = true;
+                    fallback_notification = Some(serde_json::json!({
+                        "type": "keyless_cloud_fallback",
+                        "message": "All configured cloud providers unavailable. Using keyless Kilo AI Gateway.",
+                        "actions": ["continue_kilo", "check_cloud_providers", "open_settings"]
+                    }));
+                }
+            }
+        }
+    }
+
+    // Phase 2c: Local fallback (Ollama)
+    let mut local_fallback_used = false;
 
     if send_result.is_none() && allow_local {
         let feature_allow_local = flags
@@ -418,6 +463,9 @@ pub async fn execute_chat(
             }
         }
     }
+
+    // Combine fallback flags: either PseudoMedusa gateway (keyless cloud) or Ollama was used
+    keyless_cloud_fallback_used = pg_fallback_used;
 
     let send_result = send_result.ok_or_else(|| AppError::ProviderUnavailable("All providers unavailable".to_string()))?;
     if !send_result.ok {
@@ -510,6 +558,7 @@ pub async fn execute_chat(
         model_name: used_model_name,
         reasoning: thinking_text,
         local_fallback_used,
+        keyless_cloud_fallback_used,
         cloud_exhausted,
         fallback_notification,
         sources_cited,
