@@ -50,8 +50,8 @@ pub fn schedule_review(
     let fsrs = fsrs();
     let desired_retention = desired_retention.unwrap_or(0.9);
 
-    let (prev_memory, nth) = match previous_state {
-        Some((stability, difficulty, state, _elapsed_days)) => {
+    let (prev_memory, nth, elapsed_days) = match previous_state {
+        Some((stability, difficulty, state, elapsed_days)) => {
             let memory = MemoryState {
                 stability: stability as f32,
                 difficulty: difficulty as f32,
@@ -63,7 +63,7 @@ pub fn schedule_review(
                 "review" => 2,
                 _ => 1,
             };
-            (Some(memory), nth)
+            (Some(memory), nth, elapsed_days.max(0.0))
         }
         None => (
             Some(MemoryState {
@@ -72,11 +72,12 @@ pub fn schedule_review(
                 stability_fast: 0.0,
             }),
             0,
+            0.0,
         ),
     };
 
     let next_states = fsrs
-        .next_states_with_elapsed_days(prev_memory, desired_retention, 0.0)
+        .next_states_with_elapsed_days(prev_memory, desired_retention, elapsed_days as f32)
         .expect("FSRS next_states should succeed");
 
     let item_state = match rating {
@@ -120,8 +121,8 @@ pub fn preview_states(
     let fsrs = fsrs();
     let desired_retention = desired_retention.unwrap_or(0.9);
 
-    let (prev_memory, _) = match previous_state {
-        Some((stability, difficulty, state, _elapsed_days)) => {
+    let (prev_memory, _, elapsed_days) = match previous_state {
+        Some((stability, difficulty, state, elapsed_days)) => {
             let memory = MemoryState {
                 stability: stability as f32,
                 difficulty: difficulty as f32,
@@ -133,7 +134,7 @@ pub fn preview_states(
                 "review" => 2,
                 _ => 1,
             };
-            (Some(memory), 0)
+            (Some(memory), 0, elapsed_days.max(0.0))
         }
         None => (
             Some(MemoryState {
@@ -142,11 +143,12 @@ pub fn preview_states(
                 stability_fast: 0.0,
             }),
             0,
+            0.0,
         ),
     };
 
     let next_states = fsrs
-        .next_states_with_elapsed_days(prev_memory, desired_retention, 0.0)
+        .next_states_with_elapsed_days(prev_memory, desired_retention, elapsed_days as f32)
         .expect("FSRS next_states should succeed");
 
     vec![
@@ -283,5 +285,65 @@ mod tests {
         let easy = previews.iter().find(|(r, _)| *r == 4).unwrap().1.clone();
         let again = previews.iter().find(|(r, _)| *r == 1).unwrap().1.clone();
         assert!(easy.interval_days >= again.interval_days);
+    }
+
+    #[test]
+    fn fsrs_hard_transition_is_between_again_and_good() {
+        // Build an established card in review state
+        let mut state = schedule_review(None, 3, Some(0.9));
+        state = schedule_review(
+            Some((state.stability, state.difficulty, state.state.clone(), state.interval_days as f64)),
+            3,
+            Some(0.9),
+        );
+        assert!(state.state == "review");
+
+        // Hard vs Again: Hard should have a longer interval and fewer lapses
+        let hard = schedule_review(
+            Some((state.stability, state.difficulty, state.state.clone(), state.interval_days as f64)),
+            2,
+            Some(0.9),
+        );
+        let again = schedule_review(
+            Some((state.stability, state.difficulty, state.state.clone(), state.interval_days as f64)),
+            1,
+            Some(0.9),
+        );
+        assert_eq!(hard.lapses, 0);
+        assert_eq!(again.lapses, 1);
+        assert!(hard.interval_days >= again.interval_days);
+
+        // Hard vs Good: Hard should have a shorter interval than Good
+        let good = schedule_review(
+            Some((state.stability, state.difficulty, state.state.clone(), state.interval_days as f64)),
+            3,
+            Some(0.9),
+        );
+        assert!(hard.interval_days <= good.interval_days);
+    }
+
+    #[test]
+    fn fsrs_easy_multiplies_in_review_state() {
+        // Build an established card in review state with two Good reviews
+        let mut state = schedule_review(None, 3, Some(0.9));
+        state = schedule_review(
+            Some((state.stability, state.difficulty, state.state.clone(), state.interval_days as f64)),
+            3,
+            Some(0.9),
+        );
+        assert!(state.state == "review");
+
+        // Good vs Easy on a review card: Easy should extend much further
+        let good = schedule_review(
+            Some((state.stability, state.difficulty, state.state.clone(), state.interval_days as f64)),
+            3,
+            Some(0.9),
+        );
+        let easy = schedule_review(
+            Some((state.stability, state.difficulty, state.state.clone(), state.interval_days as f64)),
+            4,
+            Some(0.9),
+        );
+        assert!(easy.interval_days > good.interval_days);
     }
 }

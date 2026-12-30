@@ -44,3 +44,12 @@ existed between two non-empty ones.
 routes, with a contract test (`smoke_openapi_spec_parses_and_lists_routes`)
 that verifies the schema parses, is OpenAPI 3.x, documents ≥30 paths, and
 spot-checks core routes and multi-method routes.
+
+## /openapi.json not proxied through frontend — v1.4.0
+
+No frontend code calls `/openapi.json`. The Next.js proxy only rewrites
+`/api/*` to the backend (`next.config.ts` rewrites), so
+`/openapi.json` is only reachable directly on the backend port (5055),
+not through the frontend (8502/3000). External tooling can read the spec
+from the backend directly; the frontend never fetches it. If a future UI
+needs it, add `/openapi.json` to the Next.js rewrite rules.
