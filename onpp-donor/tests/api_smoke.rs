@@ -1956,4 +1956,47 @@ async fn smoke_study_dashboard() {
         1,
         "streak_days should be 1 after one review today"
     );
+
+    // 5 reviews today must NOT increment streak to 5 — streak counts
+    // distinct calendar days, not review count. All 5 are today = 1 day.
+    for _ in 0..4 {
+        let review_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/flashcards/{}/review", card_id))
+                    .header(header::AUTHORIZATION, "Bearer top-secret-token")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"rating":3}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(review_res.status(), StatusCode::OK);
+    }
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/study/dashboard")
+                .header(header::AUTHORIZATION, "Bearer top-secret-token")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let value: Value = body_json(res).await;
+    assert_eq!(
+        value["reviewed_today"].as_i64().unwrap(),
+        5,
+        "reviewed_today should be 5 after five reviews today"
+    );
+    assert_eq!(
+        value["streak_days"].as_i64().unwrap(),
+        1,
+        "streak_days should still be 1 after five reviews today (one distinct day)"
+    );
 }

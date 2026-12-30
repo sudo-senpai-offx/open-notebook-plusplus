@@ -29,8 +29,6 @@ pub async fn study_dashboard(
     let result = tokio::task::spawn_blocking(move || -> Result<StudyDashboardResponse, String> {
         let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
         let now = chrono::Utc::now().to_rfc3339();
-        let today = NaiveDate::parse_from_str(&now[..10], "%Y-%m-%d")
-            .map_err(|e| e.to_string())?;
         let today_str = now[..10].to_string();
 
         // Due cards: state in (new, learning, relearning) OR next_review_date <= now
@@ -77,16 +75,23 @@ pub async fn study_dashboard(
             )?;
 
             let mut streak: i32 = 0;
-            let mut expected = today;
+            let mut expected: Option<NaiveDate> = None;
             for d in dates {
                 let Ok(review_date) = NaiveDate::parse_from_str(&d, "%Y-%m-%d") else {
                     break;
                 };
-                if review_date == expected {
-                    streak += 1;
-                    expected = expected.pred_opt().unwrap_or(expected);
-                } else {
-                    break;
+                match expected {
+                    None => {
+                        // Most recent review date starts the streak (Duolingo-style:
+                        // reviewing yesterday keeps the streak alive even before today's first review).
+                        streak = 1;
+                        expected = Some(review_date.pred_opt().unwrap_or(review_date));
+                    }
+                    Some(exp) if review_date == exp => {
+                        streak += 1;
+                        expected = Some(exp.pred_opt().unwrap_or(exp));
+                    }
+                    _ => break,
                 }
             }
             streak
