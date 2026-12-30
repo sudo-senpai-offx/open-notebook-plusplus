@@ -1798,7 +1798,18 @@ export const ptBR = {
     "lapses": "Lapses (7d)",
     "median": "Median per card",
     "streak": "Day streak",
-    "focus": "Focus (7d)"
+    "focus": "Focus (7d)",
+    "dueToday": "Due Today",
+    "newCards": "New Cards",
+    "reviewedToday": "Reviewed Today",
+    "streakDays": "Streak Days",
+    "quickActions": "Quick Actions",
+    "reviewDue": "Review Due Cards",
+    "startNew": "Start New Cards",
+    "todayTitle": "Today's Review",
+    "todayDesc": "Cards due for review today",
+    "todayCard": "Today's Review",
+    "todayEmpty": "No cards due today. Great job!"
   },
   "setupBanner": {
     "encryptionRequired": "Chave de criptografia não configurada",

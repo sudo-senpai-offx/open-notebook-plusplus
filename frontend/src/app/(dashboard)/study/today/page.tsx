@@ -1,0 +1,37 @@
+'use client'
+
+import { AppShell } from '@/components/layout/AppShell'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useTranslation } from '@/lib/hooks/use-translation'
+
+export default function StudyTodayPage() {
+  const { t } = useTranslation()
+
+  return (
+    <AppShell>
+      <div className="flex-1">
+        <div className="p-6 space-y-6">
+          <div>
+            <h1 className="font-display text-2xl font-bold tracking-tight">
+              {t('study.todayTitle')}
+            </h1>
+            <p className="text-muted-foreground mt-1">
+              {t('study.todayDesc')}
+            </p>
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>{t('study.todayCard')}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-muted-foreground">
+                {t('study.todayEmpty')}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </AppShell>
+  )
+}

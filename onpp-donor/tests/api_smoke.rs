@@ -1830,3 +1830,42 @@ async fn smoke_openapi_spec_parses_and_lists_routes() {
     assert!(paths["/api/transformations/{id}"].get("put").is_some());
     assert!(paths["/api/transformations/{id}"].get("delete").is_some());
 }
+
+#[tokio::test]
+async fn smoke_study_dashboard() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("top-secret-token"), None);
+
+    // /api/study/dashboard is public -> 200 without auth
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/study/dashboard")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        res.status(),
+        StatusCode::OK,
+        "expected 200 for /api/study/dashboard"
+    );
+
+    // Body should be valid JSON with all four dashboard fields
+    let value: Value = body_json(res).await;
+    assert!(value.get("due").is_some(), "missing 'due' field");
+    assert!(value.get("new").is_some(), "missing 'new' field");
+    assert!(value.get("reviewed_today").is_some(), "missing 'reviewed_today' field");
+    assert!(value.get("streak_days").is_some(), "missing 'streak_days' field");
+
+    // Values should be non-negative integers
+    for key in ["due", "new", "reviewed_today", "streak_days"] {
+        assert!(
+            value[key].is_number(),
+            "field '{key}' should be a number"
+        );
+        assert!(value[key].as_i64().unwrap() >= 0, "field '{key}' should be >= 0");
+    }
+}

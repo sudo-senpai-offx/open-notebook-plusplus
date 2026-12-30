@@ -42,6 +42,7 @@ pub async fn bearer_auth_middleware(req: Request, next: Next) -> Result<Response
         path,
         "/" | "/index.html" | "/manifest.webmanifest" | "/sw.js" | "/favicon.ico"
             | "/api/health" | "/api/config" | "/api/auth/status" | "/api/providers"
+            | "/api/study/dashboard"
             | "/openapi.json"
     ) || path.starts_with("/icons/") || path.starts_with("/_next/");
 
@@ -95,6 +96,7 @@ mod providers;
 mod sources;
 mod settings;
 mod flashcards;
+mod study;
 mod attachments;
 mod system;
 mod notebooks;
@@ -221,6 +223,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/flashcards/generate", post(flashcards::generate_flashcards))
         .route("/api/flashcards/{id}/review", post(flashcards::review_flashcard))
         .route("/api/flashcards/due", get(flashcards::due_flashcards))
+        .route("/api/study/dashboard", get(study::study_dashboard))
 
         // ── Attachments ──────────────────────────────────────────────
         .route("/api/attachments/upload", post(attachments::upload_attachment))

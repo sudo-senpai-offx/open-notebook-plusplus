@@ -2226,7 +2226,7 @@ export const jaJP = {
   "sttProviderBrowser": "浏览器Web语音（客户端）",
   "sttProviderPlaceholder": "选择STT提供商",
   "sttProviderWhisperCpp": "whisper.cpp（本地，设备端）",
-  "study": {
+    "study": {
     "desc": "到期数、保留率、连续天数和专注时间。",
     "due": "即将到期",
     "focus": "专注（7天）",
@@ -2235,7 +2235,18 @@ export const jaJP = {
     "median": "每张卡片中位数",
     "streak": "连续天数",
     "title": "学习",
-    "today": "今天已复习"
+    "today": "今天已复习",
+    "dueToday": "Due Today",
+    "newCards": "New Cards",
+    "reviewedToday": "Reviewed Today",
+    "streakDays": "Streak Days",
+    "quickActions": "Quick Actions",
+    "reviewDue": "Review Due Cards",
+    "startNew": "Start New Cards",
+    "todayTitle": "Today's Review",
+    "todayDesc": "Cards due for review today",
+    "todayCard": "Today's Review",
+    "todayEmpty": "No cards due today. Great job!"
   },
   "tabAdvanced": "高级",
   "tabBrowserAi": "浏览器AI",
