@@ -1666,3 +1666,71 @@ async fn smoke_miniflux_inbox_crud() {
         std::env::remove_var("OPEN_NOTEBOOK_PASSWORD");
     }
 }
+
+#[tokio::test]
+async fn smoke_openapi_spec_parses_and_lists_routes() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // /openapi.json must be public
+    let req = Request::builder()
+        .uri("/openapi.json")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "/openapi.json must be public"
+    );
+
+    let body = http_body_util::BodyExt::collect(resp.into_body())
+        .await
+        .unwrap()
+        .to_bytes();
+    let spec: serde_json::Value =
+        serde_json::from_slice(&body).expect("openapi.json must parse as JSON");
+
+    let version = spec
+        .get("openapi")
+        .and_then(|v| v.as_str())
+        .expect("openapi field missing");
+    assert!(
+        version.starts_with("3."),
+        "OpenAPI must be 3.x, got {}",
+        version
+    );
+
+    let paths = spec
+        .get("paths")
+        .and_then(|v| v.as_object())
+        .expect("paths object missing");
+    assert!(
+        paths.len() >= 30,
+        "spec documents {} paths, expected >=30",
+        paths.len()
+    );
+
+    // Spot-check core routes are documented
+    for route in &[
+        "/api/health",
+        "/api/chat/execute",
+        "/api/sources",
+        "/api/notebooks",
+        "/api/transformations",
+        "/api/episode-profiles",
+        "/api/settings",
+        "/api/pseudomedusa/run/{capability}",
+    ] {
+        assert!(
+            paths.contains_key(*route),
+            "spec must document {}",
+            route
+        );
+    }
+
+    // Spot-check methods on multi-method routes
+    assert!(paths["/api/chat/execute"].get("post").is_some());
+    assert!(paths["/api/transformations/{id}"].get("put").is_some());
+    assert!(paths["/api/transformations/{id}"].get("delete").is_some());
+}

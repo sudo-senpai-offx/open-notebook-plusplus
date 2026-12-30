@@ -1,0 +1,518 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "ON++ Donor API",
+    "version": "1.3.0",
+    "description": "Local-first study tool backend. All routes require Bearer auth (OPEN_NOTEBOOK_PASSWORD) except public status endpoints."
+  },
+  "servers": [
+    {"url": "http://127.0.0.1:5055", "description": "Local server"}
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "OPEN_NOTEBOOK_PASSWORD as Bearer token. Enforced when OPEN_NOTEBOOK_REQUIRE_AUTH=true or a password is set."
+      }
+    }
+  },
+  "security": [{"bearerAuth": []}],
+  "paths": {
+    "/openapi.json": {
+      "get": {
+        "summary": "This OpenAPI spec",
+        "security": [],
+        "responses": {
+          "200": {"description": "OpenAPI 3.x JSON"}
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "summary": "Health check",
+        "security": [],
+        "responses": {
+          "200": {"description": "Healthy"},
+          "503": {"description": "Database unreachable"}
+        }
+      }
+    },
+    "/api/config": {
+      "get": {
+        "summary": "Runtime feature flags",
+        "security": [],
+        "responses": {
+          "200": {"description": "Feature flags"}
+        }
+      }
+    },
+    "/api/auth/status": {
+      "get": {
+        "summary": "Whether auth is configured",
+        "security": [],
+        "responses": {
+          "200": {"description": "Auth status"}
+        }
+      }
+    },
+    "/api/providers": {
+      "get": {
+        "summary": "Available provider IDs",
+        "security": [],
+        "responses": {
+          "200": {"description": "Provider list"}
+        }
+      }
+    },
+    "/api/providers/status": {
+      "get": {
+        "summary": "Provider configuration status",
+        "responses": {
+          "200": {"description": "Status"}
+        }
+      }
+    },
+    "/api/providers/circuit-breakers": {
+      "get": {
+        "summary": "Circuit breaker states",
+        "responses": {
+          "200": {"description": "Breaker states"}
+        }
+      }
+    },
+    "/api/providers/circuit-breakers/{provider_id}/reset": {
+      "post": {
+        "summary": "Reset circuit breaker",
+        "responses": {
+          "200": {"description": "Reset"}
+        }
+      }
+    },
+    "/api/system/probe-internet": {
+      "get": {
+        "summary": "Neutral connectivity probe (example.com, 1.1.1.1)",
+        "responses": {
+          "200": {"description": "Probe result"}
+        }
+      }
+    },
+    "/api/credentials/status": {
+      "get": {
+        "summary": "Credential configuration status (no secrets)",
+        "responses": {
+          "200": {"description": "Status"}
+        }
+      }
+    },
+    "/api/credentials/env-status": {
+      "get": {
+        "summary": "Env var credential presence",
+        "responses": {
+          "200": {"description": "Presence map"}
+        }
+      }
+    },
+    "/api/recently-viewed": {
+      "get": {
+        "summary": "Recently viewed items",
+        "responses": {
+          "200": {"description": "Items"}
+        }
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "summary": "Runtime settings (secrets as *_configured flags)",
+        "responses": {
+          "200": {"description": "Settings"}
+        }
+      }
+    },
+    "/api/settings/processing-flags": {
+      "get": {
+        "summary": "Get processing flags",
+        "responses": {
+          "200": {"description": "Flags"}
+        }
+      },
+      "put": {
+        "summary": "Update processing flags",
+        "responses": {
+          "200": {"description": "Updated"}
+        }
+      }
+    },
+    "/api/transformations": {
+      "get": {
+        "summary": "List transformations",
+        "responses": {
+          "200": {"description": "List"}
+        }
+      },
+      "post": {
+        "summary": "Create transformation",
+        "responses": {
+          "200": {"description": "Created"},
+          "400": {"description": "Validation error"}
+        }
+      }
+    },
+    "/api/transformations/{id}": {
+      "get": {
+        "summary": "Get transformation",
+        "responses": {
+          "200": {"description": "Transformation"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update transformation",
+        "responses": {
+          "200": {"description": "Updated"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "delete": {
+        "summary": "Delete transformation",
+        "responses": {
+          "200": {"description": "Deleted"},
+          "404": {"description": "Not found"}
+        }
+      }
+    },
+    "/api/episode-profiles": {
+      "get": {
+        "summary": "List episode profiles",
+        "responses": {
+          "200": {"description": "List"}
+        }
+      },
+      "post": {
+        "summary": "Create episode profile",
+        "responses": {
+          "200": {"description": "Created"},
+          "400": {"description": "Validation error"}
+        }
+      }
+    },
+    "/api/episode-profiles/{id}": {
+      "get": {
+        "summary": "Get episode profile",
+        "responses": {
+          "200": {"description": "Profile"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update episode profile",
+        "responses": {
+          "200": {"description": "Updated"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "delete": {
+        "summary": "Delete episode profile",
+        "responses": {
+          "200": {"description": "Deleted"},
+          "404": {"description": "Not found"}
+        }
+      }
+    },
+    "/api/services/quota": {
+      "get": {
+        "summary": "Quota status",
+        "responses": {
+          "200": {"description": "Quota status"}
+        }
+      }
+    },
+    "/api/services/quota/{provider}": {
+      "put": {
+        "summary": "Set quota limit",
+        "responses": {
+          "200": {"description": "Updated"}
+        }
+      }
+    },
+    "/api/notes": {
+      "get": {
+        "summary": "List notes",
+        "responses": {
+          "200": {"description": "List"}
+        }
+      },
+      "post": {
+        "summary": "Create note",
+        "responses": {
+          "200": {"description": "Created"}
+        }
+      }
+    },
+    "/api/notes/{note_id}": {
+      "get": {
+        "summary": "Get note",
+        "responses": {
+          "200": {"description": "Note"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update note",
+        "responses": {
+          "200": {"description": "Updated"}
+        }
+      },
+      "delete": {
+        "summary": "Delete note",
+        "responses": {
+          "200": {"description": "Deleted"}
+        }
+      }
+    },
+    "/api/sessions/{session_id}/series": {
+      "get": {
+        "summary": "Session series metadata",
+        "responses": {
+          "200": {"description": "Series"}
+        }
+      }
+    },
+    "/api/sessions/{session_id}/counters": {
+      "get": {
+        "summary": "Session counters",
+        "responses": {
+          "200": {"description": "Counters"}
+        }
+      }
+    },
+    "/api/flashcards": {
+      "get": {
+        "summary": "List flashcards",
+        "responses": {
+          "200": {"description": "List"}
+        }
+      },
+      "post": {
+        "summary": "Create flashcard",
+        "responses": {
+          "200": {"description": "Created"}
+        }
+      }
+    },
+    "/api/flashcards/{card_id}": {
+      "get": {
+        "summary": "Get flashcard",
+        "responses": {
+          "200": {"description": "Flashcard"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update flashcard",
+        "responses": {
+          "200": {"description": "Updated"}
+        }
+      },
+      "delete": {
+        "summary": "Delete flashcard",
+        "responses": {
+          "200": {"description": "Deleted"}
+        }
+      }
+    },
+    "/api/flashcards/generate": {
+      "post": {
+        "summary": "Generate flashcards from source",
+        "responses": {
+          "200": {"description": "Generated"}
+        }
+      }
+    },
+    "/api/chat/sessions": {
+      "get": {
+        "summary": "List sessions for notebook",
+        "responses": {
+          "200": {"description": "List"}
+        }
+      },
+      "post": {
+        "summary": "Create session",
+        "responses": {
+          "200": {"description": "Created"}
+        }
+      }
+    },
+    "/api/chat/sessions/{id}": {
+      "get": {
+        "summary": "Get session with messages and persisted citations",
+        "responses": {
+          "200": {"description": "Session"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update session title/model_override",
+        "responses": {
+          "200": {"description": "Updated"}
+        }
+      },
+      "delete": {
+        "summary": "Delete session and turns",
+        "responses": {
+          "200": {"description": "Deleted"}
+        }
+      }
+    },
+    "/api/chat/context": {
+      "post": {
+        "summary": "Build grounded chat context",
+        "responses": {
+          "200": {"description": "Context"}
+        }
+      }
+    },
+    "/api/chat/execute": {
+      "post": {
+        "summary": "Execute chat with fallback chain: cloud → Kilo gateway → Ollama → 503",
+        "responses": {
+          "200": {"description": "Response with citations"},
+          "503": {"description": "All providers unavailable"}
+        }
+      }
+    },
+    "/api/sources": {
+      "get": {
+        "summary": "List sources",
+        "responses": {
+          "200": {"description": "List"}
+        }
+      },
+      "post": {
+        "summary": "Create source (JSON or multipart upload)",
+        "responses": {
+          "200": {"description": "Created"}
+        }
+      }
+    },
+    "/api/sources/{source_id}": {
+      "get": {
+        "summary": "Get source",
+        "responses": {
+          "200": {"description": "Source"},
+          "404": {"description": "Not found"}
+        }
+      }
+    },
+    "/api/sources/inbox/miniflux": {
+      "get": {
+        "summary": "List miniflux inbox items",
+        "responses": {
+          "200": {"description": "List"}
+        }
+      },
+      "post": {
+        "summary": "Create miniflux inbox item",
+        "responses": {
+          "200": {"description": "Created"}
+        }
+      }
+    },
+    "/api/sources/inbox/miniflux/{id}": {
+      "get": {
+        "summary": "Get miniflux inbox item",
+        "responses": {
+          "200": {"description": "Item"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update miniflux inbox item",
+        "responses": {
+          "200": {"description": "Updated"}
+        }
+      },
+      "delete": {
+        "summary": "Delete miniflux inbox item",
+        "responses": {
+          "200": {"description": "Deleted"}
+        }
+      }
+    },
+    "/api/notebooks": {
+      "get": {
+        "summary": "List notebooks",
+        "responses": {
+          "200": {"description": "List"}
+        }
+      },
+      "post": {
+        "summary": "Create notebook",
+        "responses": {
+          "200": {"description": "Created"}
+        }
+      }
+    },
+    "/api/notebooks/{id}": {
+      "get": {
+        "summary": "Get notebook",
+        "responses": {
+          "200": {"description": "Notebook"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update notebook",
+        "responses": {
+          "200": {"description": "Updated"}
+        }
+      },
+      "delete": {
+        "summary": "Delete notebook",
+        "responses": {
+          "200": {"description": "Deleted"}
+        }
+      }
+    },
+    "/api/attachments/upload": {
+      "post": {
+        "summary": "Upload attachment (multipart/form-data)",
+        "responses": {
+          "200": {"description": "Uploaded"}
+        }
+      }
+    },
+    "/api/pseudomedusa/health": {
+      "get": {
+        "summary": "PseudoMedusa gateway health",
+        "responses": {
+          "200": {"description": "Gateway status"}
+        }
+      }
+    },
+    "/api/pseudomedusa/manifests": {
+      "get": {
+        "summary": "Gateway capability manifests",
+        "responses": {
+          "200": {"description": "Manifests"}
+        }
+      }
+    },
+    "/api/pseudomedusa/run/{capability}": {
+      "post": {
+        "summary": "Run gateway capability",
+        "responses": {
+          "200": {"description": "Capability result"}
+        }
+      }
+    },
+    "/api/pseudomedusa/pipeline": {
+      "post": {
+        "summary": "Run gateway pipeline",
+        "responses": {
+          "200": {"description": "Pipeline result"}
+        }
+      }
+    }
+  }
+}

@@ -42,6 +42,7 @@ pub async fn bearer_auth_middleware(req: Request, next: Next) -> Result<Response
         path,
         "/" | "/index.html" | "/manifest.webmanifest" | "/sw.js" | "/favicon.ico"
             | "/api/health" | "/api/config" | "/api/auth/status" | "/api/providers"
+            | "/openapi.json"
     ) || path.starts_with("/icons/") || path.starts_with("/_next/");
 
     if req.method() == Method::OPTIONS || is_public {
@@ -81,6 +82,13 @@ pub async fn bearer_auth_middleware(req: Request, next: Next) -> Result<Response
     }
 }
 
+/// Serve the embedded OpenAPI spec. Public — it's a discovery document
+/// (routes + metadata only, no secrets).
+async fn serve_openapi() -> impl axum::response::IntoResponse {
+    let spec = include_str!("../../openapi.json");
+    ([(axum::http::header::CONTENT_TYPE, "application/json")], spec)
+}
+
 mod chat;
 
 mod providers;
@@ -105,6 +113,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/credentials/status", get(system::credentials_status))
         .route("/api/credentials/env-status", get(system::credentials_env_status))
         .route("/api/recently-viewed", get(system::recently_viewed))
+        .route("/openapi.json", get(serve_openapi))
         .route("/api/settings", get(system::settings_get))
         .route("/api/transformations", get(system::transformations_list))
         .route(
