@@ -7,14 +7,12 @@ vi.mock('@/lib/api/review', () => ({
   reviewApi: {
     due: vi.fn(),
     grade: vi.fn(),
-    undo: vi.fn(),
     retention: vi.fn(),
   },
 }))
 
 const mockDue = vi.mocked(reviewApi.due)
 const mockGrade = vi.mocked(reviewApi.grade)
-const mockUndo = vi.mocked(reviewApi.undo)
 
 const card = {
   id: 'flashcard:1',
@@ -33,7 +31,6 @@ describe('ReviewQueue', () => {
     vi.clearAllMocks()
     mockDue.mockResolvedValue([card])
     mockGrade.mockResolvedValue({ id: 'flashcard:1', due: 'later' })
-    mockUndo.mockResolvedValue({ id: 'flashcard:1', due: 'later', state: 'learning', restored_from: 'review_history:xyz' })
   })
 
   it('shows the prompt, reveals, then grades', async () => {
@@ -70,28 +67,6 @@ describe('ReviewQueue', () => {
     await screen.findByText('Paris')
     fireEvent.keyDown(window, { code: 'Space', key: ' ' }) // grade Good
     await waitFor(() => expect(mockGrade).toHaveBeenCalledWith('flashcard:1', 'good', expect.any(Number)))
-  })
-
-  it('Z undoes last grade', async () => {
-    render(<ReviewQueue />)
-    await screen.findByText('Capital of France?')
-    fireEvent.keyDown(window, { code: 'Space', key: ' ' }) // reveal
-    await screen.findByText('Paris')
-    fireEvent.keyDown(window, { code: 'Space', key: ' ' }) // grade Good
-    await waitFor(() => expect(mockGrade).toHaveBeenCalled())
-    fireEvent.keyDown(window, { code: 'KeyZ', key: 'z' }) // undo
-    await waitFor(() => expect(mockUndo).toHaveBeenCalledWith('flashcard:1'))
-  })
-
-  it('Z undoes last grade', async () => {
-    render(<ReviewQueue />)
-    await screen.findByText('Capital of France?')
-    fireEvent.keyDown(window, { code: 'Space', key: ' ' }) // reveal
-    await screen.findByText('Paris')
-    fireEvent.keyDown(window, { code: 'Space', key: ' ' }) // grade Good
-    await waitFor(() => expect(mockGrade).toHaveBeenCalled())
-    fireEvent.keyDown(window, { code: 'KeyZ', key: 'z' }) // undo
-    await waitFor(() => expect(mockUndo).toHaveBeenCalledWith('flashcard:1'))
   })
 
   it.each([

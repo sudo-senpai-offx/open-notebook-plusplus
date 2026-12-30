@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { useTranslation } from '@/lib/hooks/use-translation'
@@ -27,6 +27,10 @@ const KEY_TO_RATING: Record<string, ReviewRating> = {
   Digit2: 'hard',
   Digit3: 'good',
   Digit4: 'easy',
+  Numpad1: 'again',
+  Numpad2: 'hard',
+  Numpad3: 'good',
+  Numpad4: 'easy',
 }
 
 function prompt(card: DueCard): string {
@@ -51,9 +55,7 @@ export function ReviewQueue({
   const [graded, setGraded] = useState(0)
   const [loading, setLoading] = useState(true)
   const [shownAt, setShownAt] = useState<number>(0)
-  const [savedNoteId, setSavedNoteId] = useState<string | null>(null)
-  // Stack of card IDs graded this session, most recent last. Z pops the top.
-  const undoStack = useRef<string[]>([])
+  const [grading, setGrading] = useState(false)
 
   const refresh = useCallback(async () => {
     setLoading(true)
@@ -64,7 +66,6 @@ export function ReviewQueue({
       setCards(due)
       setIndex(0)
       setRevealed(false)
-      undoStack.current = []
     } finally {
       setLoading(false)
     }
@@ -79,68 +80,84 @@ export function ReviewQueue({
   }, [cards, index])
 
   const handleGrade = useCallback(async (rating: ReviewRating) => {
+    if (grading) return
     const card = cards[index]
     if (!card) return
     const durationMs = Date.now() - shownAt
-    await reviewApi.grade(card.id, rating, durationMs)
-    undoStack.current.push(card.id)
-    setGraded(g => g + 1)
-    setRevealed(false)
-    setIndex(i => i + 1)
-  }, [cards, index, shownAt])
+    setGrading(true)
+    try {
+      await reviewApi.grade(card.id, rating, durationMs)
+      setGraded(g => g + 1)
+      setRevealed(false)
+      setIndex(i => i + 1)
+    } catch (err) {
+      const error = err as {
+        response?: { data?: { detail?: string } }
+        message?: string
+      }
+      toast.error(
+        getApiErrorMessage(
+          error.response?.data?.detail || error.message,
+          (key) => t(key),
+          'common.error',
+        ),
+      )
+    } finally {
+      setGrading(false)
+    }
+  }, [cards, index, shownAt, grading, t, toast])
 
   const card = cards[index]
 
   const handleSaveNote = useCallback(async () => {
-    if (!card || !card.id || !card.notebook_id || !card.front) {
+    if (!card || !card.id || !card.notebook_id) {
       toast.error(t('review.saveNoteError'))
       return
     }
     try {
-      const noteContent = `Review card: ${card.front}\n\nAnswer: ${card.back ?? ''}\n\nTags: ${card.tags.join(', ')}\n\nSource card: ${card.id}`
+      const front = prompt(card)
+      const back = answer(card)
+      const noteContent = `Review card: ${front}\n\nAnswer: ${back}\n\nTags: ${(
+        card.tags ?? []
+      ).join(', ')}\n\nSource card: ${card.id}`
       await notesApi.create({
-        title: `Review: ${card.front.slice(0, 60)}${card.front.length > 60 ? '...' : ''}`,
+        title: `Review: ${front.slice(0, 60)}${front.length > 60 ? '...' : ''}`,
         content: noteContent,
         notebook_id: card.notebook_id,
         note_type: 'human',
       })
-      setSavedNoteId(card.id)
       toast.success(t('review.savedNote'))
     } catch (err) {
-      const error = err as { response?: { data?: { detail?: string } }, message?: string }
-      toast.error(getApiErrorMessage(error.response?.data?.detail || error.message, (key) => t(key), 'common.error'))
+      const error = err as {
+        response?: { data?: { detail?: string } }
+        message?: string
+      }
+      toast.error(
+        getApiErrorMessage(
+          error.response?.data?.detail || error.message,
+          (key) => t(key),
+          'common.error',
+        ),
+      )
     }
-  }, [card, toast])
-
-  const handleUndo = useCallback(async () => {
-    const cardId = undoStack.current.pop()
-    if (!cardId) return
-    try {
-      await reviewApi.undo(cardId)
-    } catch {
-      // If undo fails, put the card back on the stack so the user can retry.
-      undoStack.current.push(cardId)
-      return
-    }
-    // Restore to unrevealed state so the user re-thinks before re-rating.
-    setRevealed(false)
-    // Reset timer so the next grade's duration_ms isn't polluted by
-    // time spent before the undo.
-    setShownAt(Date.now())
-    // Show the same card again (Anki single-cursor model).
-    setIndex(i => (i > 0 ? i - 1 : 0))
-  }, [])
+  }, [card, toast, t])
 
   const onKeyDown = useCallback((e: KeyboardEvent) => {
-    // Never intercept typing in inputs, textareas, or contenteditable elements.
+    // Never intercept typing in inputs, textareas, contenteditable elements,
+    // or buttons (Space on a button triggers its default click).
     const target = e.target as HTMLElement
     if (
       target.tagName === 'INPUT' ||
       target.tagName === 'TEXTAREA' ||
+      target.tagName === 'BUTTON' ||
       target.isContentEditable
     ) {
       return
     }
+
+    // Ignore modifier keys so Cmd+Space (Spotlight), Ctrl+1 (browser tabs),
+    // etc. don't accidentally grade a card.
+    if (e.metaKey || e.ctrlKey || e.altKey) return
 
     if (e.code === 'Space') {
       e.preventDefault()
@@ -152,18 +169,12 @@ export function ReviewQueue({
       return
     }
 
-    if (e.code === 'KeyZ') {
-      e.preventDefault()
-      void handleUndo()
-      return
-    }
-
     const rating = KEY_TO_RATING[e.code]
     if (rating) {
       e.preventDefault()
       void handleGrade(rating)
     }
-  }, [revealed, handleGrade, handleUndo])
+  }, [revealed, handleGrade, t])
 
   useEffect(() => {
     window.addEventListener('keydown', onKeyDown)
@@ -190,12 +201,13 @@ export function ReviewQueue({
               <>
                 <p className="border-t pt-4 text-lg font-medium">{answer(card)}</p>
                 <div className="flex flex-wrap gap-2">
-                  {GRADES.map(g => (
+                  {GRADES.map((g) => (
                     <Button
                       key={g}
                       size="sm"
                       variant={g === 'good' ? 'default' : 'outline'}
                       onClick={() => void handleGrade(g)}
+                      disabled={grading}
                     >
                       {t(GRADE_KEYS[g])}
                     </Button>
