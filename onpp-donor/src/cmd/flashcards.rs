@@ -9,6 +9,7 @@ use crate::providers::ProviderSendResult;
 use crate::AppError;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use chrono::Utc;
 
 #[derive(Deserialize)]
 pub struct GenerateFlashcardsRequest {
@@ -303,6 +304,49 @@ pub struct ReviewFlashcardRequest {
     pub rating: u32,
 }
 
+/// FSRS settings read from runtime_settings.
+#[derive(Debug, Clone, Default)]
+pub struct FsrsSettings {
+    pub desired_retention: f32,
+    pub new_cards_per_day: i32,
+}
+
+/// Read FSRS scheduling parameters from runtime_settings.
+/// Returns defaults if the row or columns are missing.
+fn read_fsrs_settings(conn: &rusqlite::Connection) -> Result<FsrsSettings, String> {
+    let settings: Option<serde_json::Value> = query_row(
+        conn,
+        "SELECT fsrs_desired_retention, fsrs_new_cards_per_day, fsrs_leech_threshold
+         FROM runtime_settings
+         WHERE id = 'open_notebook:runtime_settings'",
+        vec![],
+        |row| {
+            Ok(serde_json::json!({
+                "desired_retention": row.get::<_, Option<f64>>(0).unwrap_or(None),
+                "new_cards_per_day": row.get::<_, Option<i32>>(1).unwrap_or(None),
+                "leech_threshold": row.get::<_, Option<i32>>(2).unwrap_or(None),
+            }))
+        },
+    )?;
+
+    let s = settings.ok_or_else(|| "runtime_settings row not found".to_string())?;
+
+    let desired_retention = s
+        .get("desired_retention")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.90) as f32;
+    let new_cards_per_day = s
+        .get("new_cards_per_day")
+        .and_then(|v| v.as_i64())
+        .map(|v| v as i32)
+        .unwrap_or(20);
+
+    Ok(FsrsSettings {
+        desired_retention,
+        new_cards_per_day,
+    })
+}
+
 /// Query parameters for fetching due flashcards.
 #[derive(Deserialize)]
 pub struct DueFlashcardsRequest {
@@ -324,7 +368,20 @@ fn flashcard_from_row(row: &rusqlite::Row<'_>) -> Result<FlashcardResponse, Stri
         source_id: row.get(6).map_err(|e| e.to_string())?,
         notebook_id: row.get(7).map_err(|e| e.to_string())?,
         status: row.get(8).map_err(|e| e.to_string())?,
-        needs_review: row.get::<_, i32>(9).map_err(|e| e.to_string())? != 0,
+        // needs_review is computed from state + next_review_date, not trusted
+        // from the DB column, because the stored value can go stale.
+        // A card needs review if it's overdue (next_review_date <= now) or
+        // brand new (next_review_date is None and state is "new").
+        needs_review: {
+            let next_review_date: Option<String> =
+                row.get::<_, Option<String>>(12).map_err(|e| e.to_string())?;
+            let state: String = row.get(14).map_err(|e| e.to_string())?;
+            let now = Utc::now().to_rfc3339();
+            match next_review_date {
+                Some(ref nr_date) => nr_date <= &now,
+                None => matches!(state.as_str(), "new"),
+            }
+        },
         stability: row.get::<_, f64>(10).map_err(|e| e.to_string())?,
         difficulty: row.get::<_, f64>(11).map_err(|e| e.to_string())?,
         next_review_date: row.get::<_, Option<String>>(12).map_err(|e| e.to_string())?,
@@ -574,6 +631,9 @@ pub async fn review_flashcard(
     let result = tokio::task::spawn_blocking(move || -> Result<FlashcardResponse, String> {
         let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
 
+        // Read FSRS settings from runtime_settings
+        let fsrs_settings = read_fsrs_settings(&conn)?;
+
         // Fetch current card state
         let card: FlashcardResponse = match query_row(
             &conn,
@@ -606,7 +666,7 @@ pub async fn review_flashcard(
             card.state.clone(),
             elapsed_days.max(0.0),
         ));
-        let review = schedule_review(prev_state, rating, None);
+        let review = schedule_review(prev_state, rating, Some(fsrs_settings.desired_retention));
 
         let now = now_iso();
 
@@ -666,12 +726,17 @@ pub async fn due_flashcards(
     Query(params): Query<DueFlashcardsRequest>,
 ) -> crate::AppResult<Json<Vec<FlashcardResponse>>> {
     let notebook_id = params.notebook_id.clone();
-    let limit = params.limit.unwrap_or(50);
+    let requested_limit = params.limit.unwrap_or(50);
     let db_path = state.db_path.0.clone();
     let now = now_iso();
 
     let result = tokio::task::spawn_blocking(move || -> Result<Vec<FlashcardResponse>, String> {
         let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+
+        // Cap the due-card limit at fsrs_new_cards_per_day from settings.
+        let fsrs_settings = read_fsrs_settings(&conn)?;
+        let limit = requested_limit.min(fsrs_settings.new_cards_per_day).max(1);
+
         let flashcards: Vec<FlashcardResponse> = query_map(
             &conn,
             "SELECT id, front, back, cloze_text, hint, tags, source_id, notebook_id,
