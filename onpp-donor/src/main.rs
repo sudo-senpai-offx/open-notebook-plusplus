@@ -110,7 +110,17 @@ async fn main() -> Result<()> {
     let addr: SocketAddr = bind_addr.parse().map_err(|e| anyhow::anyhow!("Invalid bind address: {e}"))?;
     // ── Startup security check ──
     let password = std::env::var("OPEN_NOTEBOOK_PASSWORD").unwrap_or_default();
+    let require_auth = std::env::var("OPEN_NOTEBOOK_REQUIRE_AUTH")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
     let binds_loopback = addr.ip().is_loopback();
+    if require_auth && password.trim().is_empty() {
+        warn!("═══════════════════════════════════════════════════════════════════════");
+        warn!("SECURITY WARNING: OPEN_NOTEBOOK_REQUIRE_AUTH=true but");
+        warn!("OPEN_NOTEBOOK_PASSWORD is unset — ALL requests will receive 401.");
+        warn!("Set OPEN_NOTEBOOK_PASSWORD in .env or unset OPEN_NOTEBOOK_REQUIRE_AUTH.");
+        warn!("═══════════════════════════════════════════════════════════════════════");
+    }
     if password.trim().is_empty() && !binds_loopback {
         warn!("═══════════════════════════════════════════════════════════════════════");
         warn!("SECURITY WARNING: OPEN_NOTEBOOK_PASSWORD is unset and server is bound");

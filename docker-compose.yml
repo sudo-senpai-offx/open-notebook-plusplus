@@ -6,6 +6,9 @@ services:
     ports:
       - "127.0.0.1:5055:5055"
     environment:
+      # OPEN_NOTEBOOK_REQUIRE_AUTH=true: require Bearer token on all routes.
+      # If OPEN_NOTEBOOK_PASSWORD is unset, every request 401s. Set it in .env.
+      # false/unset: password-based behavior (password set → auth, unset → dev mode).
       - OPEN_NOTEBOOK_ENCRYPTION_KEY=${OPEN_NOTEBOOK_ENCRYPTION_KEY}
       - OPEN_NOTEBOOK_PASSWORD=${OPEN_NOTEBOOK_PASSWORD}
       - ONPP_DB_PATH=/data/onpp.db
@@ -22,7 +25,7 @@ services:
   ollama:
     image: ollama/ollama:latest
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama-data:/root/.ollama
     restart: unless-stopped

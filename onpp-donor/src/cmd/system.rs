@@ -70,9 +70,8 @@ pub async fn probe_internet(
         .map_err(|e| AppError::Internal(e.to_string()))?;
 
     let targets = [
-        "https://chat.deepseek.com",
-        "https://www.google.com",
-        "https://duck.ai",
+        "https://example.com",
+        "https://1.1.1.1",
     ];
 
     let mut reachable = 0;
