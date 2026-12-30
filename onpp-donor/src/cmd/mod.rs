@@ -48,10 +48,22 @@ pub async fn bearer_auth_middleware(req: Request, next: Next) -> Result<Response
         return Ok(next.run(req).await);
     }
 
+    let require_auth = std::env::var("OPEN_NOTEBOOK_REQUIRE_AUTH")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+
+    if !require_auth {
+        let expected = std::env::var("OPEN_NOTEBOOK_PASSWORD").unwrap_or_default();
+        if expected.trim().is_empty() {
+            // Dev mode (unauthenticated): let everything through
+            return Ok(next.run(req).await);
+        }
+    }
+
     let expected = std::env::var("OPEN_NOTEBOOK_PASSWORD").unwrap_or_default();
     if expected.trim().is_empty() {
-        // Dev mode (unauthenticated): let everything through
-        return Ok(next.run(req).await);
+        // Auth required but no password configured — fail closed
+        return Err(StatusCode::UNAUTHORIZED);
     }
 
     let auth_header = req
