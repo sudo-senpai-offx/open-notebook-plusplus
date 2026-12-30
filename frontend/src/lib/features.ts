@@ -13,10 +13,7 @@
 
 export type ExperimentalFeature =
   | 'courses'
-  | 'podcasts'
-  | 'storytelling'
-  | 'style_scorer'
-  | 'social_accounts'
+  | 'training'
   // PseudoMedusa gateway-powered capabilities
   | 'ocr_extract'
   | 'media_transcribe'

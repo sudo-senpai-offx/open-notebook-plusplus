@@ -11,7 +11,6 @@ import { FlashcardColumn } from '../components/FlashcardColumn'
 import { GenerateCardsDialog } from '@/components/flashcards/GenerateCardsDialog'
 import { ChatColumn } from '../components/ChatColumn'
 import { GraphVisualization } from '../components/GraphVisualization'
-import { SearchHistorySidebar } from '../../../../components/notebooks/SearchHistorySidebar'
 import { useNotebook } from '@/lib/hooks/use-notebooks'
 import { useNotebookSources } from '@/lib/hooks/use-sources'
 import { useNotes } from '@/lib/hooks/use-notes'
@@ -66,7 +65,6 @@ export default function NotebookPage() {
 
   const [sourceContextDefault, setSourceContextDefault] = useState<SourceContextDefault>('include')
   const [noteContextDefault, setNoteContextDefault] = useState<NoteContextDefault>('include')
-  const [searchHistoryOpen, setSearchHistoryOpen] = useState(false)
   const [generateDialogOpen, setGenerateDialogOpen] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
 
@@ -142,10 +140,6 @@ export default function NotebookPage() {
         <div className="flex-shrink-0 p-6 pb-0">
           <NotebookHeader
             notebook={notebook}
-            onSearchHistoryToggle={() => setSearchHistoryOpen(!searchHistoryOpen)}
-            onStudyClick={() => {
-              router.push(`/study/today?notebook_id=${encodeURIComponent(notebookId)}`)
-            }}
             onGenerateCardsClick={() => {
               setGenerateDialogOpen(true)
             }}
@@ -268,22 +262,8 @@ export default function NotebookPage() {
             />
           </div>
         </div>
-        </div>
-
-        <SearchHistorySidebar
-          open={searchHistoryOpen}
-          onOpenChange={setSearchHistoryOpen}
-          notebookId={notebookId}
-          onRunSearch={(query) => {
-            setSearchHistoryOpen(false)
-            router.push(`/search?notebook_id=${encodeURIComponent(notebookId)}&q=${encodeURIComponent(query)}`)
-          }}
-          onRunAsk={(question) => {
-            setSearchHistoryOpen(false)
-            router.push(`/search?notebook_id=${encodeURIComponent(notebookId)}&q=${encodeURIComponent(question)}&mode=ask`)
-          }}
-        />
       </div>
+    </div>
     </AppShell>
   )
 }

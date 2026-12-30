@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { NotebookResponse } from '@/lib/types/api'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Archive, ArchiveRestore, Trash2, Search, Play, Zap, Lock } from 'lucide-react'
+import { Archive, ArchiveRestore, Trash2, Zap, Lock } from 'lucide-react'
 import { useUpdateNotebook } from '@/lib/hooks/use-notebooks'
 import { NotebookDeleteDialog } from './NotebookDeleteDialog'
 import { formatDistanceToNow } from 'date-fns'
@@ -14,12 +14,10 @@ import { useTranslation } from '@/lib/hooks/use-translation'
 
 interface NotebookHeaderProps {
   notebook: NotebookResponse
-  onSearchHistoryToggle?: () => void
-  onStudyClick?: () => void
   onGenerateCardsClick?: () => void
 }
 
-export function NotebookHeader({ notebook, onSearchHistoryToggle, onStudyClick, onGenerateCardsClick }: NotebookHeaderProps) {
+export function NotebookHeader({ notebook, onGenerateCardsClick }: NotebookHeaderProps) {
   const { t, language } = useTranslation()
   const dfLocale = getDateLocale(language)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
@@ -114,30 +112,11 @@ export function NotebookHeader({ notebook, onSearchHistoryToggle, onStudyClick, 
                 <Lock className="h-4 w-4 mr-2" />
                 {notebook.status === 'locked' ? t('notebooks.unlock') : t('notebooks.lock')}
               </Button>
-              {onSearchHistoryToggle && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={onSearchHistoryToggle}
-                >
-                  <Search className="h-4 w-4 mr-2" />
-                  {t('common.searchHistory') || 'History'}
-                </Button>
-              )}
             </div>
           </div>
 
-          {/* Study and Generate Cards actions */}
+          {/* Generate Cards actions */}
           <div className="flex items-center gap-2 mt-3">
-            <Button
-              variant="default"
-              size="sm"
-              onClick={onStudyClick}
-              className="bg-success text-white hover:bg-success/90 flex items-center gap-2"
-            >
-              <Play className="h-4 w-4" />
-              {t('notebooks.study') || 'Study'}
-            </Button>
             <Button
               variant="outline"
               size="sm"

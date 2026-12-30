@@ -59,22 +59,15 @@ interface NavSection {
   items: NavItem[]
 }
 
-const EXPERIMENTAL_NAV_ITEMS: Record<string, 'courses' | 'podcasts' | 'storytelling' | 'style_scorer' | 'social_accounts'> = {
-  '/podcasts': 'podcasts',
-  '/storytelling': 'storytelling',
-  '/style-scorer': 'style_scorer',
-  '/socials': 'social_accounts',
+const EXPERIMENTAL_NAV_ITEMS: Record<string, 'courses' | 'training'> = {
+  '/courses': 'courses',
+  '/training': 'training',
 }
 
 const getNavigation = (t: TFunction, features?: Record<string, boolean> | null): NavSection[] => {
   const creationItems = [
     { name: t('navigation.dashboard'), href: '/dashboard', icon: Share2, iconClass: undefined, badge: 'New' },
     { name: t('navigation.transformations'), href: '/transformations', icon: Shuffle, iconClass: undefined },
-    { name: t('navigation.podcasts'), href: '/podcasts', disabled: true, badge: 'Coming soon' },
-    { name: t('navigation.storytelling'), href: '/storytelling', disabled: true, badge: 'Coming soon' },
-    { name: t('navigation.styleScorer'), href: '/style-scorer', disabled: true, badge: 'Coming soon' },
-    { name: t('navigation.training'), href: '/training', disabled: true, badge: 'Coming soon' },
-    { name: t('navigation.socials'), href: '/socials', disabled: true, badge: 'Coming soon' },
   ].filter((item) => {
     const feature = EXPERIMENTAL_NAV_ITEMS[item.href]
     if (!feature) return true
@@ -147,7 +140,7 @@ export function AppSidebar({ alwaysExpanded = false, onNavigate }: AppSidebarPro
   // A slide-over drawer at w-16 is a column of icons with no labels and no
   // room for a close affordance, so the drawer forces the full width.
   const isCollapsed = alwaysExpanded ? false : persistedCollapsed
-  const { openSourceDialog, openNotebookDialog, openPodcastDialog } = useCreateDialogs()
+  const { openSourceDialog, openNotebookDialog } = useCreateDialogs()
 
   // The active item is the longest href that prefixes the current path.
   // Longest-wins keeps `/settings` from also highlighting on `/settings/models`
@@ -173,8 +166,6 @@ export function AppSidebar({ alwaysExpanded = false, onNavigate }: AppSidebarPro
       openSourceDialog()
     } else if (target === 'notebook') {
       openNotebookDialog()
-    } else if (target === 'podcast') {
-      openPodcastDialog()
     }
   }
 
