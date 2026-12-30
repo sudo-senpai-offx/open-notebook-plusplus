@@ -47,6 +47,16 @@ impl ProviderRegistry {
         }
     }
 
+    /// Creates an empty registry with no providers — for tests that register
+    /// only the providers they need (mocks). Prevents real network calls to
+    /// cloud providers with hardcoded base URLs during `cargo test`.
+    pub fn for_tests() -> Self {
+        Self {
+            providers: HashMap::new(),
+            fallback_chain: Vec::new(),
+        }
+    }
+
     pub fn register(&mut self, provider: Box<dyn BaseProvider>) {
         let pid = provider.provider_id().to_string();
         self.providers.insert(pid, provider);

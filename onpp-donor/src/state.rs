@@ -477,6 +477,51 @@ impl AppState {
             pseudomedusa_gateway: crate::pseudomedusa_gateway::PseudoMedusaGatewayClient::from_env(),
         })
     }
+
+    /// Test-only constructor: builds `AppState` with an empty provider
+    /// registry, registering only Ollama. Cloud providers with hardcoded
+    /// base URLs are NOT registered, so they never make real network calls
+    /// during `cargo test`. Tests set `OLLAMA_API_BASE` to point at a mock
+    /// Ollama server before calling this constructor.
+    pub fn for_tests(db_path: &str) -> Result<Self> {
+        let db_path = DbPath(db_path.to_string());
+        let crypto = Crypto::from_env();
+        if let Err(e) = db_path.init() {
+            tracing::error!("Failed to init database: {e}");
+        }
+        let live_keys = Arc::new(Mutex::new(HashMap::new()));
+        let mut providers = ProviderRegistry::for_tests();
+        providers.register(Box::new(crate::providers::OllamaProvider::new(
+            crate::providers::ProviderConfig {
+                provider_id: "ollama".to_string(),
+                display_name: "Ollama (Local)".to_string(),
+                supports_attachments: false,
+                supports_reasoning: false,
+                max_files: 0,
+                max_size_mb: 0,
+                context_window_tokens: 8192,
+                default_model: Some("llama3.2:1b-instruct-q2_k".to_string()),
+                available_models: vec![],
+                rate_limit_requests: 0,
+                rate_limit_window_seconds: 60,
+                tier: "local".to_string(),
+                api_key: None,
+                base_url: Some(
+                    std::env::var("OLLAMA_API_BASE")
+                        .unwrap_or_else(|_| "http://localhost:11434".to_string()),
+                ),
+                live_keys: None,
+            },
+        )));
+        Ok(Self {
+            db_path,
+            providers: Arc::new(providers),
+            crypto,
+            live_keys,
+            pseudomedusa: crate::pseudomedusa::PseudoMedusaClient::from_env(),
+            pseudomedusa_gateway: crate::pseudomedusa_gateway::PseudoMedusaGatewayClient::from_env(),
+        })
+    }
 }
 
 impl Clone for AppState {

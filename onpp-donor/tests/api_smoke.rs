@@ -309,7 +309,10 @@ fn setup_test_env(password: Option<&str>, enc_key: Option<&str>) -> (TempDir, Db
     let db_path = DbPath(db_file.to_string_lossy().to_string());
     db_path.init().expect("init sqlite schema");
 
-    let state = AppState::new(&db_path.0).expect("init app state");
+    // Use AppState::for_tests() so only Ollama is registered — cloud providers
+    // with hardcoded base URLs are NOT registered, preventing real network
+    // calls during `cargo test`. Tests set OLLAMA_API_BASE before calling.
+    let state = AppState::for_tests(&db_path.0).expect("init app state");
     let app = build_app(state);
     (dir, db_path, app)
 }
