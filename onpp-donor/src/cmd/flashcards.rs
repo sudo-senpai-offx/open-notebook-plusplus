@@ -689,6 +689,21 @@ pub async fn review_flashcard(
             ],
         )?;
 
+        // Record the review event in the reviews table
+        let review_id = new_id();
+        execute(
+            &conn,
+            "INSERT INTO reviews (id, card_id, reviewed_at, rating, duration_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            vec![
+                box_param(review_id.clone()),
+                box_param(card_id.clone()),
+                box_param(now.clone()),
+                box_param(rating),
+                box_param(None::<i64>),
+            ],
+        )?;
+
         Ok(FlashcardResponse {
             id: card.id,
             front: card.front,

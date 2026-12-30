@@ -53,3 +53,20 @@ No frontend code calls `/openapi.json`. The Next.js proxy only rewrites
 not through the frontend (8502/3000). External tooling can read the spec
 from the backend directly; the frontend never fetches it. If a future UI
 needs it, add `/openapi.json` to the Next.js rewrite rules.
+
+## Study dashboard streak reset — v1.4.1
+
+The `reviews` table (review event log) was added in v1.4.1 to power
+`reviewed_today` and `streak_days` on `GET /api/study/dashboard`. Existing
+databases get the table via `CREATE TABLE IF NOT EXISTS reviews` on startup,
+but historical reviews are **not backfilled** — existing reviewed cards have
+no rows in `reviews`.
+
+As a result, `streak_days` starts from the migration date (the first review
+after upgrade) and will show `0` for existing users until they review a card
+again. `reviewed_today` similarly only counts reviews recorded after the
+migration. This is a one-time reset; once reviews are logged, streak and
+today counts accrue normally.
+
+Do not backfill `reviews` from `flashcards.updated_at` — `updated_at` is
+metadata mtime (bumped by any card edit), not review time.

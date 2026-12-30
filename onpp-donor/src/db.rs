@@ -294,6 +294,20 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         "CREATE INDEX IF NOT EXISTS idx_flashcards_notebook_id ON flashcards(notebook_id);",
     ).map_err(|e| e.to_string())?;
 
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS reviews (
+            id TEXT PRIMARY KEY,
+            card_id TEXT NOT NULL,
+            reviewed_at TEXT NOT NULL,
+            rating INTEGER NOT NULL,
+            duration_ms INTEGER,
+            FOREIGN KEY (card_id) REFERENCES flashcards(id) ON DELETE CASCADE
+        );",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_reviews_card_reviewed ON reviews(card_id, reviewed_at);",
+    ).map_err(|e| e.to_string())?;
+
     // Add FSRS columns to existing databases (migration from pre-v1.4.0)
     let _ = conn.execute("ALTER TABLE flashcards ADD COLUMN stability REAL DEFAULT 0", []);
     let _ = conn.execute("ALTER TABLE flashcards ADD COLUMN difficulty REAL DEFAULT 0", []);

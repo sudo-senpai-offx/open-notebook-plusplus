@@ -3,9 +3,10 @@
 
 use axum::extract::State;
 use axum::Json;
-use crate::db::{box_param, query_row, DbPath};
+use crate::db::{box_param, query_map, query_row, DbPath};
 use crate::state::AppState;
 use crate::AppError;
+use chrono::NaiveDate;
 use serde::Serialize;
 
 /// Study dashboard summary response.
@@ -15,9 +16,9 @@ pub struct StudyDashboardResponse {
     pub due: i32,
     /// Cards never reviewed (state = "new")
     pub new: i32,
-    /// Cards reviewed today (state != "new" AND updated_at is today)
+    /// Cards reviewed today (count of review events in `reviews` table today)
     pub reviewed_today: i32,
-    /// Cards that have been reviewed at least once (state != "new")
+    /// Consecutive calendar days with at least one review, from today backwards
     pub streak_days: i32,
 }
 
@@ -28,6 +29,9 @@ pub async fn study_dashboard(
     let result = tokio::task::spawn_blocking(move || -> Result<StudyDashboardResponse, String> {
         let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
         let now = chrono::Utc::now().to_rfc3339();
+        let today = NaiveDate::parse_from_str(&now[..10], "%Y-%m-%d")
+            .map_err(|e| e.to_string())?;
+        let today_str = now[..10].to_string();
 
         // Due cards: state in (new, learning, relearning) OR next_review_date <= now
         let due: i32 = query_row(
@@ -49,24 +53,44 @@ pub async fn study_dashboard(
         )?
         .unwrap_or(0);
 
-        // Reviewed today: state != "new" AND updated_at is today
+        // Reviewed today: count of review events in `reviews` table today
         let reviewed_today: i32 = query_row(
             &conn,
-            "SELECT COUNT(*) FROM flashcards
-             WHERE state != 'new' AND substr(updated_at, 1, 10) = substr(?1, 1, 10)",
-            vec![box_param(now.clone())],
+            "SELECT COUNT(*) FROM reviews
+             WHERE substr(reviewed_at, 1, 10) = ?1",
+            vec![box_param(today_str.clone())],
             |row| row.get::<_, i32>(0).map_err(|e| e.to_string()),
         )?
         .unwrap_or(0);
 
-        // Streak days: cards that have been reviewed at least once (state != "new")
-        let streak_days: i32 = query_row(
-            &conn,
-            "SELECT COUNT(*) FROM flashcards WHERE state != 'new'",
-            vec![],
-            |row| row.get::<_, i32>(0).map_err(|e| e.to_string()),
-        )?
-        .unwrap_or(0);
+        // Streak days: consecutive calendar days with at least one review,
+        // counting backwards from today. Historical reviews before migration
+        // are not backfilled, so streak starts at 0 for existing users.
+        let streak_days: i32 = {
+            let dates: Vec<String> = query_map(
+                &conn,
+                "SELECT DISTINCT substr(reviewed_at, 1, 10) as d
+                 FROM reviews
+                 ORDER BY d DESC",
+                vec![],
+                |row| row.get::<_, String>(0).map_err(|e| e.to_string()),
+            )?;
+
+            let mut streak: i32 = 0;
+            let mut expected = today;
+            for d in dates {
+                let Ok(review_date) = NaiveDate::parse_from_str(&d, "%Y-%m-%d") else {
+                    break;
+                };
+                if review_date == expected {
+                    streak += 1;
+                    expected = expected.pred_opt().unwrap_or(expected);
+                } else {
+                    break;
+                }
+            }
+            streak
+        };
 
         Ok(StudyDashboardResponse {
             due,
@@ -75,7 +99,7 @@ pub async fn study_dashboard(
             streak_days,
         })
     }).await
-    .map_err(|e| AppError::Internal(e.to_string()))?  // unwraps JoinError -> Result<StudyDashboardResponse, String>
-    .map_err(|e| AppError::Internal(e.to_string()))?;  // unwraps String -> StudyDashboardResponse
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?;
     Ok(Json(result))
 }

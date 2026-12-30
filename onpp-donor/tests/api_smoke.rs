@@ -1836,7 +1836,7 @@ async fn smoke_study_dashboard() {
     let _guard = env_lock();
     let (_dir, _db, app) = setup_test_env(Some("top-secret-token"), None);
 
-    // /api/study/dashboard is public -> 200 without auth
+    // /api/study/dashboard is NOT public -> 401 without auth
     let res = app
         .clone()
         .oneshot(
@@ -1849,8 +1849,83 @@ async fn smoke_study_dashboard() {
         .unwrap();
     assert_eq!(
         res.status(),
+        StatusCode::UNAUTHORIZED,
+        "expected 401 for /api/study/dashboard without auth"
+    );
+
+    // Create a notebook
+    let notebook_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/notebooks")
+                .header(header::AUTHORIZATION, "Bearer top-secret-token")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"title":"Study Notebook"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(notebook_res.status(), StatusCode::OK);
+    let notebook_value: Value = body_json(notebook_res).await;
+    let notebook_id = notebook_value.get("id").and_then(|v| v.as_str()).unwrap();
+
+    // Create a flashcard (state = "new")
+    let card_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/flashcards")
+                .header(header::AUTHORIZATION, "Bearer top-secret-token")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    format!(
+                        r#"{{"front":"What is ON++?","back":"Open Notebook++","notebook_id":"{}"}}"#,
+                        notebook_id
+                    ),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(card_res.status(), StatusCode::OK);
+    let card_value: Value = body_json(card_res).await;
+    let card_id = card_value.get("id").and_then(|v| v.as_str()).unwrap();
+
+    // Review the flashcard (rating 3 = Good)
+    let review_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/flashcards/{}/review", card_id))
+                .header(header::AUTHORIZATION, "Bearer top-secret-token")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"rating":3}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(review_res.status(), StatusCode::OK);
+
+    // Call dashboard with auth -> 200
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/study/dashboard")
+                .header(header::AUTHORIZATION, "Bearer top-secret-token")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        res.status(),
         StatusCode::OK,
-        "expected 200 for /api/study/dashboard"
+        "expected 200 for /api/study/dashboard with auth"
     );
 
     // Body should be valid JSON with all four dashboard fields
@@ -1868,4 +1943,17 @@ async fn smoke_study_dashboard() {
         );
         assert!(value[key].as_i64().unwrap() >= 0, "field '{key}' should be >= 0");
     }
+
+    // Correctness: after creating one card and reviewing it once,
+    // reviewed_today should be 1 and streak_days should be 1
+    assert_eq!(
+        value["reviewed_today"].as_i64().unwrap(),
+        1,
+        "reviewed_today should be 1 after one review"
+    );
+    assert_eq!(
+        value["streak_days"].as_i64().unwrap(),
+        1,
+        "streak_days should be 1 after one review today"
+    );
 }

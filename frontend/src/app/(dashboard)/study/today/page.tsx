@@ -4,6 +4,9 @@ import { AppShell } from '@/components/layout/AppShell'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useTranslation } from '@/lib/hooks/use-translation'
 
+// TODO: Implement real per-source breakdown for today's reviews.
+// Currently a stub placeholder showing "no cards due today" regardless of actual state.
+// See KNOWN_ISSUES.md: /study/today is a placeholder until review-history-based analytics are wired.
 export default function StudyTodayPage() {
   const { t } = useTranslation()
 

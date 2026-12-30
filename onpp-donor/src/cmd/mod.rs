@@ -42,7 +42,6 @@ pub async fn bearer_auth_middleware(req: Request, next: Next) -> Result<Response
         path,
         "/" | "/index.html" | "/manifest.webmanifest" | "/sw.js" | "/favicon.ico"
             | "/api/health" | "/api/config" | "/api/auth/status" | "/api/providers"
-            | "/api/study/dashboard"
             | "/openapi.json"
     ) || path.starts_with("/icons/") || path.starts_with("/_next/");
 

@@ -4,10 +4,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { studyApi, type StudyDashboard } from '@/lib/api/study'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { useRouter } from 'next/navigation'
 import {
   Activity,
   Clock,
@@ -17,6 +17,7 @@ import {
 
 export default function StudyPage() {
   const { t } = useTranslation()
+  const router = useRouter()
   const [data, setData] = useState<StudyDashboard | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -71,25 +72,21 @@ export default function StudyPage() {
               title={t('study.dueToday')}
               value={d.due}
               icon={<Activity className="h-5 w-5" />}
-              variant="destructive"
             />
             <StatCard
               title={t('study.newCards')}
               value={d.new}
               icon={<Timer className="h-5 w-5" />}
-              variant="default"
             />
             <StatCard
               title={t('study.reviewedToday')}
               value={d.reviewed_today}
               icon={<Clock className="h-5 w-5" />}
-              variant="outline"
             />
             <StatCard
               title={t('study.streakDays')}
               value={d.streak_days}
               icon={<Flame className="h-5 w-5" />}
-              variant="secondary"
             />
           </div>
 
@@ -102,7 +99,7 @@ export default function StudyPage() {
               <CardContent className="space-y-2">
                 <Button
                   onClick={() => {
-                    // Navigate to review queue
+                    router.push('/review')
                   }}
                   className="w-full justify-start"
                 >
@@ -111,7 +108,7 @@ export default function StudyPage() {
                 </Button>
                 <Button
                   onClick={() => {
-                    // Generate new cards
+                    router.push('/flashcards')
                   }}
                   className="w-full justify-start"
                 >
@@ -131,12 +128,10 @@ function StatCard({
   title,
   value,
   icon,
-  variant,
 }: {
   title: string
   value: number
   icon: React.ReactNode
-  variant: 'default' | 'secondary' | 'destructive' | 'outline'
 }) {
   return (
     <Card>
