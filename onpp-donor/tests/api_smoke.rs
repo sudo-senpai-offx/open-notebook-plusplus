@@ -1481,6 +1481,18 @@ async fn smoke_transformation_crud() {
     ).await.unwrap();
     assert_eq!(get404_res.status(), StatusCode::NOT_FOUND);
 
+    // PUT on non-existent id → 404 (not 500)
+    let put404_res = app.clone().oneshot(
+        Request::builder()
+            .method("PUT")
+            .uri("/api/transformations/does-not-exist-id")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"title": "nope"}).to_string()))
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(put404_res.status(), StatusCode::NOT_FOUND);
+
     // Clean up env
     unsafe {
         std::env::remove_var("OPEN_NOTEBOOK_PASSWORD");

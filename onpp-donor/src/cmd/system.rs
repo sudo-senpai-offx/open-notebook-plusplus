@@ -746,7 +746,7 @@ pub async fn update_transformation(
     Json(request): Json<UpdateTransformationRequest>,
 ) -> AppResult<Json<TransformationResponse>> {
     let db_path = state.db_path.0.clone();
-    let result = tokio::task::spawn_blocking(move || -> Result<TransformationResponse, String> {
+    let result = tokio::task::spawn_blocking(move || -> Result<Option<TransformationResponse>, String> {
         let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
         let now = now_iso();
 
@@ -818,14 +818,11 @@ pub async fn update_transformation(
                 })
             },
         )?;
-        let t = match t {
-            Some(t) => t,
-            None => return Err("Transformation not found".to_string()),
-        };
         Ok(t)
     }).await
-    .map_err(|e| AppError::Internal(e.to_string()))?
-    .map_err(|e| AppError::Internal(e.to_string()))?;
+    .map_err(|e| AppError::Internal(e.to_string()))?  // unwrap JoinError → Result<Option<T>, String>
+    .map_err(|e| AppError::Internal(e.to_string()))?  // convert String → AppError, unwrap → Option<T>
+    .ok_or_else(|| AppError::NotFound("Transformation not found".to_string()))?;  // None → 404
 
     Ok(Json(result))
 }
@@ -932,6 +929,16 @@ pub async fn create_episode_profile(
     }
     if request.default_briefing.trim().is_empty() {
         return Err(AppError::BadRequest("default_briefing is required".to_string()));
+    }
+    if let Some(num_segments) = request.num_segments {
+        if num_segments <= 0 {
+            return Err(AppError::BadRequest("num_segments must be greater than 0".to_string()));
+        }
+    }
+    if let Some(max_tokens) = request.max_tokens {
+        if max_tokens <= 0 {
+            return Err(AppError::BadRequest("max_tokens must be greater than 0".to_string()));
+        }
     }
 
     let db_path = state.db_path.0.clone();
