@@ -20,6 +20,7 @@ function makeProvider(overrides: Partial<ProviderInfo> = {}): ProviderInfo {
     modalities: ['language', 'embedding'],
     docs_url: 'https://platform.openai.com/api-keys',
     env_configured: false,
+    required_env: [],
     ...overrides,
   }
 }

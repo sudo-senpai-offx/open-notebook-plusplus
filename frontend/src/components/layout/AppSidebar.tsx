@@ -42,6 +42,7 @@ import {
   Plus,
   Command,
   Share2,
+  Wifi,
 } from 'lucide-react'
 
 interface NavItem {
@@ -97,6 +98,7 @@ const getNavigation = (t: TFunction, features?: Record<string, boolean> | null):
       items: [
         { name: t('navigation.settings'), href: '/settings', icon: Settings, iconClass: undefined },
         { name: t('navigation.models'), href: '/settings/models', icon: Bot, iconClass: undefined },
+        { name: t('navigation.pseudomedusa'), href: '/settings/pseudomedusa', icon: Wifi, iconClass: undefined },
       ],
     },
   ]
