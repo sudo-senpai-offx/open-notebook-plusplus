@@ -43,6 +43,7 @@ pub struct ExecuteChatResponse {
     pub cloud_exhausted: bool,
     pub fallback_notification: Option<serde_json::Value>,
     pub sources_cited: Vec<String>,
+    pub citations: Vec<Citation>,
 }
 
 #[derive(Deserialize, Clone, Serialize)]
@@ -51,6 +52,7 @@ pub struct ChatMessage {
     pub r#type: String,
     pub content: String,
     pub timestamp: Option<String>,
+    pub citations: Vec<Citation>,
 }
 
 #[derive(Serialize)]
@@ -59,6 +61,17 @@ pub struct HistorySelectionReport {
     pub dropped_exchanges: i32,
     pub total_exchanges: i32,
     pub reason: String,
+}
+
+/// A citation linking a response claim back to its source passage.
+/// `marker` is the literal "[Source N]" text found in the response.
+/// `matched_text` is the source passage content that supports the claim.
+#[derive(Serialize, Clone, Deserialize)]
+pub struct Citation {
+    pub source_id: String,
+    pub source_title: Option<String>,
+    pub marker: String,
+    pub matched_text: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -151,7 +164,7 @@ fn get_session_from_db(conn: &rusqlite::Connection, session_id: &str) -> std::re
 fn get_turns_from_db(conn: &rusqlite::Connection, session_id: &str) -> std::result::Result<Vec<Turn>, AppError> {
     crate::db::query_map(
         conn,
-        "SELECT id, session_id, role, content, timestamp, provider, model, editable, attachments
+        "SELECT id, session_id, role, content, timestamp, provider, model, editable, attachments, citations
          FROM turns WHERE session_id = ?1 ORDER BY timestamp ASC",
         vec![box_param(session_id.to_string())],
         |row| {
@@ -168,6 +181,7 @@ fn get_turns_from_db(conn: &rusqlite::Connection, session_id: &str) -> std::resu
                     &row.get::<_, String>(8).map_err(|e| e.to_string())?,
                 )
                 .unwrap_or_default(),
+                citations: row.get(9).map_err(|e| e.to_string())?,
             })
         },
     )
@@ -185,11 +199,12 @@ fn insert_turn(
     model: &Option<String>,
     editable: bool,
     attachments: &[String],
+    citations: Option<&str>,
 ) -> std::result::Result<usize, AppError> {
     crate::db::execute(
         conn,
-        "INSERT INTO turns (id, session_id, role, content, timestamp, provider, model, editable, attachments)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO turns (id, session_id, role, content, timestamp, provider, model, editable, attachments, citations)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         vec![
             box_param(id.to_string()),
             box_param(session_id.to_string()),
@@ -200,6 +215,7 @@ fn insert_turn(
             box_param(model.clone()),
             box_param(bool_to_i32(editable)),
             box_param(serde_json::to_string(attachments).unwrap()),
+            box_param(citations.map(|c| c.to_string())),
         ],
     )
     .map_err(|e| AppError::Internal(e.to_string()))
@@ -330,6 +346,7 @@ pub async fn execute_chat(
                 &model_override_clone,
                 true,
                 &[],
+                None,
             )?;
             Ok(())
         }).await
@@ -347,6 +364,7 @@ pub async fn execute_chat(
         model: requested_model.clone(),
         editable: true,
         attachments: vec![],
+        citations: None,
     });
 
     // ── Phase 2: Provider chain (async) ──
@@ -478,6 +496,11 @@ pub async fn execute_chat(
     let used_provider_id = send_result.used_provider.clone();
     let used_model_name = send_result.model.clone();
 
+    // Compute citations from the assistant response for persistence
+    let citations_json = serde_json::to_string(&parse_citations(&response_text, &context))
+        .unwrap_or_else(|_| "[]".to_string());
+    let citations_json_for_db = citations_json.clone();
+
     // Add assistant turn (persist in spawn_blocking)
     let assistant_turn_id = new_id();
     let assistant_timestamp = now_iso();
@@ -502,6 +525,7 @@ pub async fn execute_chat(
                 &used_model_name_clone,
                 true,
                 &[],
+                Some(&citations_json_for_db),
             )?;
             Ok(())
         }).await
@@ -520,6 +544,7 @@ pub async fn execute_chat(
         model: used_model_name.clone(),
         editable: true,
         attachments: vec![],
+        citations: Some(citations_json.clone()),
     });
 
     // Build response messages
@@ -530,6 +555,10 @@ pub async fn execute_chat(
             r#type: t.role.clone(),
             content: t.content.clone(),
             timestamp: Some(t.timestamp.clone()),
+            citations: t.citations
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or_default(),
         })
         .collect();
 
@@ -543,6 +572,10 @@ pub async fn execute_chat(
                 .collect()
         })
         .unwrap_or_default();
+
+    // Parse [Source N] markers from the assistant response and map to
+    // source metadata. Only sources actually cited in the response appear.
+    let citations = parse_citations(&response_text, &context);
 
     Ok(Json(ExecuteChatResponse {
         session_id: session.id,
@@ -563,6 +596,7 @@ pub async fn execute_chat(
         cloud_exhausted,
         fallback_notification,
         sources_cited,
+        citations,
     }))
 }
 
@@ -571,9 +605,12 @@ pub async fn execute_chat(
 /// provider invocation receives the grounded version.
 fn build_grounded_prompt(user_message: &str, context: &serde_json::Value) -> String {
     let mut blocks: Vec<String> = Vec::new();
+    let mut source_idx: usize = 0;
 
+    // Index sources array first, then notes array, sharing a single numbering
+    // so [Source N] in the response always maps to the same source.
     if let Some(sources) = context.get("sources").and_then(|v| v.as_array()) {
-        for (idx, src) in sources.iter().enumerate() {
+        for src in sources.iter() {
             let id = src.get("id").and_then(|v| v.as_str()).unwrap_or("unknown");
             let title = src.get("title").and_then(|v| v.as_str()).unwrap_or("Untitled Source");
             let content = src
@@ -584,9 +621,34 @@ fn build_grounded_prompt(user_message: &str, context: &serde_json::Value) -> Str
                 .trim();
 
             if !content.is_empty() {
+                source_idx += 1;
                 blocks.push(format!(
                     "[Source {} | ID: {} | Title: {}]\n{}",
-                    idx + 1,
+                    source_idx,
+                    id,
+                    title,
+                    content
+                ));
+            }
+        }
+    }
+
+    if let Some(notes) = context.get("notes").and_then(|v| v.as_array()) {
+        for src in notes.iter() {
+            let id = src.get("id").and_then(|v| v.as_str()).unwrap_or("unknown");
+            let title = src.get("title").and_then(|v| v.as_str()).unwrap_or("Untitled Source");
+            let content = src
+                .get("content")
+                .or_else(|| src.get("full_text"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+
+            if !content.is_empty() {
+                source_idx += 1;
+                blocks.push(format!(
+                    "[Source {} | ID: {} | Title: {}]\n{}",
+                    source_idx,
                     id,
                     title,
                     content
@@ -611,6 +673,82 @@ fn build_grounded_prompt(user_message: &str, context: &serde_json::Value) -> Str
         safe_context,
         user_message
     )
+}
+
+/// Parse [Source N] markers from the assistant response text and map each
+/// marker to its source metadata. Only sources actually referenced in the
+/// response appear. Deduplicates markers so repeated citations of the same
+/// source collapse to a single entry.
+fn parse_citations(response_text: &str, context: &serde_json::Value) -> Vec<Citation> {
+    let mut citations: Vec<Citation> = Vec::new();
+    let mut seen_markers: std::collections::HashSet<usize> = std::collections::HashSet::new();
+
+    let sources = match context.get("sources").and_then(|v| v.as_array()) {
+        Some(s) => s,
+        None => return citations,
+    };
+
+    let mut search_from = 0;
+    let bytes = response_text.as_bytes();
+    while search_from < bytes.len() {
+        let remaining = &bytes[search_from..];
+        let start = match memmem(remaining, b"[Source ") {
+            Some(p) => p,
+            None => break,
+        };
+        let abs_start = search_from + start;
+        let after_marker = &bytes[abs_start + 8..]; // skip "[Source "
+        let end = match memmem(after_marker, b"]") {
+            Some(p) => p,
+            None => break,
+        };
+        let n_str = std::str::from_utf8(&after_marker[..end]).unwrap_or("");
+        if let Ok(n) = n_str.parse::<usize>() {
+            if n > 0 && !seen_markers.contains(&n) {
+                seen_markers.insert(n);
+                if let Some(src) = sources.get(n - 1) {
+                    let source_id = src
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let source_title = src
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    let content = src
+                        .get("content")
+                        .or_else(|| src.get("full_text"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+
+                    citations.push(Citation {
+                        source_id,
+                        source_title,
+                        marker: format!("[Source {}]", n),
+                        matched_text: if content.is_empty() {
+                            None
+                        } else {
+                            Some(content)
+                        },
+                    });
+                }
+            }
+        }
+        search_from = abs_start + end + 1;
+    }
+
+    citations
+}
+
+/// memmem: find the first occurrence of `needle` in `haystack`.
+fn memmem(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return None;
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
 }
 
 // ── Build Context Endpoint ────────────────────────────────────────────
@@ -985,14 +1123,20 @@ pub async fn get_session(
 
         let messages: Vec<ChatMessage> = query_map(
             &conn,
-            "SELECT id, role, content, timestamp FROM turns WHERE session_id = ?1 ORDER BY timestamp ASC",
+            "SELECT id, role, content, timestamp, citations FROM turns WHERE session_id = ?1 ORDER BY timestamp ASC",
             vec![box_param(session_id.clone())],
             |row| {
+                let citations_json: Option<String> = row.get(4).map_err(|e| e.to_string())?;
+                let citations: Vec<Citation> = citations_json
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .unwrap_or_default();
                 Ok(ChatMessage {
                     id: row.get(0).map_err(|e| e.to_string())?,
                     r#type: row.get(1).map_err(|e| e.to_string())?,
                     content: row.get(2).map_err(|e| e.to_string())?,
                     timestamp: row.get(3).map_err(|e| e.to_string())?,
+                    citations,
                 })
             },
         )?;
@@ -1200,4 +1344,106 @@ pub async fn get_session_counters(
         ?;
 
     Ok(Json(result))
+}
+
+// ── Unit tests ──────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ctx(sources: &[(&str, &str, &str)]) -> serde_json::Value {
+        serde_json::json!({
+            "sources": sources.iter().map(|(id, title, content)| {
+                serde_json::json!({
+                    "id": id,
+                    "title": title,
+                    "content": content,
+                })
+            }).collect::<Vec<_>>()
+        })
+    }
+
+    #[test]
+    fn parse_citations_empty_response() {
+        let context = ctx(&[("s1", "Source One", "content one")]);
+        let citations = super::parse_citations("Hello there", &context);
+        assert!(citations.is_empty());
+    }
+
+    #[test]
+    fn parse_citations_single_citation() {
+        let context = ctx(&[("s1", "Source One", "The sky is blue")]);
+        let citations = super::parse_citations(
+            "The sky is blue [Source 1]",
+            &context,
+        );
+        assert_eq!(citations.len(), 1);
+        assert_eq!(citations[0].source_id, "s1");
+        assert_eq!(citations[0].source_title, Some("Source One".to_string()));
+        assert_eq!(citations[0].marker, "[Source 1]");
+        assert_eq!(citations[0].matched_text, Some("The sky is blue".to_string()));
+    }
+
+    #[test]
+    fn parse_citations_multiple_citations() {
+        let context = ctx(&[
+            ("s1", "Source One", "The sky is blue"),
+            ("s2", "Source Two", "Grass is green"),
+        ]);
+        let citations = super::parse_citations(
+            "The sky is blue [Source 1] and grass is green [Source 2]",
+            &context,
+        );
+        assert_eq!(citations.len(), 2);
+        assert_eq!(citations[0].source_id, "s1");
+        assert_eq!(citations[1].source_id, "s2");
+    }
+
+    #[test]
+    fn parse_citations_dedupes_repeated_markers() {
+        let context = ctx(&[("s1", "Source One", "The sky is blue")]);
+        let citations = super::parse_citations(
+            "[Source 1] says [Source 1] it is blue",
+            &context,
+        );
+        assert_eq!(citations.len(), 1);
+        assert_eq!(citations[0].source_id, "s1");
+    }
+
+    #[test]
+    fn parse_citations_ignores_out_of_range() {
+        let context = ctx(&[("s1", "Source One", "The sky is blue")]);
+        let citations = super::parse_citations(
+            "See [Source 1] and [Source 99]",
+            &context,
+        );
+        assert_eq!(citations.len(), 1);
+        assert_eq!(citations[0].source_id, "s1");
+    }
+
+    #[test]
+    fn parse_citations_no_sources_in_context() {
+        let context = serde_json::json!({});
+        let citations = super::parse_citations("See [Source 1]", &context);
+        assert!(citations.is_empty());
+    }
+
+    #[test]
+    fn parse_citations_empty_content() {
+        let context = ctx(&[("s1", "Source One", "")]);
+        let citations = super::parse_citations(
+            "See [Source 1]",
+            &context,
+        );
+        assert_eq!(citations.len(), 1);
+        assert_eq!(citations[0].matched_text, None);
+    }
+
+    #[test]
+    fn parse_citations_source_zero_ignored() {
+        let context = ctx(&[("s1", "Source One", "The sky is blue")]);
+        let citations = super::parse_citations("See [Source 0]", &context);
+        assert!(citations.is_empty());
+    }
 }

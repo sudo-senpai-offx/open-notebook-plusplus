@@ -95,7 +95,21 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/recently-viewed", get(system::recently_viewed))
         .route("/api/settings", get(system::settings_get))
         .route("/api/transformations", get(system::transformations_list))
+        .route(
+            "/api/transformations/{id}",
+            get(system::get_transformation)
+                .put(system::update_transformation)
+                .delete(system::delete_transformation),
+        )
+        .route("/api/transformations", post(system::create_transformation))
         .route("/api/episode-profiles", get(system::episode_profiles))
+        .route(
+            "/api/episode-profiles/{id}",
+            get(system::get_episode_profile)
+                .put(system::update_episode_profile)
+                .delete(system::delete_episode_profile),
+        )
+        .route("/api/episode-profiles", post(system::create_episode_profile))
 
         // ── Providers ────────────────────────────────────────────────
         .route("/api/providers", get(providers::list_providers))
@@ -159,6 +173,13 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/sources", get(sources::list_sources).post(sources::create_source))
         .route("/api/sources/{source_id}", get(sources::get_source))
         .route("/api/sources/inbox/miniflux", get(sources::miniflux_inbox))
+        .route(
+            "/api/sources/inbox/miniflux/{id}",
+            get(sources::get_miniflux_inbox_item)
+                .put(sources::update_miniflux_inbox_item)
+                .delete(sources::delete_miniflux_inbox_item),
+        )
+        .route("/api/sources/inbox/miniflux", post(sources::create_miniflux_inbox_item))
 
         // ── Notebooks ────────────────────────────────────────────────
         .route("/api/notebooks", get(notebooks::list_notebooks).post(notebooks::create_notebook))

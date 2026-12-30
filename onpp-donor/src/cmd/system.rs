@@ -5,12 +5,12 @@
 //! No stubs, no fakes.
 
 use axum::{
-    extract::{State, Query},
+    extract::{Path, State, Query},
     Json,
 };
 use crate::db::{
     box_param, DbPath, EpisodeProfile, MinifluxInboxItem, ProcessingFlags, RecentlyViewed,
-    Transformation,
+    Transformation, execute, new_id, now_iso, bool_to_i32,
 };
 use crate::state::AppState;
 use crate::{AppError, AppResult};
@@ -673,6 +673,8 @@ pub struct EpisodeProfileResponse {
     pub default_briefing: String,
     pub num_segments: i32,
     pub max_tokens: Option<i32>,
+    pub created_at: String,
+    pub updated_at: String,
 }
 
 pub async fn episode_profiles(
@@ -684,7 +686,7 @@ pub async fn episode_profiles(
         crate::db::query_map(
             &conn,
             "SELECT id, name, description, speaker_config, outline_llm, transcript_llm,
-             language, default_briefing, num_segments, max_tokens FROM episode_profiles
+             language, default_briefing, num_segments, max_tokens, created_at, updated_at FROM episode_profiles
              ORDER BY name ASC",
             vec![],
             |row| {
@@ -700,6 +702,8 @@ pub async fn episode_profiles(
                     default_briefing: row.get(7).map_err(|e| e.to_string())?,
                     num_segments: row.get(8).map_err(|e| e.to_string())?,
                     max_tokens: row.get(9).map_err(|e| e.to_string())?,
+                    created_at: row.get(10).map_err(|e| e.to_string())?,
+                    updated_at: row.get(11).map_err(|e| e.to_string())?,
                 })
             },
         )
@@ -708,4 +712,499 @@ pub async fn episode_profiles(
     .map_err(|e| AppError::Internal(e.to_string()))?;
 
     Ok(Json(result))
+}
+
+// ── Transformation request/response types ──────────────────────────────
+
+#[derive(Deserialize)]
+pub struct CreateTransformationRequest {
+    pub name: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub prompt: String,
+    pub apply_default: Option<bool>,
+    pub model_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateTransformationRequest {
+    pub name: Option<String>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub prompt: Option<String>,
+    pub apply_default: Option<bool>,
+    pub model_id: Option<String>,
+}
+
+// ── Transformation CRUD ───────────────────────────────────────────────
+
+pub async fn get_transformation(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> AppResult<Json<TransformationResponse>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<Option<TransformationResponse>, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+        let t: Option<TransformationResponse> = crate::db::query_row(
+            &conn,
+            "SELECT id, name, title, description, prompt, apply_default, model_id,
+             created_at, updated_at FROM transformations WHERE id = ?1",
+            vec![box_param(id.clone())],
+            |row| {
+                Ok(TransformationResponse {
+                    id: row.get(0).map_err(|e| e.to_string())?,
+                    name: row.get(1).map_err(|e| e.to_string())?,
+                    title: row.get(2).map_err(|e| e.to_string())?,
+                    description: row.get(3).map_err(|e| e.to_string())?,
+                    prompt: row.get(4).map_err(|e| e.to_string())?,
+                    apply_default: row.get::<_, i32>(5).map_err(|e| e.to_string())? != 0,
+                    model_id: row.get(6).map_err(|e| e.to_string())?,
+                    created_at: row.get(7).map_err(|e| e.to_string())?,
+                    updated_at: row.get(8).map_err(|e| e.to_string())?,
+                })
+            },
+        )?;
+        Ok(t)
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .ok_or_else(|| AppError::NotFound("Transformation not found".to_string()))?;
+
+    Ok(Json(result))
+}
+
+pub async fn create_transformation(
+    State(state): State<AppState>,
+    Json(request): Json<CreateTransformationRequest>,
+) -> AppResult<Json<TransformationResponse>> {
+    if request.name.trim().is_empty() {
+        return Err(AppError::BadRequest("name is required".to_string()));
+    }
+    if request.prompt.trim().is_empty() {
+        return Err(AppError::BadRequest("prompt is required".to_string()));
+    }
+
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<TransformationResponse, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+        let id = new_id();
+        let now = now_iso();
+
+        execute(
+            &conn,
+            "INSERT INTO transformations (id, name, title, description, prompt, apply_default, model_id, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            vec![
+                box_param(id.clone()),
+                box_param(request.name.clone()),
+                box_param(request.title.clone()),
+                box_param(request.description.clone()),
+                box_param(request.prompt.clone()),
+                box_param(bool_to_i32(request.apply_default.unwrap_or(false))),
+                box_param(request.model_id.clone()),
+                box_param(now.clone()),
+                box_param(now.clone()),
+            ],
+        )?;
+
+        Ok(TransformationResponse {
+            id,
+            name: request.name,
+            title: request.title,
+            description: request.description,
+            prompt: request.prompt,
+            apply_default: request.apply_default.unwrap_or(false),
+            model_id: request.model_id,
+            created_at: now.clone(),
+            updated_at: now,
+        })
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    Ok(Json(result))
+}
+
+pub async fn update_transformation(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<UpdateTransformationRequest>,
+) -> AppResult<Json<TransformationResponse>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<TransformationResponse, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+        let now = now_iso();
+
+        if let Some(name) = &request.name {
+            if name.trim().is_empty() {
+                return Err("name cannot be empty".to_string());
+            }
+            execute(
+                &conn,
+                "UPDATE transformations SET name = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(name.clone()), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(title) = &request.title {
+            execute(
+                &conn,
+                "UPDATE transformations SET title = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(title.clone()), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(description) = &request.description {
+            execute(
+                &conn,
+                "UPDATE transformations SET description = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(description.clone()), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(prompt) = &request.prompt {
+            if prompt.trim().is_empty() {
+                return Err("prompt cannot be empty".to_string());
+            }
+            execute(
+                &conn,
+                "UPDATE transformations SET prompt = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(prompt.clone()), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(apply_default) = request.apply_default {
+            execute(
+                &conn,
+                "UPDATE transformations SET apply_default = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(bool_to_i32(apply_default)), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(model_id) = &request.model_id {
+            execute(
+                &conn,
+                "UPDATE transformations SET model_id = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(model_id.clone()), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+
+        let t: Option<TransformationResponse> = crate::db::query_row(
+            &conn,
+            "SELECT id, name, title, description, prompt, apply_default, model_id,
+             created_at, updated_at FROM transformations WHERE id = ?1",
+            vec![box_param(id.clone())],
+            |row| {
+                Ok(TransformationResponse {
+                    id: row.get(0).map_err(|e| e.to_string())?,
+                    name: row.get(1).map_err(|e| e.to_string())?,
+                    title: row.get(2).map_err(|e| e.to_string())?,
+                    description: row.get(3).map_err(|e| e.to_string())?,
+                    prompt: row.get(4).map_err(|e| e.to_string())?,
+                    apply_default: row.get::<_, i32>(5).map_err(|e| e.to_string())? != 0,
+                    model_id: row.get(6).map_err(|e| e.to_string())?,
+                    created_at: row.get(7).map_err(|e| e.to_string())?,
+                    updated_at: row.get(8).map_err(|e| e.to_string())?,
+                })
+            },
+        )?;
+        let t = match t {
+            Some(t) => t,
+            None => return Err("Transformation not found".to_string()),
+        };
+        Ok(t)
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    Ok(Json(result))
+}
+
+pub async fn delete_transformation(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> AppResult<Json<bool>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+        let deleted = execute(
+            &conn,
+            "DELETE FROM transformations WHERE id = ?1",
+            vec![box_param(id.clone())],
+        )?;
+        Ok(deleted > 0)
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    if !result {
+        return Err(AppError::NotFound("Transformation not found".to_string()));
+    }
+
+    Ok(Json(true))
+}
+
+// ── Episode profile request/response types ──────────────────────────────
+
+#[derive(Deserialize)]
+pub struct CreateEpisodeProfileRequest {
+    pub name: String,
+    pub description: Option<String>,
+    pub speaker_config: Option<String>,
+    pub outline_llm: Option<String>,
+    pub transcript_llm: Option<String>,
+    pub language: Option<String>,
+    pub default_briefing: String,
+    pub num_segments: Option<i32>,
+    pub max_tokens: Option<i32>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateEpisodeProfileRequest {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub speaker_config: Option<String>,
+    pub outline_llm: Option<String>,
+    pub transcript_llm: Option<String>,
+    pub language: Option<String>,
+    pub default_briefing: Option<String>,
+    pub num_segments: Option<i32>,
+    pub max_tokens: Option<i32>,
+}
+
+// ── Episode profile CRUD ───────────────────────────────────────────────
+
+pub async fn get_episode_profile(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> AppResult<Json<EpisodeProfileResponse>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<Option<EpisodeProfileResponse>, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+        let ep: Option<EpisodeProfileResponse> = crate::db::query_row(
+            &conn,
+            "SELECT id, name, description, speaker_config, outline_llm, transcript_llm,
+             language, default_briefing, num_segments, max_tokens, created_at, updated_at FROM episode_profiles WHERE id = ?1",
+            vec![box_param(id.clone())],
+            |row| {
+                Ok(EpisodeProfileResponse {
+                    id: row.get(0).map_err(|e| e.to_string())?,
+                    name: row.get(1).map_err(|e| e.to_string())?,
+                    description: row.get(2).map_err(|e| e.to_string())?,
+                    speaker_config: row.get(3).map_err(|e| e.to_string())?,
+                    speaker_config_name: None,
+                    outline_llm: row.get(4).map_err(|e| e.to_string())?,
+                    transcript_llm: row.get(5).map_err(|e| e.to_string())?,
+                    language: row.get(6).map_err(|e| e.to_string())?,
+                    default_briefing: row.get(7).map_err(|e| e.to_string())?,
+                    num_segments: row.get(8).map_err(|e| e.to_string())?,
+                    max_tokens: row.get(9).map_err(|e| e.to_string())?,
+                    created_at: row.get(10).map_err(|e| e.to_string())?,
+                    updated_at: row.get(11).map_err(|e| e.to_string())?,
+                })
+            },
+        )?;
+        Ok(ep)
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .ok_or_else(|| AppError::NotFound("Episode profile not found".to_string()))?;
+
+    Ok(Json(result))
+}
+
+pub async fn create_episode_profile(
+    State(state): State<AppState>,
+    Json(request): Json<CreateEpisodeProfileRequest>,
+) -> AppResult<Json<EpisodeProfileResponse>> {
+    if request.name.trim().is_empty() {
+        return Err(AppError::BadRequest("name is required".to_string()));
+    }
+    if request.default_briefing.trim().is_empty() {
+        return Err(AppError::BadRequest("default_briefing is required".to_string()));
+    }
+
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<EpisodeProfileResponse, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+        let id = new_id();
+        let now = now_iso();
+
+        execute(
+            &conn,
+            "INSERT INTO episode_profiles (id, name, description, speaker_config, outline_llm, transcript_llm, language, default_briefing, num_segments, max_tokens, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            vec![
+                box_param(id.clone()),
+                box_param(request.name.clone()),
+                box_param(request.description.clone().unwrap_or_default()),
+                box_param(request.speaker_config.clone()),
+                box_param(request.outline_llm.clone()),
+                box_param(request.transcript_llm.clone()),
+                box_param(request.language.clone()),
+                box_param(request.default_briefing.clone()),
+                box_param(request.num_segments.unwrap_or(3)),
+                box_param(request.max_tokens.clone()),
+                box_param(now.clone()),
+                box_param(now.clone()),
+            ],
+        )?;
+
+        Ok(EpisodeProfileResponse {
+            id,
+            name: request.name,
+            description: request.description.unwrap_or_default(),
+            speaker_config: request.speaker_config,
+            speaker_config_name: None,
+            outline_llm: request.outline_llm,
+            transcript_llm: request.transcript_llm,
+            language: request.language,
+            default_briefing: request.default_briefing,
+            num_segments: request.num_segments.unwrap_or(3),
+            max_tokens: request.max_tokens,
+            created_at: now.clone(),
+            updated_at: now,
+        })
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    Ok(Json(result))
+}
+
+pub async fn update_episode_profile(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<UpdateEpisodeProfileRequest>,
+) -> AppResult<Json<EpisodeProfileResponse>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<Option<EpisodeProfileResponse>, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+        let now = now_iso();
+
+        if let Some(name) = &request.name {
+            if name.trim().is_empty() {
+                return Err("name cannot be empty".to_string());
+            }
+            execute(
+                &conn,
+                "UPDATE episode_profiles SET name = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(name.clone()), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(description) = &request.description {
+            execute(
+                &conn,
+                "UPDATE episode_profiles SET description = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(description.clone()), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(speaker_config) = &request.speaker_config {
+            execute(
+                &conn,
+                "UPDATE episode_profiles SET speaker_config = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(speaker_config.clone()), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(outline_llm) = &request.outline_llm {
+            execute(
+                &conn,
+                "UPDATE episode_profiles SET outline_llm = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(outline_llm.clone()), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(transcript_llm) = &request.transcript_llm {
+            execute(
+                &conn,
+                "UPDATE episode_profiles SET transcript_llm = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(transcript_llm.clone()), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(language) = &request.language {
+            execute(
+                &conn,
+                "UPDATE episode_profiles SET language = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(language.clone()), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(default_briefing) = &request.default_briefing {
+            if default_briefing.trim().is_empty() {
+                return Err("default_briefing cannot be empty".to_string());
+            }
+            execute(
+                &conn,
+                "UPDATE episode_profiles SET default_briefing = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(default_briefing.clone()), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(num_segments) = request.num_segments {
+            if num_segments <= 0 {
+                return Err("num_segments must be greater than 0".to_string());
+            }
+            execute(
+                &conn,
+                "UPDATE episode_profiles SET num_segments = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(num_segments), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(max_tokens) = &request.max_tokens {
+            if *max_tokens <= 0 {
+                return Err("max_tokens must be greater than 0".to_string());
+            }
+            execute(
+                &conn,
+                "UPDATE episode_profiles SET max_tokens = ?1, updated_at = ?2 WHERE id = ?3",
+                vec![box_param(max_tokens.clone()), box_param(now.clone()), box_param(id.clone())],
+            )?;
+        }
+
+        let ep: Option<EpisodeProfileResponse> = crate::db::query_row(
+            &conn,
+            "SELECT id, name, description, speaker_config, outline_llm, transcript_llm,
+             language, default_briefing, num_segments, max_tokens, created_at, updated_at FROM episode_profiles WHERE id = ?1",
+            vec![box_param(id.clone())],
+            |row| {
+                Ok(EpisodeProfileResponse {
+                    id: row.get(0).map_err(|e| e.to_string())?,
+                    name: row.get(1).map_err(|e| e.to_string())?,
+                    description: row.get(2).map_err(|e| e.to_string())?,
+                    speaker_config: row.get(3).map_err(|e| e.to_string())?,
+                    speaker_config_name: None,
+                    outline_llm: row.get(4).map_err(|e| e.to_string())?,
+                    transcript_llm: row.get(5).map_err(|e| e.to_string())?,
+                    language: row.get(6).map_err(|e| e.to_string())?,
+                    default_briefing: row.get(7).map_err(|e| e.to_string())?,
+                    num_segments: row.get(8).map_err(|e| e.to_string())?,
+                    max_tokens: row.get(9).map_err(|e| e.to_string())?,
+                    created_at: row.get(10).map_err(|e| e.to_string())?,
+                    updated_at: row.get(11).map_err(|e| e.to_string())?,
+                })
+            },
+        )?;
+        Ok(ep)
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .ok_or_else(|| AppError::NotFound("Episode profile not found".to_string()))?;
+
+    Ok(Json(result))
+}
+
+pub async fn delete_episode_profile(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> AppResult<Json<bool>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+        let deleted = execute(
+            &conn,
+            "DELETE FROM episode_profiles WHERE id = ?1",
+            vec![box_param(id.clone())],
+        )?;
+        Ok(deleted > 0)
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    if !result {
+        return Err(AppError::NotFound("Episode profile not found".to_string()));
+    }
+
+    Ok(Json(true))
 }

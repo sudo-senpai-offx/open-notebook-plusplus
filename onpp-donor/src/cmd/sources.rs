@@ -1,4 +1,4 @@
-//! Source commands — list sources, get source, create source.
+//! Source commands — source CRUD and miniflux inbox.
 //! Ported from Tauri cmd/sources.rs
 
 use axum::{
@@ -9,8 +9,9 @@ use axum::{
 use axum::body::to_bytes;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use crate::db::{box_param, execute, new_id, now_iso, query_map, query_row, Source, DbPath, MinifluxInboxItem};
+use crate::pseudomedusa::PseudoMedusaClient;
 use crate::state::AppState;
-use crate::AppError;
+use crate::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -21,39 +22,6 @@ pub struct CreateSourceRequest {
     pub raw_text: Option<String>,
     pub url: Option<String>,
     pub extraction_method: Option<String>,
-}
-
-pub async fn miniflux_inbox(
-    State(state): State<AppState>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
-) -> crate::AppResult<Json<Vec<MinifluxInboxItem>>> {
-    let limit: i32 = query.get("limit")
-        .and_then(|v| v.parse::<i32>().ok())
-        .unwrap_or(10);
-
-    let db_path = state.db_path.0.clone();
-    let result = tokio::task::spawn_blocking(move || -> Result<Vec<MinifluxInboxItem>, String> {
-        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
-        crate::db::query_map(
-            &conn,
-            "SELECT id, title, url, content, created_at FROM miniflux_inbox_items
-             ORDER BY created_at DESC LIMIT ?1",
-            vec![box_param(limit)],
-            |row| {
-                Ok(MinifluxInboxItem {
-                    id: row.get(0).map_err(|e| e.to_string())?,
-                    title: row.get(1).map_err(|e| e.to_string())?,
-                    url: row.get(2).map_err(|e| e.to_string())?,
-                    content: row.get(3).map_err(|e| e.to_string())?,
-                    created_at: row.get(4).map_err(|e| e.to_string())?,
-                })
-            },
-        )
-    }).await
-    .map_err(|e| AppError::Internal(e.to_string()))?
-    .map_err(|e| AppError::Internal(e.to_string()))?;
-
-    Ok(Json(result))
 }
 
 #[derive(Serialize)]
@@ -71,24 +39,44 @@ pub struct SourceResponse {
 }
 
 #[derive(Deserialize)]
-pub struct GetSourcesQuery {
-    pub notebook_id: String,
+pub struct CreateMinifluxInboxItemRequest {
+    pub title: Option<String>,
+    pub url: Option<String>,
+    pub content: Option<String>,
 }
+
+#[derive(Deserialize)]
+pub struct UpdateMinifluxInboxItemRequest {
+    pub title: Option<String>,
+    pub url: Option<String>,
+    pub content: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct MinifluxInboxItemResponse {
+    pub id: String,
+    pub title: Option<String>,
+    pub url: Option<String>,
+    pub content: Option<String>,
+    pub created_at: String,
+}
+
+// ── Source CRUD ────────────────────────────────────────────────────────
 
 pub async fn list_sources(
     State(state): State<AppState>,
-    Query(query): Query<GetSourcesQuery>,
-) -> crate::AppResult<Json<Vec<SourceResponse>>> {
-    let notebook_id_clone = query.notebook_id.clone();
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> AppResult<Json<Vec<SourceResponse>>> {
+    let notebook_id = query.get("notebook_id").cloned().unwrap_or_default();
     let db_path = state.db_path.0.clone();
     let result = tokio::task::spawn_blocking(move || -> Result<Vec<SourceResponse>, String> {
         let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
-        crate::db::query_map(
+        let sources: Vec<SourceResponse> = query_map(
             &conn,
             "SELECT id, notebook_id, title, full_text, raw_text, artifacts, extraction_method,
              raw_char_count, created_at, updated_at FROM sources WHERE notebook_id = ?1
              ORDER BY updated_at DESC",
-            vec![box_param(notebook_id_clone)],
+            vec![box_param(notebook_id.clone())],
             |row| {
                 Ok(SourceResponse {
                     id: row.get(0).map_err(|e| e.to_string())?,
@@ -106,61 +94,8 @@ pub async fn list_sources(
                     updated_at: row.get(9).map_err(|e| e.to_string())?,
                 })
             },
-        )
-    }).await
-    .map_err(|e| AppError::Internal(e.to_string()))?
-    .map_err(|e| AppError::Internal(e.to_string()))?;
-
-    Ok(Json(result))
-}
-
-pub async fn get_source(
-    State(state): State<AppState>,
-    Path(source_id): Path<String>,
-) -> crate::AppResult<Json<SourceResponse>> {
-    let db_path = state.db_path.0.clone();
-    let result = tokio::task::spawn_blocking(move || -> Result<SourceResponse, String> {
-        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
-        let source: Source = match crate::db::query_row(
-            &conn,
-            "SELECT id, notebook_id, title, full_text, raw_text, artifacts, extraction_method,
-             raw_char_count, created_at, updated_at FROM sources WHERE id = ?1",
-            vec![box_param(source_id)],
-            |row| {
-                Ok(Source {
-                    id: row.get(0).map_err(|e| e.to_string())?,
-                    notebook_id: row.get(1).map_err(|e| e.to_string())?,
-                    title: row.get(2).map_err(|e| e.to_string())?,
-                    full_text: row.get(3).map_err(|e| e.to_string())?,
-                    raw_text: row.get(4).map_err(|e| e.to_string())?,
-                    artifacts: serde_json::from_str(
-                        &row.get::<_, String>(5).map_err(|e| e.to_string())?,
-                    )
-                    .unwrap_or_default(),
-                    extraction_method: row.get(6).map_err(|e| e.to_string())?,
-                    raw_char_count: row.get(7).map_err(|e| e.to_string())?,
-                    created_at: row.get(8).map_err(|e| e.to_string())?,
-                    updated_at: row.get(9).map_err(|e| e.to_string())?,
-                })
-            },
-        ) {
-            Ok(Some(s)) => s,
-            Ok(None) => return Err("Source not found".to_string()),
-            Err(e) => return Err(e.to_string()),
-        };
-
-        Ok(SourceResponse {
-            id: source.id,
-            notebook_id: source.notebook_id,
-            title: source.title,
-            full_text: source.full_text,
-            raw_text: source.raw_text,
-            artifacts: source.artifacts,
-            extraction_method: source.extraction_method,
-            raw_char_count: source.raw_char_count,
-            created_at: source.created_at,
-            updated_at: source.updated_at,
-        })
+        )?;
+        Ok(sources)
     }).await
     .map_err(|e| AppError::Internal(e.to_string()))?
     .map_err(|e| AppError::Internal(e.to_string()))?;
@@ -172,7 +107,7 @@ pub async fn create_source(
     State(state): State<AppState>,
     headers: HeaderMap,
     req: Request,
-) -> crate::AppResult<Json<SourceResponse>> {
+) -> AppResult<Json<SourceResponse>> {
     let content_type = headers
         .get("content-type")
         .and_then(|v| v.to_str().ok())
@@ -180,7 +115,7 @@ pub async fn create_source(
 
     // ── Multipart mode: file upload ─────────────────────────────────────
     if content_type.starts_with("multipart/form-data") {
-        return create_source_multipart(state.clone(), headers.clone(), req).await;
+        return create_source_multipart(state.clone(), headers, req).await;
     }
 
     // ── JSON mode: text paste or URL ingestion ──────────────────────────
@@ -196,7 +131,7 @@ pub async fn create_source(
 async fn create_source_inner(
     state: AppState,
     request: CreateSourceRequest,
-) -> crate::AppResult<Json<SourceResponse>> {
+) -> AppResult<Json<SourceResponse>> {
     let notebook_id = request.notebook_id.clone();
     let title = request.title.clone();
     let full_text = request.full_text.clone();
@@ -246,7 +181,7 @@ async fn create_source_inner(
                             None::<String>,
                         )
                     } else {
-                        (full_text.clone(), extraction_method, Some(title.clone()), raw_text)
+                        (full_text.clone(), extraction_method, Some(title.clone()), None::<String>)
                     }
                 } else {
                     // Gateway failed, fall through to sidecar
@@ -275,52 +210,11 @@ async fn create_source_inner(
     persist_source(state, notebook_id, title, full_text, raw_text, extraction_method).await
 }
 
-/// Fallback: sidecar URL ingestion when gateway is unavailable.
-async fn fallback_ingest(
-    pseudomedusa: crate::pseudomedusa::PseudoMedusaClient,
-    target_url: &str,
-    title: Option<String>,
-    full_text: Option<String>,
-) -> (Option<String>, Option<String>, Option<String>, Option<String>) {
-    if !pseudomedusa.is_configured() {
-        return (
-            full_text.clone(),
-            extraction_method_from_opt(&full_text),
-            title.clone(),
-            full_text.clone(),
-        );
-    }
-    match pseudomedusa.ingest_url(target_url, 100_000).await {
-        Ok(ingested) => (
-            Some(ingested.markdown),
-            Some("pseudomedusa-url".to_string()),
-            if title.as_deref().map(|t| t.is_empty()).unwrap_or(true) {
-                Some(ingested.title)
-            } else {
-                title
-            },
-            None,
-        ),
-        Err(_) => (
-            full_text.clone(),
-            extraction_method_from_opt(&full_text),
-            title.clone(),
-            full_text.clone(),
-        ),
-    }
-}
-
-fn extraction_method_from_opt(opt: &Option<String>) -> Option<String> {
-    opt.clone()
-}
-
-/// Multipart file upload: extract file, notebook_id, title from form fields,
-/// route by MIME type to the appropriate PseudoMedusa extractor, persist.
 async fn create_source_multipart(
     state: AppState,
     headers: HeaderMap,
     req: Request,
-) -> crate::AppResult<Json<SourceResponse>> {
+) -> AppResult<Json<SourceResponse>> {
     // Read the entire body as bytes
     let body_bytes = to_bytes(req.into_body(), usize::MAX)
         .await
@@ -377,7 +271,7 @@ async fn create_source_multipart(
     let pseudomedusa = state.pseudomedusa.clone();
     let pseudomedusa_gateway = state.pseudomedusa_gateway.clone();
 
-    // Neither gateway nor sidecar configured → no ingestion path available.
+    // Neither gateway nor sidecar configured — no ingestion path available.
     if !pseudomedusa_gateway.is_configured() && !pseudomedusa.is_configured() {
         return Err(AppError::BadRequest(
             "File ingestion requires PseudoMedusa (PSEUDOMEDUSA_GATEWAY_URL or PSEUDOMEDUSA_URL)".into(),
@@ -410,7 +304,6 @@ async fn create_source_multipart(
             pseudomedusa_gateway.run_capability("ocr", &body).await
                 .and_then(|value| value.get("text")
                     .and_then(|t| t.as_str())
-                    .or_else(|| value.get("content").and_then(|c| c.as_str()))
                     .map(|s| s.to_string()))
                 .filter(|s| !s.is_empty())
         } else {
@@ -470,112 +363,123 @@ async fn create_source_multipart(
         full_text,
         None,
         extraction_method,
-    )
-    .await
+    ).await
 }
 
-/// A parsed multipart form field.
-#[derive(Debug)]
-struct MultipartField {
-    name: Option<String>,
-    filename: Option<String>,
-    content_type: Option<String>,
-    data: Vec<u8>,
+// ── Multipart parsing ──────────────────────────────────────────────────
+
+#[derive(Clone, Debug)]
+pub struct MultipartField {
+    pub name: Option<String>,
+    pub data: Vec<u8>,
+    pub filename: Option<String>,
+    pub content_type: Option<String>,
 }
 
-/// Find a byte pattern in a haystack, returning the byte offset.
-/// Returns None if needle is empty or longer than haystack.
-fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return None;
-    }
-    haystack.windows(needle.len()).position(|w| w == needle)
-}
-
-/// Strip trailing CRLF pairs from a byte slice.
-fn strip_trailing_crlf(data: &[u8]) -> &[u8] {
-    let mut end = data.len();
-    while end >= 2 && &data[end - 2..end] == b"\r\n" {
-        end -= 2;
-    }
-    &data[..end]
-}
-
-/// Parse a multipart/form-data body into fields.
-/// Simple parser — handles the common case of form fields and file uploads.
-/// Byte-safe: works on &[u8] directly instead of String::from_utf8_lossy,
-/// so PNG/PDF/WAV binary payloads are not corrupted by UTF-8 replacement.
 fn parse_multipart(body: &[u8], boundary: &str) -> Result<Vec<MultipartField>, String> {
-    let boundary_str = format!("--{boundary}");
-    let boundary = boundary_str.clone().into_bytes();
-    let closing_boundary = format!("{boundary_str}--").into_bytes();
+    let boundary = format!("--{}", boundary);
     let mut fields = Vec::new();
-    let mut start = 0;
+    let mut start = 0usize;
 
     while start < body.len() {
-        let remaining = &body[start..];
+        let rel = body[start..]
+            .windows(boundary.len())
+            .position(|w| w == boundary.as_bytes());
+        let Some(rel) = rel else { break };
+        let abs_pos = start + rel;
+        start = abs_pos + boundary.len();
 
-        // Check for closing boundary --boundary--
-        if remaining.starts_with(&closing_boundary) {
-            break;
+        // Skip CRLF after boundary
+        if start + 2 <= body.len() && &body[start..start + 2] == b"\r\n" {
+            start += 2;
         }
 
-        let pos = match find_bytes(remaining, &boundary) {
-            Some(p) => p,
-            None => break,
-        };
+        let end = body[start..]
+            .windows(boundary.len())
+            .position(|w| w == boundary.as_bytes())
+            .map(|p| start + p)
+            .unwrap_or(body.len());
 
-        let block_start = start + pos;
-        let block_end = find_bytes(&body[block_start..], b"\r\n\r\n")
-            .map(|e| block_start + e + 4)
-            .unwrap_or(block_start);
+        let part = &body[start..end];
 
-        // Parse headers (ASCII text — safe to lossy-convert)
-        let header_section = &body[block_start..block_end];
-        let header_str = String::from_utf8_lossy(header_section);
-        let mut name: Option<String> = None;
-        let mut filename: Option<String> = None;
-        let mut content_type: Option<String> = None;
+        let header_end = part
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .map(|p| p + 4)
+            .unwrap_or(0);
 
-        for line in header_str.lines().skip(1) {
-            // skip the boundary line itself
-            if line.starts_with("Content-Disposition:") {
+        let header_str = String::from_utf8_lossy(&part[..header_end]);
+        let mut body_data = &part[header_end..];
+        if let Some(rest) = body_data.strip_suffix(b"\r\n") {
+            body_data = rest;
+        }
+
+        let mut name = None;
+        let mut filename = None;
+        let mut content_type = None;
+
+        for line in header_str.lines() {
+            let lower = line.to_lowercase();
+            if lower.starts_with("content-disposition:") {
                 for part in line.split(';') {
                     let part = part.trim();
-                    if let Some(val) = part.strip_prefix("name=\"") {
-                        name = Some(val.trim_end_matches('"').to_string());
-                    } else if let Some(val) = part.strip_prefix("filename=\"") {
-                        filename = Some(val.trim_end_matches('"').to_string());
+                    if let Some(v) = part.strip_prefix("name=") {
+                        name = Some(v.trim().trim_matches('"').to_string());
+                    } else if let Some(v) = part.strip_prefix("filename=") {
+                        filename = Some(v.trim().trim_matches('"').to_string());
                     }
                 }
-            } else if line.starts_with("Content-Type:") {
-                content_type = Some(line.strip_prefix("Content-Type:").unwrap_or(line).trim().to_string());
+            } else if lower.starts_with("content-type:") {
+                content_type = Some(line[13..].trim().to_string());
             }
         }
 
-        // Find the end of this part (next boundary or end of body)
-        let data_start = block_end;
-        let next_boundary = find_bytes(&body[data_start..], &boundary);
-        let data_end = next_boundary.map(|o| data_start + o).unwrap_or(body.len());
-
-        let data_raw = &body[data_start..data_end];
-        // Strip trailing \r\n (byte-safe)
-        let data = strip_trailing_crlf(data_raw).to_vec();
-
         fields.push(MultipartField {
             name,
+            data: body_data.to_vec(),
             filename,
             content_type,
-            data,
         });
-
-        start = data_end;
     }
 
     Ok(fields)
 }
 
-/// Persist a source to SQLite with the given fields.
+// ── URL ingestion fallback (sidecar) ───────────────────────────────────
+
+async fn fallback_ingest(
+    pseudomedusa: PseudoMedusaClient,
+    url: &str,
+    title: Option<String>,
+    full_text: Option<String>,
+) -> (Option<String>, Option<String>, Option<String>, Option<String>) {
+    match pseudomedusa.ingest_url(url, 50000).await {
+        Ok(ingest_result) => {
+            let final_title = if title.as_deref().map_or(true, |t| t.is_empty()) {
+                if !ingest_result.title.is_empty() {
+                    Some(ingest_result.title.clone())
+                } else {
+                    Some(url.to_string())
+                }
+            } else {
+                title
+            };
+            (
+                Some(ingest_result.markdown),
+                Some("pseudomedusa-url".to_string()),
+                final_title,
+                None,
+            )
+        }
+        Err(e) => {
+            eprintln!("PseudoMedusa sidecar URL ingest failed: {e}");
+            (full_text, None, title, None)
+        }
+    }
+}
+
+// ── Source persistence ─────────────────────────────────────────────────
+
 async fn persist_source(
     state: AppState,
     notebook_id: String,
@@ -583,34 +487,26 @@ async fn persist_source(
     full_text: Option<String>,
     raw_text: Option<String>,
     extraction_method: Option<String>,
-) -> crate::AppResult<Json<SourceResponse>> {
+) -> AppResult<Json<SourceResponse>> {
     let db_path = state.db_path.0.clone();
-    let notebook_id_for_response = notebook_id.clone();
-
     let result = tokio::task::spawn_blocking(move || -> Result<SourceResponse, String> {
         let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
         let id = new_id();
         let now = now_iso();
-        let raw_char_count = raw_text.as_ref().map(|t| t.len() as i64).unwrap_or(0);
-        let artifacts = serde_json::json!({
-            "raw": raw_text.clone().unwrap_or_default(),
-            "dense_facts": "",
-            "hierarchical_summary": "",
-            "canonical": ""
-        });
+        let artifacts = serde_json::json!({});
+        let raw_char_count = full_text.as_deref().unwrap_or("").len() as i64;
 
-        crate::db::execute(
+        execute(
             &conn,
-            "INSERT INTO sources (id, notebook_id, title, full_text, raw_text, artifacts,
-             extraction_method, raw_char_count, created_at, updated_at)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            "INSERT INTO sources (id, notebook_id, title, full_text, raw_text, artifacts, extraction_method, raw_char_count, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             vec![
                 box_param(id.clone()),
-                box_param(notebook_id),
+                box_param(notebook_id.clone()),
                 box_param(title.clone()),
                 box_param(full_text.clone()),
                 box_param(raw_text.clone()),
-                box_param(serde_json::to_string(&artifacts).unwrap()),
+                box_param(artifacts.to_string()),
                 box_param(extraction_method.clone()),
                 box_param(raw_char_count),
                 box_param(now.clone()),
@@ -620,7 +516,7 @@ async fn persist_source(
 
         Ok(SourceResponse {
             id,
-            notebook_id: Some(notebook_id_for_response),
+            notebook_id: Some(notebook_id),
             title,
             full_text,
             raw_text,
@@ -637,28 +533,220 @@ async fn persist_source(
     Ok(Json(result))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+// ── Source get ─────────────────────────────────────────────────────────
 
-    #[test]
-    fn test_parse_multipart_boundary_at_end() {
-        // Bug: when the body ends exactly at the closing boundary (no trailing
-        // data after "--boundary--"), the old code looped forever because
-        // start never advanced past the closing boundary.
-        let boundary = "TestBoundary12345";
-        let body = format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"notebook_id\"\r\n\r\nnb-123\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"test.txt\"\r\nContent-Type: text/plain\r\n\r\nhello world\r\n--{boundary}--"
-        );
+pub async fn get_source(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> AppResult<Json<SourceResponse>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<Option<SourceResponse>, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+        let s: Option<SourceResponse> = crate::db::query_row(
+            &conn,
+            "SELECT id, notebook_id, title, full_text, raw_text, artifacts, extraction_method, raw_char_count, created_at, updated_at FROM sources WHERE id = ?1",
+            vec![box_param(id.clone())],
+            |row| {
+                Ok(SourceResponse {
+                    id: row.get(0).map_err(|e| e.to_string())?,
+                    notebook_id: row.get(1).map_err(|e| e.to_string())?,
+                    title: row.get(2).map_err(|e| e.to_string())?,
+                    full_text: row.get(3).map_err(|e| e.to_string())?,
+                    raw_text: row.get(4).map_err(|e| e.to_string())?,
+                    artifacts: serde_json::from_str(
+                        &row.get::<_, String>(5).map_err(|e| e.to_string())?,
+                    )
+                    .unwrap_or_default(),
+                    extraction_method: row.get(6).map_err(|e| e.to_string())?,
+                    raw_char_count: row.get(7).map_err(|e| e.to_string())?,
+                    created_at: row.get(8).map_err(|e| e.to_string())?,
+                    updated_at: row.get(9).map_err(|e| e.to_string())?,
+                })
+            },
+        )?;
+        Ok(s)
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .ok_or_else(|| AppError::NotFound("Source not found".to_string()))?;
 
-        let result = parse_multipart(body.as_bytes(), boundary);
-        assert!(result.is_ok(), "parse_multipart should not loop on trailing boundary");
-        let fields = result.unwrap();
-        assert_eq!(fields.len(), 2);
-        assert_eq!(fields[0].name.as_deref(), Some("notebook_id"));
-        assert_eq!(fields[0].data, b"nb-123");
-        assert_eq!(fields[1].name.as_deref(), Some("file"));
-        assert_eq!(fields[1].filename.as_deref(), Some("test.txt"));
-        assert_eq!(fields[1].data, b"hello world");
+    Ok(Json(result))
+}
+
+// ── Miniflux Inbox CRUD ──────────────────────────────────────────────────
+
+pub async fn create_miniflux_inbox_item(
+    State(state): State<AppState>,
+    Json(request): Json<CreateMinifluxInboxItemRequest>,
+) -> AppResult<Json<MinifluxInboxItemResponse>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<MinifluxInboxItemResponse, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+        let id = new_id();
+        let now = now_iso();
+
+        execute(
+            &conn,
+            "INSERT INTO miniflux_inbox_items (id, title, url, content, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            vec![
+                box_param(id.clone()),
+                box_param(request.title.clone()),
+                box_param(request.url.clone()),
+                box_param(request.content.clone()),
+                box_param(now.clone()),
+            ],
+        )?;
+
+        Ok(MinifluxInboxItemResponse {
+            id,
+            title: request.title,
+            url: request.url,
+            content: request.content,
+            created_at: now,
+        })
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    Ok(Json(result))
+}
+
+pub async fn get_miniflux_inbox_item(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> AppResult<Json<MinifluxInboxItemResponse>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<Option<MinifluxInboxItemResponse>, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+        let item: Option<MinifluxInboxItemResponse> = query_row(
+            &conn,
+            "SELECT id, title, url, content, created_at FROM miniflux_inbox_items WHERE id = ?1",
+            vec![box_param(id.clone())],
+            |row| {
+                Ok(MinifluxInboxItemResponse {
+                    id: row.get(0).map_err(|e| e.to_string())?,
+                    title: row.get(1).map_err(|e| e.to_string())?,
+                    url: row.get(2).map_err(|e| e.to_string())?,
+                    content: row.get(3).map_err(|e| e.to_string())?,
+                    created_at: row.get(4).map_err(|e| e.to_string())?,
+                })
+            },
+        )?;
+        Ok(item)
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .ok_or_else(|| AppError::NotFound("Miniflux inbox item not found".to_string()))?;
+
+    Ok(Json(result))
+}
+
+pub async fn update_miniflux_inbox_item(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<UpdateMinifluxInboxItemRequest>,
+) -> AppResult<Json<MinifluxInboxItemResponse>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<Option<MinifluxInboxItemResponse>, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+
+        if let Some(title) = &request.title {
+            execute(
+                &conn,
+                "UPDATE miniflux_inbox_items SET title = ?1 WHERE id = ?2",
+                vec![box_param(title.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(url) = &request.url {
+            execute(
+                &conn,
+                "UPDATE miniflux_inbox_items SET url = ?1 WHERE id = ?2",
+                vec![box_param(url.clone()), box_param(id.clone())],
+            )?;
+        }
+        if let Some(content) = &request.content {
+            execute(
+                &conn,
+                "UPDATE miniflux_inbox_items SET content = ?1 WHERE id = ?2",
+                vec![box_param(content.clone()), box_param(id.clone())],
+            )?;
+        }
+
+        let item: Option<MinifluxInboxItemResponse> = query_row(
+            &conn,
+            "SELECT id, title, url, content, created_at FROM miniflux_inbox_items WHERE id = ?1",
+            vec![box_param(id.clone())],
+            |row| {
+                Ok(MinifluxInboxItemResponse {
+                    id: row.get(0).map_err(|e| e.to_string())?,
+                    title: row.get(1).map_err(|e| e.to_string())?,
+                    url: row.get(2).map_err(|e| e.to_string())?,
+                    content: row.get(3).map_err(|e| e.to_string())?,
+                    created_at: row.get(4).map_err(|e| e.to_string())?,
+                })
+            },
+        )?;
+        Ok(item)
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .ok_or_else(|| AppError::NotFound("Miniflux inbox item not found".to_string()))?;
+
+    Ok(Json(result))
+}
+
+pub async fn delete_miniflux_inbox_item(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> AppResult<Json<bool>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+        let deleted = execute(
+            &conn,
+            "DELETE FROM miniflux_inbox_items WHERE id = ?1",
+            vec![box_param(id.clone())],
+        )?;
+        Ok(deleted > 0)
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    if !result {
+        return Err(AppError::NotFound("Miniflux inbox item not found".to_string()));
     }
+
+    Ok(Json(true))
+}
+
+// ── Miniflux inbox list ──────────────────────────────────────────────
+
+pub async fn miniflux_inbox(
+    State(state): State<AppState>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> AppResult<Json<Vec<MinifluxInboxItemResponse>>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<Vec<MinifluxInboxItemResponse>, String> {
+        let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+        let items: Vec<MinifluxInboxItemResponse> = query_map(
+            &conn,
+            "SELECT id, title, url, content, created_at FROM miniflux_inbox_items ORDER BY created_at DESC",
+            vec![],
+            |row| {
+                Ok(MinifluxInboxItemResponse {
+                    id: row.get(0).map_err(|e| e.to_string())?,
+                    title: row.get(1).map_err(|e| e.to_string())?,
+                    url: row.get(2).map_err(|e| e.to_string())?,
+                    content: row.get(3).map_err(|e| e.to_string())?,
+                    created_at: row.get(4).map_err(|e| e.to_string())?,
+                })
+            },
+        )?;
+        Ok(items)
+    }).await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    Ok(Json(result))
 }

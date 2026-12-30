@@ -97,15 +97,20 @@ pub struct IngestResult {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct OcrResult {
     pub text: String,
+    #[serde(default)]
     pub confidence: f32,
+    #[serde(default)]
     pub engine: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct SttResult {
     pub transcript: String,
+    #[serde(default)]
     pub language: String,
+    #[serde(default)]
     pub duration_sec: f64,
+    #[serde(default)]
     pub engine: String,
 }
 
@@ -410,4 +415,59 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
         return 0.0;
     }
     dot / (na.sqrt() * nb.sqrt())
+}
+
+// ── Unit tests ──────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn ocr_result_missing_optional_fields_deserializes() {
+        // Sidecar response without confidence/engine should not fail.
+        let ocr: OcrResult = serde_json::from_value(json!({"text": "OCR text"})).unwrap();
+        assert_eq!(ocr.text, "OCR text");
+        assert_eq!(ocr.confidence, 0.0);
+        assert_eq!(ocr.engine, "");
+    }
+
+    #[test]
+    fn ocr_result_full_fields_deserializes() {
+        let ocr: OcrResult = serde_json::from_value(json!({
+            "text": "OCR text",
+            "confidence": 0.95,
+            "engine": "tesseract"
+        }))
+        .unwrap();
+        assert_eq!(ocr.text, "OCR text");
+        assert_eq!(ocr.confidence, 0.95);
+        assert_eq!(ocr.engine, "tesseract");
+    }
+
+    #[test]
+    fn stt_result_missing_optional_fields_deserializes() {
+        // Sidecar response without language/duration_sec/engine should not fail.
+        let stt: SttResult = serde_json::from_value(json!({"transcript": "hello world"})).unwrap();
+        assert_eq!(stt.transcript, "hello world");
+        assert_eq!(stt.language, "");
+        assert_eq!(stt.duration_sec, 0.0);
+        assert_eq!(stt.engine, "");
+    }
+
+    #[test]
+    fn stt_result_full_fields_deserializes() {
+        let stt: SttResult = serde_json::from_value(json!({
+            "transcript": "hello world",
+            "language": "en",
+            "duration_sec": 5.0,
+            "engine": "whisper"
+        }))
+        .unwrap();
+        assert_eq!(stt.transcript, "hello world");
+        assert_eq!(stt.language, "en");
+        assert_eq!(stt.duration_sec, 5.0);
+        assert_eq!(stt.engine, "whisper");
+    }
 }

@@ -1396,3 +1396,265 @@ async fn smoke_multipart_audio_stt_sidecar_fallback() {
     }
 }
 
+
+#[tokio::test]
+async fn smoke_transformation_crud() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // POST create
+    let create_res = app.clone().oneshot(
+        Request::builder()
+            .method("POST")
+            .uri("/api/transformations")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({
+                "name": "summarize",
+                "title": "Summarize Text",
+                "description": "Summarize the source text",
+                "prompt": "Summarize this text in one paragraph.",
+                "apply_default": false,
+                "model_id": "llama3.2:1b"
+            }).to_string()))
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(create_res.status(), StatusCode::OK, "expected 200, got {:?}", create_res.status());
+    let create_val = body_json(create_res).await;
+    let tid = create_val["id"].as_str().unwrap().to_string();
+    assert_eq!(create_val["name"], "summarize");
+    assert_eq!(create_val["title"], "Summarize Text");
+
+    // GET by id
+    let get_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/transformations/{}", tid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(get_res.status(), StatusCode::OK);
+    let get_val = body_json(get_res).await;
+    assert_eq!(get_val["id"], tid);
+    assert_eq!(get_val["name"], "summarize");
+
+    // PUT update
+    let put_res = app.clone().oneshot(
+        Request::builder()
+            .method("PUT")
+            .uri(format!("/api/transformations/{}", tid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({
+                "title": "Summarize Text Updated",
+                "prompt": "Summarize this text in two paragraphs."
+            }).to_string()))
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(put_res.status(), StatusCode::OK);
+    let put_val = body_json(put_res).await;
+    assert_eq!(put_val["title"], "Summarize Text Updated");
+    assert_eq!(put_val["prompt"], "Summarize this text in two paragraphs.");
+
+    // DELETE
+    let del_res = app.clone().oneshot(
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/transformations/{}", tid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(del_res.status(), StatusCode::OK);
+    let del_val = body_json(del_res).await;
+    assert_eq!(del_val, true);
+
+    // GET → 404
+    let get404_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/transformations/{}", tid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(get404_res.status(), StatusCode::NOT_FOUND);
+
+    // Clean up env
+    unsafe {
+        std::env::remove_var("OPEN_NOTEBOOK_PASSWORD");
+    }
+}
+
+#[tokio::test]
+async fn smoke_episode_profile_crud() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // POST create
+    let create_res = app.clone().oneshot(
+        Request::builder()
+            .method("POST")
+            .uri("/api/episode-profiles")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({
+                "name": "daily-briefing",
+                "default_briefing": "Provide a daily news briefing",
+                "language": "en",
+                "num_segments": 3,
+                "max_tokens": 4096
+            }).to_string()))
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(create_res.status(), StatusCode::OK);
+    let create_val = body_json(create_res).await;
+    let ep_id = create_val["id"].as_str().unwrap().to_string();
+    assert_eq!(create_val["name"], "daily-briefing");
+    assert_eq!(create_val["num_segments"], 3);
+
+    // GET by id
+    let get_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/episode-profiles/{}", ep_id))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(get_res.status(), StatusCode::OK);
+    let get_val = body_json(get_res).await;
+    assert_eq!(get_val["id"], ep_id);
+    assert_eq!(get_val["name"], "daily-briefing");
+
+    // PUT update
+    let put_res = app.clone().oneshot(
+        Request::builder()
+            .method("PUT")
+            .uri(format!("/api/episode-profiles/{}", ep_id))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({
+                "default_briefing": "Provide an evening news briefing",
+                "num_segments": 5
+            }).to_string()))
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(put_res.status(), StatusCode::OK);
+    let put_val = body_json(put_res).await;
+    assert_eq!(put_val["default_briefing"], "Provide an evening news briefing");
+    assert_eq!(put_val["num_segments"], 5);
+
+    // DELETE
+    let del_res = app.clone().oneshot(
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/episode-profiles/{}", ep_id))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(del_res.status(), StatusCode::OK);
+
+    // GET → 404
+    let get404_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/episode-profiles/{}", ep_id))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(get404_res.status(), StatusCode::NOT_FOUND);
+
+    // Clean up env
+    unsafe {
+        std::env::remove_var("OPEN_NOTEBOOK_PASSWORD");
+    }
+}
+
+#[tokio::test]
+async fn smoke_miniflux_inbox_crud() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // POST create
+    let create_res = app.clone().oneshot(
+        Request::builder()
+            .method("POST")
+            .uri("/api/sources/inbox/miniflux")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({
+                "title": "Article Title",
+                "url": "https://example.com/article",
+                "content": "Article content here"
+            }).to_string()))
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(create_res.status(), StatusCode::OK);
+    let create_val = body_json(create_res).await;
+    let mi_id = create_val["id"].as_str().unwrap().to_string();
+    assert_eq!(create_val["title"], "Article Title");
+    assert_eq!(create_val["url"], "https://example.com/article");
+
+    // GET by id
+    let get_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/sources/inbox/miniflux/{}", mi_id))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(get_res.status(), StatusCode::OK);
+    let get_val = body_json(get_res).await;
+    assert_eq!(get_val["id"], mi_id);
+    assert_eq!(get_val["title"], "Article Title");
+
+    // PUT update
+    let put_res = app.clone().oneshot(
+        Request::builder()
+            .method("PUT")
+            .uri(format!("/api/sources/inbox/miniflux/{}", mi_id))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({
+                "title": "Updated Article Title",
+                "content": "Updated content"
+            }).to_string()))
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(put_res.status(), StatusCode::OK);
+    let put_val = body_json(put_res).await;
+    assert_eq!(put_val["title"], "Updated Article Title");
+    assert_eq!(put_val["content"], "Updated content");
+
+    // DELETE
+    let del_res = app.clone().oneshot(
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/sources/inbox/miniflux/{}", mi_id))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(del_res.status(), StatusCode::OK);
+
+    // GET → 404
+    let get404_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/sources/inbox/miniflux/{}", mi_id))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(get404_res.status(), StatusCode::NOT_FOUND);
+
+    // Clean up env
+    unsafe {
+        std::env::remove_var("OPEN_NOTEBOOK_PASSWORD");
+    }
+}
