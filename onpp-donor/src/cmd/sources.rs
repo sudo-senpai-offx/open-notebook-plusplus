@@ -71,30 +71,57 @@ pub async fn list_sources(
     let db_path = state.db_path.0.clone();
     let result = tokio::task::spawn_blocking(move || -> Result<Vec<SourceResponse>, String> {
         let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
-        let sources: Vec<SourceResponse> = query_map(
-            &conn,
-            "SELECT id, notebook_id, title, full_text, raw_text, artifacts, extraction_method,
-             raw_char_count, created_at, updated_at FROM sources WHERE notebook_id = ?1
-             ORDER BY updated_at DESC",
-            vec![box_param(notebook_id.clone())],
-            |row| {
-                Ok(SourceResponse {
-                    id: row.get(0).map_err(|e| e.to_string())?,
-                    notebook_id: row.get(1).map_err(|e| e.to_string())?,
-                    title: row.get(2).map_err(|e| e.to_string())?,
-                    full_text: row.get(3).map_err(|e| e.to_string())?,
-                    raw_text: row.get(4).map_err(|e| e.to_string())?,
-                    artifacts: serde_json::from_str(
-                        &row.get::<_, String>(5).map_err(|e| e.to_string())?,
-                    )
-                    .unwrap_or_default(),
-                    extraction_method: row.get(6).map_err(|e| e.to_string())?,
-                    raw_char_count: row.get(7).map_err(|e| e.to_string())?,
-                    created_at: row.get(8).map_err(|e| e.to_string())?,
-                    updated_at: row.get(9).map_err(|e| e.to_string())?,
-                })
-            },
-        )?;
+        let sources: Vec<SourceResponse> = if notebook_id.is_empty() {
+            query_map(
+                &conn,
+                "SELECT id, notebook_id, title, full_text, raw_text, artifacts, extraction_method,
+                 raw_char_count, created_at, updated_at FROM sources
+                 ORDER BY updated_at DESC",
+                vec![],
+                |row| {
+                    Ok(SourceResponse {
+                        id: row.get(0).map_err(|e| e.to_string())?,
+                        notebook_id: row.get(1).map_err(|e| e.to_string())?,
+                        title: row.get(2).map_err(|e| e.to_string())?,
+                        full_text: row.get(3).map_err(|e| e.to_string())?,
+                        raw_text: row.get(4).map_err(|e| e.to_string())?,
+                        artifacts: serde_json::from_str(
+                            &row.get::<_, String>(5).map_err(|e| e.to_string())?,
+                        )
+                        .unwrap_or_default(),
+                        extraction_method: row.get(6).map_err(|e| e.to_string())?,
+                        raw_char_count: row.get(7).map_err(|e| e.to_string())?,
+                        created_at: row.get(8).map_err(|e| e.to_string())?,
+                        updated_at: row.get(9).map_err(|e| e.to_string())?,
+                    })
+                },
+            )?
+        } else {
+            query_map(
+                &conn,
+                "SELECT id, notebook_id, title, full_text, raw_text, artifacts, extraction_method,
+                 raw_char_count, created_at, updated_at FROM sources WHERE notebook_id = ?1
+                 ORDER BY updated_at DESC",
+                vec![box_param(notebook_id.clone())],
+                |row| {
+                    Ok(SourceResponse {
+                        id: row.get(0).map_err(|e| e.to_string())?,
+                        notebook_id: row.get(1).map_err(|e| e.to_string())?,
+                        title: row.get(2).map_err(|e| e.to_string())?,
+                        full_text: row.get(3).map_err(|e| e.to_string())?,
+                        raw_text: row.get(4).map_err(|e| e.to_string())?,
+                        artifacts: serde_json::from_str(
+                            &row.get::<_, String>(5).map_err(|e| e.to_string())?,
+                        )
+                        .unwrap_or_default(),
+                        extraction_method: row.get(6).map_err(|e| e.to_string())?,
+                        raw_char_count: row.get(7).map_err(|e| e.to_string())?,
+                        created_at: row.get(8).map_err(|e| e.to_string())?,
+                        updated_at: row.get(9).map_err(|e| e.to_string())?,
+                    })
+                },
+            )?
+        };
         Ok(sources)
     }).await
     .map_err(|e| AppError::Internal(e.to_string()))?

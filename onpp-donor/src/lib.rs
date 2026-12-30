@@ -101,6 +101,7 @@ pub type AppResult<T> = Result<T, AppError>;
 pub mod cmd;
 pub mod crypto;
 pub mod db;
+pub mod fsrs;
 pub mod pseudomedusa;
 pub mod pseudomedusa_gateway;
 pub mod providers;

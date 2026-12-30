@@ -59,7 +59,7 @@ export function ReviewQueue({
     setLoading(true)
     try {
       const due = notebookId
-        ? await reviewApi.dueForNotebook(notebookId)
+        ? await reviewApi.due(notebookId)
         : await reviewApi.due()
       setCards(due)
       setIndex(0)

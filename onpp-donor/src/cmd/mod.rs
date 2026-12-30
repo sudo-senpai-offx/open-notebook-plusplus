@@ -219,6 +219,8 @@ pub fn build_router(state: AppState) -> Router {
 
         // ── Flashcards ───────────────────────────────────────────────
         .route("/api/flashcards/generate", post(flashcards::generate_flashcards))
+        .route("/api/flashcards/{id}/review", post(flashcards::review_flashcard))
+        .route("/api/flashcards/due", get(flashcards::due_flashcards))
 
         // ── Attachments ──────────────────────────────────────────────
         .route("/api/attachments/upload", post(attachments::upload_attachment))

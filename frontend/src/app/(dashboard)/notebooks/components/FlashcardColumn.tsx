@@ -45,7 +45,7 @@ export function FlashcardColumn({
   const fetchCards = useCallback(async () => {
     setIsFetching(true)
     try {
-      const due = await reviewApi.dueForNotebook(notebookId)
+      const due = await reviewApi.due(notebookId)
       setCards(due)
     } catch (error) {
       console.error('Failed to fetch flashcards:', error)
