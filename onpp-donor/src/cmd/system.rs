@@ -9,7 +9,7 @@ use axum::{
     Json,
 };
 use crate::db::{
-    box_param, DbPath, EpisodeProfile, MinifluxInboxItem, ProcessingFlags, RecentlyViewed,
+    box_param, DbPath, EpisodeProfile, MinifluxInboxItem, RecentlyViewed,
     Transformation, execute, new_id, now_iso, bool_to_i32,
 };
 use crate::state::AppState;
@@ -161,131 +161,62 @@ pub async fn credentials_status(
     State(state): State<AppState>,
 ) -> AppResult<Json<CredentialsStatusResponse>> {
     let encryption_configured = state.crypto.is_configured();
-
     let db_path = state.db_path.0.clone();
-    let crypto = state.crypto.clone();
-    let flags: Option<ProcessingFlags> = tokio::task::spawn_blocking(move || -> Result<Option<ProcessingFlags>, String> {
+    let flags = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, String> {
         let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
-        let crypto = &crypto;
         crate::db::query_row(
             &conn,
-            "SELECT deepseek_ds_session_id, deepseek_authorization_token, deepseek_pc_url,
-             google_ai_mode_url, lightpanda_cdp_url, gemini_api_key, duck_ai_url,
-             duck_ai_default_model, groq_api_key, nvidia_api_key, openrouter_api_key,
-             cloudflare_api_key, cloudflare_base_url, ollama_url, ollama_default_model,
-             cloud_parse_enabled, cloud_parse_provider FROM processing_flags
+            "SELECT
+             CASE WHEN deepseek_authorization_token IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN groq_api_key IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN nvidia_api_key IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN openrouter_api_key IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN cloudflare_api_key IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN gemini_api_key IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN duck_ai_url IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN ollama_url IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN deepseek_ds_session_id IS NOT NULL THEN 1 ELSE 0 END
+             FROM processing_flags
              WHERE id = 'open_notebook:processing_flags'",
             vec![],
             |row| {
-                Ok(ProcessingFlags {
-                    id: String::new(),
-                    allow_local_processing: false,
-                    local_fallback_by_feature: serde_json::Value::Null,
-                    deepseek_ds_session_id: row.get(0).map_err(|e| e.to_string())?,
-                    deepseek_authorization_token: row.get(1).map_err(|e| e.to_string())?,
-                    deepseek_pc_url: row.get(2).map_err(|e| e.to_string())?,
-                    google_ai_mode_url: row.get(3).map_err(|e| e.to_string())?,
-                    lightpanda_cdp_url: row.get(4).map_err(|e| e.to_string())?,
-                    gemini_api_key: row
-                        .get::<_, Option<String>>(5)
-                        .map_err(|e| e.to_string())?
-                        .as_deref()
-                        .map(|s| crypto.decrypt(s)),
-                    duck_ai_url: row.get(6).map_err(|e| e.to_string())?,
-                    duck_ai_default_model: row.get(7).map_err(|e| e.to_string())?,
-                    groq_api_key: row
-                        .get::<_, Option<String>>(8)
-                        .map_err(|e| e.to_string())?
-                        .as_deref()
-                        .map(|s| crypto.decrypt(s)),
-                    nvidia_api_key: row
-                        .get::<_, Option<String>>(9)
-                        .map_err(|e| e.to_string())?
-                        .as_deref()
-                        .map(|s| crypto.decrypt(s)),
-                    openrouter_api_key: row
-                        .get::<_, Option<String>>(10)
-                        .map_err(|e| e.to_string())?
-                        .as_deref()
-                        .map(|s| crypto.decrypt(s)),
-                    cloudflare_api_key: row
-                        .get::<_, Option<String>>(11)
-                        .map_err(|e| e.to_string())?
-                        .as_deref()
-                        .map(|s| crypto.decrypt(s)),
-                    cloudflare_base_url: row.get(12).map_err(|e| e.to_string())?,
-                    ollama_url: row.get(13).map_err(|e| e.to_string())?,
-                    ollama_default_model: row.get(14).map_err(|e| e.to_string())?,
-                    session_cloud_local_switching: false,
-                    session_auto_compaction_threshold: 0.0,
-                    session_auto_compaction_hard_limit: 0.0,
-                    session_high_priority_timeout_days: 0,
-                    cloud_parse_enabled: row.get::<_, i32>(15).map_err(|e| e.to_string())? != 0,
-                    cloud_parse_provider: row.get(16).map_err(|e| e.to_string())?,
-                    sync_dir: None,
-                    sync_token: None,
-                    sync_paired_devices: Vec::new(),
-                    sync_auto_sync: false,
-                    sync_userspace_only: false,
-                    sync_notebooks: false,
-                    sync_sessions: false,
-                    sync_analytics_enabled: false,
-                    sync_last_sync_at: None,
-                    sync_conflict_resolution: String::new(),
-                    provider_configs: serde_json::Value::Null,
-                    updated_at: String::new(),
-                })
+                Ok(serde_json::json!({
+                    "deepseek": row.get::<_, i32>(0).map_err(|e| e.to_string())? != 0,
+                    "groq": row.get::<_, i32>(1).map_err(|e| e.to_string())? != 0,
+                    "nvidia": row.get::<_, i32>(2).map_err(|e| e.to_string())? != 0,
+                    "openrouter": row.get::<_, i32>(3).map_err(|e| e.to_string())? != 0,
+                    "cloudflare": row.get::<_, i32>(4).map_err(|e| e.to_string())? != 0,
+                    "gemini": row.get::<_, i32>(5).map_err(|e| e.to_string())? != 0,
+                    "duck_ai": row.get::<_, i32>(6).map_err(|e| e.to_string())? != 0,
+                    "ollama": row.get::<_, i32>(7).map_err(|e| e.to_string())? != 0,
+                    "deepseek_session": row.get::<_, i32>(8).map_err(|e| e.to_string())? != 0,
+                }))
             },
-        )
-    }).await.map_err(|e| AppError::Internal(e.to_string()))?
-    .map_err(|e| AppError::Internal(e.to_string()))?;
+        )?.ok_or_else(|| "processing_flags not found".to_string())
+    }).await.map_err(|e| AppError::Internal(e.to_string()))?;
+
+    let flags = flags?;
 
     let mut configured = HashMap::new();
     let mut source = HashMap::new();
 
-    // Provider env var names to check
-    let provider_env_vars: &[(&str, &str)] = &[
-        ("deepseek", "DEEPSEEK_API_KEY"),
-        ("groq", "GROQ_API_KEY"),
-        ("nvidia", "NVIDIA_API_KEY"),
-        ("openrouter", "OPENROUTER_API_KEY"),
-        ("cloudflare", "CLOUDFLARE_API_TOKEN"),
-        ("gemini", "GEMINI_API_KEY"),
-        ("duck_ai", "DUCK_AI_URL"),
-        ("ollama", "OLLAMA_URL"),
+    let provider_env_vars: &[(&str, &str, &str)] = &[
+        ("deepseek", "DEEPSEEK_API_KEY", "deepseek"),
+        ("groq", "GROQ_API_KEY", "groq"),
+        ("nvidia", "NVIDIA_API_KEY", "nvidia"),
+        ("openrouter", "OPENROUTER_API_KEY", "openrouter"),
+        ("cloudflare", "CLOUDFLARE_API_TOKEN", "cloudflare"),
+        ("gemini", "GEMINI_API_KEY", "gemini"),
+        ("duck_ai", "DUCK_AI_URL", "duck_ai"),
+        ("ollama", "OLLAMA_URL", "ollama"),
     ];
 
-    for (provider_id, env_var) in provider_env_vars {
-        // Check DB first
-        let db_configured = match *provider_id {
-            "deepseek" => flags.as_ref().map_or(false, |f| {
-                f.deepseek_authorization_token.as_ref().map_or(false, |v| !v.is_empty())
-            }),
-            "groq" => flags.as_ref().map_or(false, |f| {
-                f.groq_api_key.as_ref().map_or(false, |v| !v.is_empty())
-            }),
-            "nvidia" => flags.as_ref().map_or(false, |f| {
-                f.nvidia_api_key.as_ref().map_or(false, |v| !v.is_empty())
-            }),
-            "openrouter" => flags.as_ref().map_or(false, |f| {
-                f.openrouter_api_key.as_ref().map_or(false, |v| !v.is_empty())
-            }),
-            "cloudflare" => flags.as_ref().map_or(false, |f| {
-                f.cloudflare_api_key.as_ref().map_or(false, |v| !v.is_empty())
-            }),
-            "gemini" => flags.as_ref().map_or(false, |f| {
-                f.gemini_api_key.as_ref().map_or(false, |v| !v.is_empty())
-            }),
-            "duck_ai" => flags.as_ref().map_or(false, |f| {
-                f.duck_ai_url.as_ref().map_or(false, |v| !v.is_empty())
-            }),
-            "ollama" => flags.as_ref().map_or(false, |f| {
-                f.ollama_url.as_ref().map_or(false, |v| !v.is_empty())
-            }),
-            _ => false,
-        };
+    for (provider_id, env_var, flag_key) in provider_env_vars {
+        let db_configured = flags
+            .get(flag_key)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
 
-        // Check environment variable
         let env_configured = std::env::var(env_var)
             .map(|v| !v.is_empty())
             .unwrap_or(false);
@@ -397,22 +328,19 @@ pub struct SettingsResponse {
     pub session_auto_compaction_threshold: f64,
     pub session_auto_compaction_hard_limit: f64,
     pub session_high_priority_timeout_days: i32,
-    pub deepseek_ds_session_id: Option<String>,
-    pub deepseek_authorization_token: Option<String>,
+    pub deepseek_ds_session_id_configured: bool,
+    pub deepseek_authorization_token_configured: bool,
     pub deepseek_pc_url: Option<String>,
     pub google_ai_mode_url: Option<String>,
     pub lightpanda_cdp_url: Option<String>,
-    pub gemini_api_key: Option<String>,
+    pub gemini_api_key_configured: bool,
     pub duck_ai_url: Option<String>,
     pub duck_ai_default_model: Option<String>,
-    pub groq_api_key: Option<String>,
-    pub nvidia_api_key: Option<String>,
-    pub openrouter_api_key: Option<String>,
-    pub cloudflare_api_key: Option<String>,
+    pub groq_api_key_configured: bool,
+    pub nvidia_api_key_configured: bool,
+    pub openrouter_api_key_configured: bool,
+    pub cloudflare_api_key_configured: bool,
     pub cloudflare_base_url: Option<String>,
-    pub deepseek_authorization_token_configured: bool,
-    pub deepseek_ds_session_id_configured: bool,
-    pub gemini_api_key_configured: bool,
     // Runtime settings
     pub fallback_chain: Option<String>,
     pub provider_rpm_limits: Option<String>,
@@ -445,62 +373,54 @@ pub async fn settings_get(
     let result = tokio::task::spawn_blocking(move || -> Result<SettingsResponse, String> {
         let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
 
-        // Read processing_flags
-        let flags: Option<ProcessingFlags> = crate::db::query_row(
+        // Read processing_flags as JSON
+        let flags: Option<serde_json::Value> = crate::db::query_row(
             &conn,
             "SELECT allow_local_processing, cloud_parse_enabled, cloud_parse_provider,
              ollama_url, ollama_default_model, session_cloud_local_switching,
              session_auto_compaction_threshold, session_auto_compaction_hard_limit,
-             session_high_priority_timeout_days, deepseek_ds_session_id,
-             deepseek_authorization_token, deepseek_pc_url, google_ai_mode_url,
-             lightpanda_cdp_url, gemini_api_key, duck_ai_url, duck_ai_default_model,
-             groq_api_key, nvidia_api_key, openrouter_api_key, cloudflare_api_key,
-             cloudflare_base_url FROM processing_flags
+             session_high_priority_timeout_days, deepseek_pc_url, google_ai_mode_url,
+             lightpanda_cdp_url, duck_ai_url, duck_ai_default_model,
+             cloudflare_base_url,
+             CASE WHEN deepseek_ds_session_id IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN deepseek_authorization_token IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN gemini_api_key IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN groq_api_key IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN nvidia_api_key IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN openrouter_api_key IS NOT NULL THEN 1 ELSE 0 END,
+             CASE WHEN cloudflare_api_key IS NOT NULL THEN 1 ELSE 0 END
+             FROM processing_flags
              WHERE id = 'open_notebook:processing_flags'",
             vec![],
             |row| {
-                Ok(ProcessingFlags {
-                    id: String::new(),
-                    allow_local_processing: row.get::<_, i32>(0).map_err(|e| e.to_string())? != 0,
-                    local_fallback_by_feature: serde_json::Value::Null,
-                    deepseek_ds_session_id: row.get(9).map_err(|e| e.to_string())?,
-                    deepseek_authorization_token: row.get(10).map_err(|e| e.to_string())?,
-                    deepseek_pc_url: row.get(11).map_err(|e| e.to_string())?,
-                    google_ai_mode_url: row.get(12).map_err(|e| e.to_string())?,
-                    lightpanda_cdp_url: row.get(13).map_err(|e| e.to_string())?,
-                    gemini_api_key: row.get(14).map_err(|e| e.to_string())?,
-                    duck_ai_url: row.get(15).map_err(|e| e.to_string())?,
-                    duck_ai_default_model: row.get(16).map_err(|e| e.to_string())?,
-                    groq_api_key: row.get(17).map_err(|e| e.to_string())?,
-                    nvidia_api_key: row.get(18).map_err(|e| e.to_string())?,
-                    openrouter_api_key: row.get(19).map_err(|e| e.to_string())?,
-                    cloudflare_api_key: row.get(20).map_err(|e| e.to_string())?,
-                    cloudflare_base_url: row.get(21).map_err(|e| e.to_string())?,
-                    ollama_url: row.get(3).map_err(|e| e.to_string())?,
-                    ollama_default_model: row.get(4).map_err(|e| e.to_string())?,
-                    session_cloud_local_switching: row.get::<_, i32>(5).map_err(|e| e.to_string())? != 0,
-                    session_auto_compaction_threshold: row.get(6).map_err(|e| e.to_string())?,
-                    session_auto_compaction_hard_limit: row.get(7).map_err(|e| e.to_string())?,
-                    session_high_priority_timeout_days: row.get(8).map_err(|e| e.to_string())?,
-                    cloud_parse_enabled: row.get::<_, i32>(1).map_err(|e| e.to_string())? != 0,
-                    cloud_parse_provider: row.get(2).map_err(|e| e.to_string())?,
-                    sync_dir: None,
-                    sync_token: None,
-                    sync_paired_devices: Vec::new(),
-                    sync_auto_sync: false,
-                    sync_userspace_only: false,
-                    sync_notebooks: false,
-                    sync_sessions: false,
-                    sync_analytics_enabled: false,
-                    sync_last_sync_at: None,
-                    sync_conflict_resolution: String::new(),
-                    provider_configs: serde_json::Value::Null,
-                    updated_at: String::new(),
-                })
+                Ok(serde_json::json!({
+                    "allow_local_processing": row.get::<_, i32>(0).map_err(|e| e.to_string())? != 0,
+                    "cloud_parse_enabled": row.get::<_, i32>(1).map_err(|e| e.to_string())? != 0,
+                    "cloud_parse_provider": row.get::<_, Option<String>>(2).ok().flatten(),
+                    "ollama_url": row.get::<_, Option<String>>(3).ok().flatten(),
+                    "ollama_default_model": row.get::<_, Option<String>>(4).ok().flatten(),
+                    "session_cloud_local_switching": row.get::<_, i32>(5).map_err(|e| e.to_string())? != 0,
+                    "session_auto_compaction_threshold": row.get::<_, f64>(6).map_err(|e| e.to_string())?,
+                    "session_auto_compaction_hard_limit": row.get::<_, f64>(7).map_err(|e| e.to_string())?,
+                    "session_high_priority_timeout_days": row.get::<_, i32>(8).map_err(|e| e.to_string())?,
+                    "deepseek_pc_url": row.get::<_, Option<String>>(9).ok().flatten(),
+                    "google_ai_mode_url": row.get::<_, Option<String>>(10).ok().flatten(),
+                    "lightpanda_cdp_url": row.get::<_, Option<String>>(11).ok().flatten(),
+                    "duck_ai_url": row.get::<_, Option<String>>(12).ok().flatten(),
+                    "duck_ai_default_model": row.get::<_, Option<String>>(13).ok().flatten(),
+                    "cloudflare_base_url": row.get::<_, Option<String>>(14).ok().flatten(),
+                    "deepseek_ds_session_id_configured": row.get::<_, i32>(15).map_err(|e| e.to_string())? != 0,
+                    "deepseek_authorization_token_configured": row.get::<_, i32>(16).map_err(|e| e.to_string())? != 0,
+                    "gemini_api_key_configured": row.get::<_, i32>(17).map_err(|e| e.to_string())? != 0,
+                    "groq_api_key_configured": row.get::<_, i32>(18).map_err(|e| e.to_string())? != 0,
+                    "nvidia_api_key_configured": row.get::<_, i32>(19).map_err(|e| e.to_string())? != 0,
+                    "openrouter_api_key_configured": row.get::<_, i32>(20).map_err(|e| e.to_string())? != 0,
+                    "cloudflare_api_key_configured": row.get::<_, i32>(21).map_err(|e| e.to_string())? != 0,
+                }))
             },
         )?;
 
-        // Read runtime_settings
+        // Read runtime_settings as JSON
         let runtime: Option<serde_json::Value> = crate::db::query_row(
             &conn,
             "SELECT fallback_chain, provider_rpm_limits, deepseek_max_single_turn_chars,
@@ -544,65 +464,61 @@ pub async fn settings_get(
         let flags = flags.ok_or_else(|| "Processing flags not found".to_string())?;
         let runtime = runtime.unwrap_or(serde_json::Value::Null);
 
-        // Compute configured flags before moving Option values
-        let deepseek_auth_configured = flags
-            .deepseek_authorization_token
-            .as_ref()
-            .map_or(false, |v| !v.is_empty());
-        let deepseek_ds_configured = flags
-            .deepseek_ds_session_id
-            .as_ref()
-            .map_or(false, |v| !v.is_empty());
-        let gemini_configured = flags.gemini_api_key.as_ref().map_or(false, |v| !v.is_empty());
+        // Merge runtime over flags (runtime takes precedence)
+        let mut merged = flags;
+        if let serde_json::Value::Object(ref mut map) = merged {
+            if let serde_json::Value::Object(ref rt) = runtime {
+                for (k, v) in rt {
+                    map.insert(k.clone(), v.clone());
+                }
+            }
+        }
 
         Ok(SettingsResponse {
-            allow_local_processing: flags.allow_local_processing,
-            cloud_parse_enabled: flags.cloud_parse_enabled,
-            cloud_parse_provider: flags.cloud_parse_provider,
-            ollama_url: flags.ollama_url,
-            ollama_default_model: flags.ollama_default_model,
-            session_cloud_local_switching: flags.session_cloud_local_switching,
-            session_auto_compaction_threshold: flags.session_auto_compaction_threshold,
-            session_auto_compaction_hard_limit: flags.session_auto_compaction_hard_limit,
-            session_high_priority_timeout_days: flags.session_high_priority_timeout_days,
-            deepseek_ds_session_id: flags.deepseek_ds_session_id,
-            deepseek_authorization_token: flags.deepseek_authorization_token,
-            deepseek_pc_url: flags.deepseek_pc_url,
-            google_ai_mode_url: flags.google_ai_mode_url,
-            lightpanda_cdp_url: flags.lightpanda_cdp_url,
-            gemini_api_key: flags.gemini_api_key,
-            duck_ai_url: flags.duck_ai_url,
-            duck_ai_default_model: flags.duck_ai_default_model,
-            groq_api_key: flags.groq_api_key,
-            nvidia_api_key: flags.nvidia_api_key,
-            openrouter_api_key: flags.openrouter_api_key,
-            cloudflare_api_key: flags.cloudflare_api_key,
-            cloudflare_base_url: flags.cloudflare_base_url,
-            deepseek_authorization_token_configured: deepseek_auth_configured,
-            deepseek_ds_session_id_configured: deepseek_ds_configured,
-            gemini_api_key_configured: gemini_configured,
-            fallback_chain: runtime.get("fallback_chain").and_then(|v| v.as_str()).map(|s| s.to_string()),
-            provider_rpm_limits: runtime.get("provider_rpm_limits").and_then(|v| v.as_str()).map(|s| s.to_string()),
-            deepseek_max_single_turn_chars: runtime.get("deepseek_max_single_turn_chars").and_then(|v| v.as_i64()).map(|v| v as i32),
-            ack_chunk_chars: runtime.get("ack_chunk_chars").and_then(|v| v.as_i64()).map(|v| v as i32),
-            rolling_history_turns: runtime.get("rolling_history_turns").and_then(|v| v.as_i64()).map(|v| v as i32),
-            default_artifact_tier: runtime.get("default_artifact_tier").and_then(|v| v.as_str()).map(|s| s.to_string()),
-            fsrs_desired_retention: runtime.get("fsrs_desired_retention").and_then(|v| v.as_f64()),
-            fsrs_new_cards_per_day: runtime.get("fsrs_new_cards_per_day").and_then(|v| v.as_i64()).map(|v| v as i32),
-            fsrs_leech_threshold: runtime.get("fsrs_leech_threshold").and_then(|v| v.as_i64()).map(|v| v as i32),
-            storytelling_diversion_budget_max: runtime.get("storytelling_diversion_budget_max").and_then(|v| v.as_i64()).map(|v| v as i32),
-            style_scorer_llm_weight: runtime.get("style_scorer_llm_weight").and_then(|v| v.as_f64()),
-            podcast_tts_priority: runtime.get("podcast_tts_priority").and_then(|v| v.as_str()).map(|s| s.to_string()),
-            source_staleness_threshold_hours: runtime.get("source_staleness_threshold_hours").and_then(|v| v.as_i64()).map(|v| v as i32),
-            inbox_auto_sync_enabled: runtime.get("inbox_auto_sync_enabled").and_then(|v| v.as_bool()).unwrap_or(false),
-            processing_mode: runtime.get("processing_mode").and_then(|v| v.as_str()).map(|s| s.to_string()),
-            tier_1_order: runtime.get("tier_1_order").and_then(|v| v.as_str()).map(|s| s.to_string()),
-            tier_2_enabled: runtime.get("tier_2_enabled").and_then(|v| v.as_bool()).unwrap_or(false),
-            tier_3_enabled: runtime.get("tier_3_enabled").and_then(|v| v.as_bool()).unwrap_or(false),
-            prefer_api_key_providers: runtime.get("prefer_api_key_providers").and_then(|v| v.as_bool()).unwrap_or(false),
-            cloud_retry_interval_seconds: runtime.get("cloud_retry_interval_seconds").and_then(|v| v.as_i64()).map(|v| v as i32),
-            cloud_retry_max_minutes: runtime.get("cloud_retry_max_minutes").and_then(|v| v.as_i64()).map(|v| v as i32),
-            vault_retention_days: runtime.get("vault_retention_days").and_then(|v| v.as_i64()).map(|v| v as i32),
+            allow_local_processing: merged.get("allow_local_processing").and_then(|v| v.as_bool()).unwrap_or(false),
+            cloud_parse_enabled: merged.get("cloud_parse_enabled").and_then(|v| v.as_bool()).unwrap_or(false),
+            cloud_parse_provider: merged.get("cloud_parse_provider").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            ollama_url: merged.get("ollama_url").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            ollama_default_model: merged.get("ollama_default_model").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            session_cloud_local_switching: merged.get("session_cloud_local_switching").and_then(|v| v.as_bool()).unwrap_or(false),
+            session_auto_compaction_threshold: merged.get("session_auto_compaction_threshold").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            session_auto_compaction_hard_limit: merged.get("session_auto_compaction_hard_limit").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            session_high_priority_timeout_days: merged.get("session_high_priority_timeout_days").and_then(|v| v.as_i64()).map(|v| v as i32).unwrap_or(0),
+            deepseek_ds_session_id_configured: merged.get("deepseek_ds_session_id_configured").and_then(|v| v.as_bool()).unwrap_or(false),
+            deepseek_authorization_token_configured: merged.get("deepseek_authorization_token_configured").and_then(|v| v.as_bool()).unwrap_or(false),
+            deepseek_pc_url: merged.get("deepseek_pc_url").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            google_ai_mode_url: merged.get("google_ai_mode_url").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            lightpanda_cdp_url: merged.get("lightpanda_cdp_url").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            gemini_api_key_configured: merged.get("gemini_api_key_configured").and_then(|v| v.as_bool()).unwrap_or(false),
+            duck_ai_url: merged.get("duck_ai_url").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            duck_ai_default_model: merged.get("duck_ai_default_model").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            groq_api_key_configured: merged.get("groq_api_key_configured").and_then(|v| v.as_bool()).unwrap_or(false),
+            nvidia_api_key_configured: merged.get("nvidia_api_key_configured").and_then(|v| v.as_bool()).unwrap_or(false),
+            openrouter_api_key_configured: merged.get("openrouter_api_key_configured").and_then(|v| v.as_bool()).unwrap_or(false),
+            cloudflare_api_key_configured: merged.get("cloudflare_api_key_configured").and_then(|v| v.as_bool()).unwrap_or(false),
+            cloudflare_base_url: merged.get("cloudflare_base_url").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            fallback_chain: merged.get("fallback_chain").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            provider_rpm_limits: merged.get("provider_rpm_limits").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            deepseek_max_single_turn_chars: merged.get("deepseek_max_single_turn_chars").and_then(|v| v.as_i64()).map(|v| v as i32),
+            ack_chunk_chars: merged.get("ack_chunk_chars").and_then(|v| v.as_i64()).map(|v| v as i32),
+            rolling_history_turns: merged.get("rolling_history_turns").and_then(|v| v.as_i64()).map(|v| v as i32),
+            default_artifact_tier: merged.get("default_artifact_tier").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            fsrs_desired_retention: merged.get("fsrs_desired_retention").and_then(|v| v.as_f64()),
+            fsrs_new_cards_per_day: merged.get("fsrs_new_cards_per_day").and_then(|v| v.as_i64()).map(|v| v as i32),
+            fsrs_leech_threshold: merged.get("fsrs_leech_threshold").and_then(|v| v.as_i64()).map(|v| v as i32),
+            storytelling_diversion_budget_max: merged.get("storytelling_diversion_budget_max").and_then(|v| v.as_i64()).map(|v| v as i32),
+            style_scorer_llm_weight: merged.get("style_scorer_llm_weight").and_then(|v| v.as_f64()),
+            podcast_tts_priority: merged.get("podcast_tts_priority").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            source_staleness_threshold_hours: merged.get("source_staleness_threshold_hours").and_then(|v| v.as_i64()).map(|v| v as i32),
+            inbox_auto_sync_enabled: merged.get("inbox_auto_sync_enabled").and_then(|v| v.as_bool()).unwrap_or(false),
+            processing_mode: merged.get("processing_mode").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            tier_1_order: merged.get("tier_1_order").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            tier_2_enabled: merged.get("tier_2_enabled").and_then(|v| v.as_bool()).unwrap_or(false),
+            tier_3_enabled: merged.get("tier_3_enabled").and_then(|v| v.as_bool()).unwrap_or(false),
+            prefer_api_key_providers: merged.get("prefer_api_key_providers").and_then(|v| v.as_bool()).unwrap_or(false),
+            cloud_retry_interval_seconds: merged.get("cloud_retry_interval_seconds").and_then(|v| v.as_i64()).map(|v| v as i32),
+            cloud_retry_max_minutes: merged.get("cloud_retry_max_minutes").and_then(|v| v.as_i64()).map(|v| v as i32),
+            vault_retention_days: merged.get("vault_retention_days").and_then(|v| v.as_i64()).map(|v| v as i32),
         })
     }).await
     .map_err(|e| AppError::Internal(e.to_string()))?
