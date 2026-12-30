@@ -460,7 +460,10 @@ impl AppState {
                 rate_limit_window_seconds: 60,
                 tier: "local".to_string(),
                 api_key: None,
-                base_url: Some("http://localhost:11434".to_string()),
+                base_url: Some(
+                    std::env::var("OLLAMA_API_BASE")
+                        .unwrap_or_else(|_| "http://localhost:11434".to_string()),
+                ),
                 live_keys: None,
             },
         )));

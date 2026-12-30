@@ -1,38 +1,46 @@
 # Known Issues
 
-## Empty-content source numbering (v1.3.0)
-
-`build_grounded_prompt` (src/cmd/chat.rs) skips sources with empty `content`
-when numbering `[Source N]` markers, but `parse_citations` resolves markers by
-raw array position. If a source at index N has empty content:
-
-- `build_grounded_prompt` numbers the next non-empty source as `[Source N]`
-- `parse_citations` resolves `[Source N]` to the empty source at index N-1
-
-Result: a citation points at an empty passage, not a wrong one. No crash;
-`matched_text` is `None` where it should be the cited text.
-Fix (future): filter both functions on `!content.is_empty()` consistently.
-
-## Tests that accept provider availability (v1.3.0)
+## Tests that accept provider availability (v1.3.1)
 
 `smoke_chat_all_providers_fail_gracefully` and
-`smoke_chat_kilo_empty_content_falls_through` currently accept both 200 and 503,
-because a real Ollama daemon may be running (this environment has one with
-`llama3.2:1b-instruct-q2_k`) and accountless cloud endpoints may serve. They
-pass reliably but no longer prove what their names claim:
+`smoke_chat_kilo_empty_content_falls_through` accept both 200 and 503 because
+cloud providers with hardcoded base_urls (e.g. kilo at
+`https://ai-gateway.kilo.ai/api/v1`) cannot be disabled via environment
+variables — they always attempt to connect to their real endpoint. In connected
+environments they may respond 200 without API keys.
 
-- `smoke_chat_all_providers_fail_gracefully` cannot guarantee 503 because
-  cloud providers with hardcoded base_urls (e.g. pollinations) may respond 200
-  without API keys in connected environments.
-- `smoke_chat_kilo_empty_content_falls_through` asserts
-  `keyless_cloud_fallback_used != true` (empty content not served as gateway
-  success) but accepts `local_fallback_used=true` when Ollama is running.
+Both tests pass reliably but use permissive assertions (200-or-503) rather than
+proving a specific outcome:
 
-Fix (v1.3.1): mock all providers — dead-port Ollama via `OLLAMA_API_BASE`,
-disabled cloud API keys, disabled `allow_local_processing` — so both tests
-deterministically hit the 503 / fallthrough path.
+- `smoke_chat_all_providers_fail_gracefully` — dead Ollama + dead gateway +
+  no cloud keys; asserts 200-or-503 with meaningful per-outcome checks
+- `smoke_chat_kilo_empty_content_falls_through` — mock gateway returns empty
+  content; mock Ollama returns valid content; asserts empty content is NOT
+  served as keyless gateway success (`keyless_cloud_fallback_used != true`)
 
-## P0-5 (OpenAPI) — not in v1.3.0
+Fix (v1.3.2): would require disabling cloud providers with hardcoded URLs,
+which isn't possible via environment variables alone.
 
-`/openapi.json` returned 404 in v1.3.0. Added as a follow-up commit with a
-contract test. Not part of the v1.3.0 tag.
+## OLLAMA_API_BASE (v1.3.1 — FIXED)
+
+`OllamaProvider` previously hardcoded `http://localhost:11434` as its base
+URL, ignoring the `OLLAMA_API_BASE` environment variable. This broke Ollama
+fallback under `docker compose up` where the api container must reach Ollama
+at `http://ollama:11434` (not `localhost`). Fixed by reading `OLLAMA_API_BASE`
+env var in `state.rs` when registering the Ollama provider, defaulting to
+`http://localhost:11434` for backward compatibility.
+
+## Empty-content source numbering (v1.3.1 — FIXED)
+
+`build_grounded_prompt` and `parse_citations` now both filter out sources and
+notes with empty `content` before numbering `[Source N]` markers. Previously
+`build_grounded_prompt` skipped empty entries while `parse_citations` used raw
+array position, causing citation number mismatch when an empty-content source
+existed between two non-empty ones.
+
+## P0-5 (OpenAPI) — v1.3.1
+
+`/openapi.json` now serves a full OpenAPI 3.0.3 spec documenting all 42
+routes, with a contract test (`smoke_openapi_spec_parses_and_lists_routes`)
+that verifies the schema parses, is OpenAPI 3.x, documents ≥30 paths, and
+spot-checks core routes and multi-method routes.

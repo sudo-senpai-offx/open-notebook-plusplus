@@ -36,7 +36,7 @@ async fn main() -> Result<()> {
                 .unwrap_or_else(|| "/tmp/onpp.db".to_string())
         });
     let bind_addr = std::env::var("ONPP_BIND_ADDR")
-        .unwrap_or_else(|_| "0.0.0.0:5055".to_string());
+        .unwrap_or_else(|_| "127.0.0.1:5055".to_string());
 
     // Ensure data directory exists
     if let Some(parent) = std::path::Path::new(&db_path).parent() {

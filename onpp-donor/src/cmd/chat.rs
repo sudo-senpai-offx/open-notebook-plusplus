@@ -683,17 +683,27 @@ fn parse_citations(response_text: &str, context: &serde_json::Value) -> Vec<Cita
     let mut citations: Vec<Citation> = Vec::new();
     let mut seen_markers: std::collections::HashSet<usize> = std::collections::HashSet::new();
 
-    let sources = context
+    // Build filtered lists of non-empty sources/notes, mirroring
+    // build_grounded_prompt which only numbers non-empty entries.
+    // This keeps [Source N] numbering consistent between prompt and parse.
+    let non_empty = |src: &serde_json::Value| -> bool {
+        src.get("content")
+            .or_else(|| src.get("full_text"))
+            .and_then(|v| v.as_str())
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false)
+    };
+    let filtered_sources: Vec<&serde_json::Value> = context
         .get("sources")
         .and_then(|v| v.as_array())
-        .cloned()
+        .map(|arr| arr.iter().filter(|s| non_empty(s)).collect())
         .unwrap_or_default();
-    let notes = context
+    let filtered_notes: Vec<&serde_json::Value> = context
         .get("notes")
         .and_then(|v| v.as_array())
-        .cloned()
+        .map(|arr| arr.iter().filter(|s| non_empty(s)).collect())
         .unwrap_or_default();
-    let source_count = sources.len();
+    let source_count = filtered_sources.len();
 
     let mut search_from = 0;
     let bytes = response_text.as_bytes();
@@ -711,12 +721,12 @@ fn parse_citations(response_text: &str, context: &serde_json::Value) -> Vec<Cita
         };
         let n_str = std::str::from_utf8(&after_marker[..end]).unwrap_or("");
         if let Ok(n) = n_str.parse::<usize>() {
-            if n > 0 && n <= source_count + notes.len() && !seen_markers.contains(&n) {
+            if n > 0 && n <= source_count + filtered_notes.len() && !seen_markers.contains(&n) {
                 seen_markers.insert(n);
                 // [Source N] numbers sources first (1..=source_count), then notes
-                // (source_count+1..=source_count+notes.len()), matching
+                // (source_count+1..=source_count+filtered_notes.len()), matching
                 // build_grounded_prompt's continuous numbering.
-                if let Some(src) = sources.get(n - 1) {
+                if let Some(src) = filtered_sources.get(n - 1) {
                     let source_id = src
                         .get("id")
                         .and_then(|v| v.as_str())
@@ -744,7 +754,7 @@ fn parse_citations(response_text: &str, context: &serde_json::Value) -> Vec<Cita
                             Some(content)
                         },
                     });
-                } else if let Some(note) = notes.get(n - 1 - source_count) {
+                } else if let Some(note) = filtered_notes.get(n - 1 - source_count) {
                     let note_id = note
                         .get("id")
                         .and_then(|v| v.as_str())
@@ -1470,12 +1480,13 @@ mod tests {
     #[test]
     fn parse_citations_empty_content() {
         let context = ctx(&[("s1", "Source One", "")]);
+        // Empty-content sources are filtered out (matching build_grounded_prompt),
+        // so [Source 1] does not resolve to the empty source — citations is empty.
         let citations = super::parse_citations(
             "See [Source 1]",
             &context,
         );
-        assert_eq!(citations.len(), 1);
-        assert_eq!(citations[0].matched_text, None);
+        assert!(citations.is_empty(), "empty-content sources should not be citable");
     }
 
     #[test]

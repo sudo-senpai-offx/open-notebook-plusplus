@@ -288,7 +288,8 @@ pub async fn recently_viewed(
     let limit: i32 = query.limit
         .as_deref()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(12);
+        .unwrap_or(12)
+        .min(200);
 
     let db_path = state.db_path.0.clone();
     let result = tokio::task::spawn_blocking(move || -> Result<Vec<RecentlyViewedResponse>, String> {

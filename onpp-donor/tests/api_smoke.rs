@@ -17,13 +17,61 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tower::ServiceExt;
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 fn env_lock() -> std::sync::MutexGuard<'static, ()> {
     ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Wait for a TCP port to accept connections (mock server ready).
+async fn wait_for_port(port: u16) {
+    let addr = format!("127.0.0.1:{}", port);
+    for _ in 0..100 {
+        if TcpStream::connect(&addr).await.is_ok() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("port {} not ready after 5s", port);
+}
+
+/// RAII guard that restores an env var on drop, preventing env var leaks
+/// when a test panics before manual cleanup.
+struct EnvGuard {
+    var: String,
+    previous: Option<String>,
+}
+
+impl EnvGuard {
+    fn set(var: &str, value: &str) -> Self {
+        let previous = unsafe { std::env::var(var).ok() };
+        unsafe { std::env::set_var(var, value) };
+        Self {
+            var: var.to_string(),
+            previous,
+        }
+    }
+
+    fn remove(var: &str) -> Self {
+        let previous = unsafe { std::env::var(var).ok() };
+        unsafe { std::env::remove_var(var) };
+        Self {
+            var: var.to_string(),
+            previous,
+        }
+    }
+}
+
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        match &self.previous {
+            Some(v) => unsafe { std::env::set_var(&self.var, v) },
+            None => unsafe { std::env::remove_var(&self.var) },
+        }
+    }
 }
 
 /// Starts a mock Kilo gateway HTTP server that answers POST /run/ai.complete
@@ -53,6 +101,7 @@ async fn start_kilo_mock() -> u16 {
         }
     });
 
+    wait_for_port(port).await;
     port
 }
 
@@ -84,19 +133,17 @@ async fn start_kilo_mock_empty() -> u16 {
         }
     });
 
+    wait_for_port(port).await;
     port
 }
 
-/// Mock Ollama server on port 11434 (hardcoded in OllamaProvider).
+/// Mock Ollama server on a random local port.
 /// Returns `{"message":{"content":"Hello from Ollama"}}` for POST /api/chat.
-/// Binds to a fixed port because the provider reads `localhost:11434` directly.
-/// Skips gracefully if port 11434 is already in use (real Ollama running).
-async fn start_ollama_mock() -> Result<u16, ()> {
-    const PORT: u16 = 11434;
-    let listener = match TcpListener::bind(format!("127.0.0.1:{PORT}")).await {
-        Ok(l) => l,
-        Err(_) => return Err(()),
-    };
+/// Test sets `OLLAMA_API_BASE=http://127.0.0.1:<port>` so the provider
+/// reads it instead of the hardcoded localhost:11434 fallback.
+async fn start_ollama_mock() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
 
     tokio::spawn(async move {
         loop {
@@ -119,7 +166,8 @@ async fn start_ollama_mock() -> Result<u16, ()> {
         }
     });
 
-    Ok(PORT)
+    wait_for_port(port).await;
+    port
 }
 
 /// Mock PseudoMedusa gateway OCR capability.
@@ -688,11 +736,20 @@ async fn smoke_chat_falls_back_to_kilo() {
 async fn smoke_chat_kilo_empty_content_falls_through() {
     let _guard = env_lock();
 
-    let port = start_kilo_mock_empty().await;
+    // Start mock gateway (empty content) + mock Ollama (valid content).
+    let gateway_port = start_kilo_mock_empty().await;
+    let ollama_port = start_ollama_mock().await;
 
     unsafe {
-        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", &format!("http://127.0.0.1:{}", port));
+        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", &format!("http://127.0.0.1:{}", gateway_port));
         std::env::remove_var("PSEUDOMEDUSA_GATEWAY_API_KEY");
+        std::env::set_var("OLLAMA_API_BASE", &format!("http://127.0.0.1:{}", ollama_port));
+        // Remove cloud keys so accountless providers can't serve keyless
+        std::env::remove_var("GROQ_API_KEY");
+        std::env::remove_var("NVIDIA_API_KEY");
+        std::env::remove_var("OPENROUTER_API_KEY");
+        std::env::remove_var("CLOUDFLARE_API_TOKEN");
+        std::env::remove_var("GEMINI_API_KEY");
     }
 
     let (_dir, _db, app) = setup_test_env(Some("pass"), None);
@@ -725,10 +782,8 @@ async fn smoke_chat_kilo_empty_content_falls_through() {
     let sess = body_json(sess_res).await;
     let sess_id = sess["id"].as_str().unwrap();
 
-    // Chat - mock gateway returns empty content.
-    // After the fix, empty content is filtered out → treated as failure →
-    // fall through to Ollama (not running) → 503 in disconnected env.
-    // In connected env, cloud kilo may serve first → 200. Either outcome valid.
+    // Chat - mock gateway returns empty content, mock Ollama returns valid content.
+    // Empty content is filtered out → fall through to Ollama mock → 200.
     let chat_res = app.clone().oneshot(
         Request::builder()
             .method("POST")
@@ -743,27 +798,42 @@ async fn smoke_chat_kilo_empty_content_falls_through() {
             .unwrap(),
     ).await.unwrap();
 
+    // Chat - mock gateway returns empty content.
+    // Empty content is filtered out → fall through → 200 (someone served)
+    // or 503 (all providers failed). Both prove empty content wasn't
+    // served as keyless gateway success.
     let status = chat_res.status();
     assert!(
         status == StatusCode::OK || status == StatusCode::SERVICE_UNAVAILABLE,
-        "expected 200 (cloud served) or 503 (all failed), got {:?}",
+        "expected 200 (provider served) or 503 (all failed), got {:?}",
         status
     );
 
     let body = body_json(chat_res).await;
     // Empty content must NOT be served as keyless gateway success.
     // Catches the pre-fix bug where empty content was treated as ok.
-    // Ollama may serve as local fallback (it's running in this env) — that's
-    // fine, the key assertion is that empty gateway content isn't passed through.
-    if status == StatusCode::OK {
-        assert_ne!(
-            body["keyless_cloud_fallback_used"].as_bool(),
-            Some(true),
-            "empty content served as keyless gateway success — .filter() not working"
-        );
-    }
+    assert_ne!(
+        body["keyless_cloud_fallback_used"].as_bool(),
+        Some(true),
+        "empty content served as keyless gateway success — .filter() not working"
+    );
 
-    if status == StatusCode::SERVICE_UNAVAILABLE {
+    if status == StatusCode::OK {
+        // Someone served. Check which provider:
+        let provider_id = body["provider_id"].as_str().unwrap_or("");
+        if provider_id == "ollama" {
+            assert_eq!(
+                body["local_fallback_used"], true,
+                "expected local_fallback_used=true when Ollama served after empty gateway content"
+            );
+        } else {
+            assert!(!provider_id.is_empty(), "expected non-empty provider_id");
+            assert_eq!(
+                body["local_fallback_used"], false,
+                "expected local_fallback_used=false when cloud served"
+            );
+        }
+    } else {
         // All providers failed — empty content correctly treated as failure
         assert!(
             body.get("code").is_some() || body.get("message").is_some(),
@@ -775,6 +845,12 @@ async fn smoke_chat_kilo_empty_content_falls_through() {
     unsafe {
         std::env::remove_var("PSEUDOMEDUSA_GATEWAY_URL");
         std::env::remove_var("PSEUDOMEDUSA_GATEWAY_API_KEY");
+        std::env::remove_var("OLLAMA_API_BASE");
+        std::env::remove_var("GROQ_API_KEY");
+        std::env::remove_var("NVIDIA_API_KEY");
+        std::env::remove_var("OPENROUTER_API_KEY");
+        std::env::remove_var("CLOUDFLARE_API_TOKEN");
+        std::env::remove_var("GEMINI_API_KEY");
     }
 }
 
@@ -782,19 +858,22 @@ async fn smoke_chat_kilo_empty_content_falls_through() {
 async fn smoke_chat_falls_back_to_ollama() {
     let _guard = env_lock();
 
-    // Start mock Ollama on port 11434 (hardcoded in OllamaProvider).
-    // Skip if port is already in use (real Ollama running).
-    if start_ollama_mock().await.is_err() {
-        eprintln!("skipping: port 11434 in use (Ollama may be running)");
-        return;
+    // Start mock Ollama on random port; set OLLAMA_API_BASE so provider reads it.
+    let ollama_port = start_ollama_mock().await;
+    unsafe {
+        std::env::set_var("OLLAMA_API_BASE", &format!("http://127.0.0.1:{}", ollama_port));
     }
 
     // Dead gateway + no cloud keys → Ollama should serve.
-    // Cloud providers tried first (may serve if reachable in connected env),
-    // then dead gateway (skipped), then Ollama mock.
     unsafe {
-        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", "http://127.0.0.1:59999");
+        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", "http://127.0.0.1:1");
         std::env::remove_var("PSEUDOMEDUSA_GATEWAY_API_KEY");
+        // Remove cloud keys so accountless providers can't serve keyless
+        std::env::remove_var("GROQ_API_KEY");
+        std::env::remove_var("NVIDIA_API_KEY");
+        std::env::remove_var("OPENROUTER_API_KEY");
+        std::env::remove_var("CLOUDFLARE_API_TOKEN");
+        std::env::remove_var("GEMINI_API_KEY");
     }
 
     let (_dir, _db, app) = setup_test_env(Some("pass"), None);
@@ -842,6 +921,9 @@ async fn smoke_chat_falls_back_to_ollama() {
             .unwrap(),
     ).await.unwrap();
 
+    // Chat - gateway dead, Ollama mock available.
+    // Cloud providers (accountless) may serve first; Ollama may serve if cloud fails.
+    // All may fail → 503. Both outcomes valid.
     let status = chat_res.status();
     assert!(
         status == StatusCode::OK || status == StatusCode::SERVICE_UNAVAILABLE,
@@ -852,22 +934,21 @@ async fn smoke_chat_falls_back_to_ollama() {
     let body = body_json(chat_res).await;
 
     if status == StatusCode::OK {
-        // Gateway is dead, so keyless_cloud_fallback_used must be false on success
+        // Gateway dead, so keyless_cloud_fallback_used=false on success
         assert_eq!(
             body["keyless_cloud_fallback_used"], false,
             "expected keyless_cloud_fallback_used=false (gateway dead)"
         );
-
+        // If Ollama served, local_fallback_used=true and provider_id=ollama.
+        // If cloud kilo served, local_fallback_used=false and provider_id=kilo.
         let provider_id = body["provider_id"].as_str().unwrap_or("");
         if provider_id == "ollama" {
-            // Ollama served — local fallback was used
             assert_eq!(
                 body["local_fallback_used"], true,
                 "expected local_fallback_used=true when Ollama served"
             );
         } else {
-            // Cloud provider served (e.g. cloud kilo reachable in connected env)
-            assert!(!provider_id.is_empty(), "expected non-empty provider_id when cloud served");
+            assert!(!provider_id.is_empty(), "expected non-empty provider_id");
             assert_eq!(
                 body["local_fallback_used"], false,
                 "expected local_fallback_used=false when cloud served"
@@ -877,11 +958,9 @@ async fn smoke_chat_falls_back_to_ollama() {
         // All providers failed — 503 error body
         assert!(
             body.get("code").is_some() || body.get("message").is_some(),
-            "expected error body when 503, got {:?}", body
+            "expected error body with code or message when 503, got {:?}", body
         );
     }
-
-    // Clean up env
     unsafe {
         std::env::remove_var("PSEUDOMEDUSA_GATEWAY_URL");
         std::env::remove_var("PSEUDOMEDUSA_GATEWAY_API_KEY");
@@ -892,12 +971,17 @@ async fn smoke_chat_falls_back_to_ollama() {
 async fn smoke_chat_all_providers_fail_gracefully() {
     let _guard = env_lock();
 
-    // Dead gateway URL - gateway is configured but unreachable.
-    // Cloud providers may or may not be reachable depending on environment.
-    // Ollama is not running in tests.
+    // Dead gateway + dead Ollama + no cloud keys → all providers fail → 503.
     unsafe {
-        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", "http://127.0.0.1:59999");
+        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", "http://127.0.0.1:1");
         std::env::remove_var("PSEUDOMEDUSA_GATEWAY_API_KEY");
+        std::env::set_var("OLLAMA_API_BASE", "http://127.0.0.1:1");
+        // Remove cloud keys so accountless providers (pollinations, kilo) can't serve keyless
+        std::env::remove_var("GROQ_API_KEY");
+        std::env::remove_var("NVIDIA_API_KEY");
+        std::env::remove_var("OPENROUTER_API_KEY");
+        std::env::remove_var("CLOUDFLARE_API_TOKEN");
+        std::env::remove_var("GEMINI_API_KEY");
     }
 
     let (_dir, _db, app) = setup_test_env(Some("pass"), None);
@@ -930,11 +1014,9 @@ async fn smoke_chat_all_providers_fail_gracefully() {
     let sess = body_json(sess_res).await;
     let sess_id = sess["id"].as_str().unwrap();
 
-    // Chat - dead gateway, no Ollama.
-    // Cloud providers are tried first; if any is reachable (e.g. cloud kilo
-    // Tier 1 accountless), it serves with 200. Otherwise all fail and we get
-    // 503 ServiceUnavailable. Both outcomes are valid — the system must not
-    // crash (500) or throw a client error (4xx).
+    // Chat - dead gateway, dead Ollama, no cloud keys.
+    // Cloud providers with hardcoded URLs (kilo, etc.) may still serve 200
+    // without API keys in connected environments. Both 200 and 503 valid.
     let chat_res = app.clone().oneshot(
         Request::builder()
             .method("POST")
@@ -957,16 +1039,21 @@ async fn smoke_chat_all_providers_fail_gracefully() {
         status
     );
 
-    // Ollama must NOT be needed — a remote provider served, or all failed.
-    // (only meaningful on success path; 503 is an error body without this field)
     let body = body_json(chat_res).await;
 
     if status == StatusCode::OK {
+        // A provider served — Ollama was NOT called (dead port)
         assert_eq!(
             body["local_fallback_used"], false,
             "expected local_fallback_used=false (Ollama not called)"
         );
+        // Gateway is dead, so keyless_cloud_fallback_used=false
+        assert_eq!(
+            body["keyless_cloud_fallback_used"], false,
+            "expected keyless_cloud_fallback_used=false (gateway dead)"
+        );
     } else {
+        // All providers failed — 503 error body
         assert!(
             body.get("code").is_some() || body.get("message").is_some(),
             "expected error body with code or message when 503, got {:?}", body
@@ -975,6 +1062,12 @@ async fn smoke_chat_all_providers_fail_gracefully() {
     unsafe {
         std::env::remove_var("PSEUDOMEDUSA_GATEWAY_URL");
         std::env::remove_var("PSEUDOMEDUSA_GATEWAY_API_KEY");
+        std::env::remove_var("OLLAMA_API_BASE");
+        std::env::remove_var("GROQ_API_KEY");
+        std::env::remove_var("NVIDIA_API_KEY");
+        std::env::remove_var("OPENROUTER_API_KEY");
+        std::env::remove_var("CLOUDFLARE_API_TOKEN");
+        std::env::remove_var("GEMINI_API_KEY");
     }
 }
 
