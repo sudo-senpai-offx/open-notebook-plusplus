@@ -2,6 +2,12 @@
 
 A study-focused personal knowledge tool built for exam preparation. Ingest lecture sources, generate flashcards, review with FSRS-5 spaced repetition, and chat with your materials — all on a single device.
 
+## Product identity
+
+ON++ Donor is a **single-binary Rust application** (`onpp-donor`, ~4.4 MB, Axum + SQLite). It is built with `cargo build --release` and run directly as a binary — not in a Docker container.
+
+The `Dockerfile` and `docker-compose.yml` in this repo build the **legacy Python/SurrealDB stack** (the pre-donor implementation). They do **not** build the current Rust backend. If you are setting up ON++ for the first time, use the Rust path below, not Docker Compose.
+
 ON++ is a fork of [lfnovo/open-notebook](https://github.com/lfnovo/open-notebook) rebuilt for the specific constraints of low-spec hardware (2–3 GB RAM, no GPU, slow or intermittent internet). Cloud-first AI with local Ollama fallback means you can study even when the connection drops.
 
 **Honest scope statement:** The donor implements the **core loop** (ingest → flashcards → review → chat). It does NOT implement ~15 features from the original ON++ (audio STT, image OCR, image captioning, TTS, podcast generation, course generation, social accounts, timetable, storytelling, style scorer, voice packs). See "What works" and "Coming soon" below for details.
@@ -219,6 +225,24 @@ If `OPEN_NOTEBOOK_PASSWORD` is set in `.env`, include it in requests:
     Authorization: Bearer <your-password>
 
 Without `OPEN_NOTEBOOK_PASSWORD`, the API is unauthenticated (dev default).
+
+### Docker note
+
+`docker compose up` in this repo builds the **legacy Python/SurrealDB stack**, not the current Rust backend. Do not use it to run ON++ Donor.
+
+The Rust backend is a single 4.4 MB binary designed to run directly (`cargo build --release && ./target/release/onpp-donor`). If you need a Docker-based deployment for the Rust stack, build a container from the release binary:
+
+```dockerfile
+FROM debian:bookworm-slim
+COPY --from=build /home/dev-sudo-senpai/open-notebook/onpp-donor/target/release/onpp-donor /usr/local/bin/onpp-donor
+EXPOSE 5055
+ENV ONPP_DB_PATH=/data/onpp.db
+ENV OPEN_NOTEBOOK_REQUIRE_AUTH=true
+VOLUME /data
+CMD ["onpp-donor"]
+```
+
+See `KNOWN_ISSUES.md` for the full Docker/Python stack status.
 
 ---
 

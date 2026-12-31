@@ -70,3 +70,41 @@ today counts accrue normally.
 
 Do not backfill `reviews` from `flashcards.updated_at` — `updated_at` is
 metadata mtime (bumped by any card edit), not review time.
+
+## Docker Compose builds legacy Python stack — v1.4.1
+
+`docker compose up` in this repo builds the **legacy Python/SurrealDB stack**,
+not the current Rust backend (`onpp-donor`). The Dockerfile uses
+`python:3.12-slim-trixie` and `surrealdb/surrealdb:v2`; there is no Rust or
+Cargo stage. Do not use `docker compose up` to run ON++ Donor.
+
+The Rust backend is a single 4.4 MB binary designed to run directly:
+`cargo build --release && ./target/release/onpp-donor`.
+
+If you need a containerized Rust deployment, build from the release binary:
+
+```dockerfile
+FROM debian:bookworm-slim
+COPY --from=build /path/to/onpp-donor/target/release/onpp-donor /usr/local/bin/onpp-donor
+EXPOSE 5055
+ENV ONPP_DB_PATH=/data/onpp.db
+ENV OPEN_NOTEBOOK_REQUIRE_AUTH=true
+VOLUME /data
+CMD ["onpp-donor"]
+```
+
+See the README "Docker note" section for details.
+
+## Clippy warnings — 69 pre-existing — v1.4.1
+
+`cargo clippy --release -- -D warnings` produces 69 errors, all **pre-existing**
+and all in files untouched by the v1.2.3→v1.4.1 completeness arc:
+
+- `cmd/podcasts.rs` and `tests/api_smoke.rs` (new in v1.4.1) are clean.
+- Warnings are unused imports, unused variables, deprecated APIs, and
+  unnecessary parentheses in older modules (`cmd/chat.rs`, `cmd/system.rs`,
+  `cmd/sources.rs`, `src/crypto.rs`, etc.).
+
+They were not introduced by recent work. Fix incrementally as files are
+touched, or do a dedicated cleanup pass. Do not let them block the completeness
+arc.
