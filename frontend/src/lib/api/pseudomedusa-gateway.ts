@@ -21,7 +21,16 @@ export interface PseudoMedusaHealth {
   [key: string]: unknown
 }
 
+export interface PseudoMedusaManifestProvider {
+  id?: string
+  capability?: string
+  driver?: string
+  healthy?: boolean
+  [key: string]: unknown
+}
+
 export interface PseudoMedusaManifests {
+  providers?: PseudoMedusaManifestProvider[]
   capabilities?: Record<string, boolean>
   [key: string]: unknown
 }

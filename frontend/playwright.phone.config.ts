@@ -9,14 +9,14 @@ export default defineConfig({
   timeout: 120000,
   reporter: 'html',
   use: {
-    baseURL: 'http://127.0.0.1:18502',
+    baseURL: 'http://127.0.0.1:8502',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
   projects: [
     {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      name: 'iPhone 13',
+      use: { ...devices['iPhone 13'] },
     },
   ],
 })

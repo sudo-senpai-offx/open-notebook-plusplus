@@ -198,10 +198,14 @@ async function fetchPseudoMedusaConfig(
   ) {
     try {
       const data = await manifestsRes.value.json()
-      capabilities =
-        data.capabilities ?? (typeof data === 'object' && data !== null
-          ? (data as Record<string, boolean>)
-          : undefined)
+      // Gateway returns {"providers":[{id, capability, driver}, ...]}.
+      // Derive capabilities from the providers array — never from a
+      // non-existent top-level capabilities field.
+      const providers = data.providers ?? []
+      capabilities = providers.reduce((acc: Record<string, boolean>, p: { capability?: string }) => {
+        if (p.capability) acc[p.capability] = true
+        return acc
+      }, {})
     } catch {
       // Malformed manifests body — treat as unavailable.
       capabilities = undefined

@@ -4,6 +4,7 @@ import React, { useState, useEffect, memo } from 'react'
 import { SourceListResponse } from '@/lib/types/api'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,8 +27,9 @@ import {
   AlertCircle,
   Clock as ClockIcon,
   Database,
+  Circle,
 } from 'lucide-react'
-import { useSourceStatus } from '@/lib/hooks/use-sources'
+import { useSourceStatus, isPseudoMedusaSource } from '@/lib/hooks/use-sources'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import type { TFunction } from 'i18next'
 import { cn } from '@/lib/utils'
@@ -332,6 +334,17 @@ function SourceCardImpl({
                 <SourceTypeIcon className="h-3 w-3" />
                 {sourceType === 'link' ? t('sources.addUrl') : sourceType === 'upload' ? t('sources.uploadFile') : t('sources.enterText')}
               </span>
+
+              {/* PseudoMedusa-powered URL ingest badge — subtle, silent when not applicable */}
+              {sourceType === 'link' && isPseudoMedusaSource(source) && (
+                <>
+                  <span aria-hidden>·</span>
+                  <Badge variant="secondary" className="text-xs flex items-center gap-1">
+                    <Circle className="h-3 w-3" />
+                    {t('sources.poweredByPseudoMedusa')}
+                  </Badge>
+                </>
+              )}
 
               {isCompleted && source.insights_count > 0 && (
                 <>
