@@ -44,6 +44,7 @@ import {
   Share2,
   Wifi,
   Timer,
+  Mic,
 } from 'lucide-react'
 
 interface NavItem {
@@ -81,6 +82,7 @@ const getNavigation = (t: TFunction, features?: Record<string, boolean> | null):
       items: [
         { name: t('navigation.notebooks'), href: '/notebooks', icon: Book, iconClass: 'text-teal' },
         { name: t('navigation.study'), href: '/study', icon: Timer, iconClass: 'text-teal' },
+        { name: t('navigation.podcasts'), href: '/podcasts', icon: Mic, iconClass: 'text-teal' },
         { name: t('navigation.search'), href: '/search', icon: Search, iconClass: undefined },
       ],
     },

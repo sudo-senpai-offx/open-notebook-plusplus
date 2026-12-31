@@ -2000,3 +2000,270 @@ async fn smoke_study_dashboard() {
         "streak_days should still be 1 after five reviews today (one distinct day)"
     );
 }
+
+#[tokio::test]
+async fn smoke_podcast_crud() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // POST create
+    let create_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/podcasts")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"title": "My Podcast", "description": "A test podcast"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(create_res.status(), StatusCode::OK);
+    let created: Value = body_json(create_res).await;
+    let pid = created["id"].as_str().unwrap().to_string();
+    assert_eq!(created["title"], "My Podcast");
+    assert_eq!(created["description"], "A test podcast");
+    assert_eq!(created["episode_count"], 0);
+
+    // GET list
+    let list_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/podcasts")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_res.status(), StatusCode::OK);
+    let list: Value = body_json(list_res).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // PUT update
+    let put_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri(format!("/api/podcasts/{}", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Updated"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put_res.status(), StatusCode::OK);
+    assert_eq!(body_json(put_res).await["title"], "Updated");
+
+    // DELETE
+    let del_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/podcasts/{}", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del_res.status(), StatusCode::OK);
+
+    // GET → 404
+    let get404 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/podcasts/{}", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get404.status(), StatusCode::NOT_FOUND);
+
+    // PUT on missing → 404
+    let put404 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/api/podcasts/does-not-exist")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "x"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put404.status(), StatusCode::NOT_FOUND);
+
+    // Auth check — no token → 401 (not in is_public)
+    let noauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/podcasts")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(noauth.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn smoke_episode_crud() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // Create podcast parent
+    let pod_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/podcasts")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Parent"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pod_res.status(), StatusCode::OK);
+    let pid = body_json(pod_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode
+    let ep_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/podcasts/{}/episodes", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"title": "Ep 1", "transcript": "Hello world"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_res.status(), StatusCode::OK);
+    let ep: Value = body_json(ep_res).await;
+    let eid = ep["id"].as_str().unwrap().to_string();
+    assert_eq!(ep["status"], "draft");
+    assert_eq!(ep["transcript"], "Hello world");
+
+    // Podcast episode_count now 1
+    let pod_after = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/podcasts/{}", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(body_json(pod_after).await["episode_count"], 1);
+
+    // Update episode
+    let put_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri(format!("/api/episodes/{}", eid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"status": "ready"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put_res.status(), StatusCode::OK);
+    assert_eq!(body_json(put_res).await["status"], "ready");
+
+    // Create another episode
+    let ep2_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/podcasts/{}/episodes", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Ep 2"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep2_res.status(), StatusCode::OK);
+    let eid2 = body_json(ep2_res).await["id"].as_str().unwrap().to_string();
+
+    // DELETE parent podcast → cascade deletes episodes
+    let del_pod = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/podcasts/{}", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del_pod.status(), StatusCode::OK);
+
+    // Cascade: episode 2 must be gone
+    let ep2_after = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/episodes/{}", eid2))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        ep2_after.status(),
+        StatusCode::NOT_FOUND,
+        "episode must be cascade-deleted with podcast"
+    );
+
+    // Episode under missing podcast → 404 (not 500 from FK error)
+    let ep_missing = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/podcasts/does-not-exist/episodes")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "x"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_missing.status(), StatusCode::NOT_FOUND);
+}

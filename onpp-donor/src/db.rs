@@ -388,6 +388,40 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         );",
     ).map_err(|e| e.to_string())?;
 
+    // ── Podcasts ──
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS podcasts (
+            id TEXT PRIMARY KEY,
+            notebook_id TEXT,
+            title TEXT NOT NULL,
+            description TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_podcasts_notebook_id ON podcasts(notebook_id);",
+    ).map_err(|e| e.to_string())?;
+
+    // ── Episodes (text-only in 2a; audio_url added in 2d when gateway available) ──
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS episodes (
+            id TEXT PRIMARY KEY,
+            podcast_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            transcript TEXT DEFAULT '',
+            episode_profile_id TEXT,
+            outline TEXT,
+            status TEXT DEFAULT 'draft',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (podcast_id) REFERENCES podcasts(id) ON DELETE CASCADE
+        );",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_episodes_podcast_id ON episodes(podcast_id);",
+    ).map_err(|e| e.to_string())?;
+
     Ok(())
 }
 
@@ -658,6 +692,29 @@ pub struct MinifluxInboxItem {
     pub url: Option<String>,
     pub content: Option<String>,
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Podcast {
+    pub id: String,
+    pub notebook_id: Option<String>,
+    pub title: String,
+    pub description: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Episode {
+    pub id: String,
+    pub podcast_id: String,
+    pub title: String,
+    pub transcript: String,
+    pub episode_profile_id: Option<String>,
+    pub outline: Option<String>,
+    pub status: String,
+    pub created_at: String,
+    pub updated_at: String,
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────

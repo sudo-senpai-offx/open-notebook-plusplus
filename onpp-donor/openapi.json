@@ -513,6 +513,82 @@
           "200": {"description": "Pipeline result"}
         }
       }
+    },
+    "/api/podcasts": {
+      "get": {
+        "summary": "List podcasts (optional ?notebook_id=)",
+        "responses": {
+          "200": {"description": "List"}
+        }
+      },
+      "post": {
+        "summary": "Create podcast",
+        "responses": {
+          "200": {"description": "Created"},
+          "400": {"description": "Validation error"}
+        }
+      }
+    },
+    "/api/podcasts/{id}": {
+      "get": {
+        "summary": "Get podcast",
+        "responses": {
+          "200": {"description": "Podcast"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update podcast",
+        "responses": {
+          "200": {"description": "Updated"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "delete": {
+        "summary": "Delete podcast (cascades to episodes)",
+        "responses": {
+          "200": {"description": "Deleted"},
+          "404": {"description": "Not found"}
+        }
+      }
+    },
+    "/api/podcasts/{podcast_id}/episodes": {
+      "get": {
+        "summary": "List episodes for a podcast",
+        "responses": {
+          "200": {"description": "List"}
+        }
+      },
+      "post": {
+        "summary": "Create episode (text-only, no audio in 2a)",
+        "responses": {
+          "200": {"description": "Created"},
+          "404": {"description": "Podcast not found"}
+        }
+      }
+    },
+    "/api/episodes/{id}": {
+      "get": {
+        "summary": "Get episode",
+        "responses": {
+          "200": {"description": "Episode"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update episode",
+        "responses": {
+          "200": {"description": "Updated"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "delete": {
+        "summary": "Delete episode",
+        "responses": {
+          "200": {"description": "Deleted"},
+          "404": {"description": "Not found"}
+        }
+      }
     }
   }
 }

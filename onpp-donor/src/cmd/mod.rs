@@ -102,6 +102,7 @@ mod notebooks;
 mod quotas;
 mod notes;
 mod pseudomedusa_gateway;
+mod podcasts;
 
 /// Build the Axum router with all routes and shared state.
 pub fn build_router(state: AppState) -> Router {
@@ -240,6 +241,25 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/pseudomedusa/pipeline",
             post(pseudomedusa_gateway::gateway_pipeline),
+        )
+
+        // ── Podcasts ─────────────────────────────────────────────────
+        .route("/api/podcasts", get(podcasts::list_podcasts).post(podcasts::create_podcast))
+        .route(
+            "/api/podcasts/{id}",
+            get(podcasts::get_podcast)
+                .put(podcasts::update_podcast)
+                .delete(podcasts::delete_podcast),
+        )
+        .route(
+            "/api/podcasts/{podcast_id}/episodes",
+            get(podcasts::list_episodes).post(podcasts::create_episode),
+        )
+        .route(
+            "/api/episodes/{id}",
+            get(podcasts::get_episode)
+                .put(podcasts::update_episode)
+                .delete(podcasts::delete_episode),
         )
 
         .with_state(state)
