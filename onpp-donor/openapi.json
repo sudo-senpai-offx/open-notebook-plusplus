@@ -611,6 +611,92 @@
           "503": {"description": "All providers unavailable or empty response"}
         }
       }
+    },
+    "/api/storytelling/sessions": {
+      "get": {
+        "summary": "List storytelling sessions (optional ?notebook_id=)",
+        "responses": {
+          "200": {"description": "List"}
+        }
+      },
+      "post": {
+        "summary": "Create storytelling session",
+        "responses": {
+          "200": {"description": "Created"},
+          "400": {"description": "Validation error"}
+        }
+      }
+    },
+    "/api/storytelling/sessions/{id}": {
+      "get": {
+        "summary": "Get storytelling session",
+        "responses": {
+          "200": {"description": "Session"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update storytelling session",
+        "responses": {
+          "200": {"description": "Updated"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "delete": {
+        "summary": "Delete storytelling session (cascades to beats)",
+        "responses": {
+          "200": {"description": "Deleted"},
+          "404": {"description": "Not found"}
+        }
+      }
+    },
+    "/api/storytelling/sessions/{id}/tree": {
+      "get": {
+        "summary": "Get storytelling session tree (flat beat list)",
+        "responses": {
+          "200": {"description": "Session + beats"},
+          "404": {"description": "Not found"}
+        }
+      }
+    },
+    "/api/storytelling/sessions/{session_id}/beats": {
+      "get": {
+        "summary": "List beats for a session",
+        "responses": {
+          "200": {"description": "List"}
+        }
+      },
+      "post": {
+        "summary": "Create storytelling beat",
+        "responses": {
+          "200": {"description": "Created"},
+          "400": {"description": "Validation error or session already has root beat"},
+          "404": {"description": "Session not found"}
+        }
+      }
+    },
+    "/api/storytelling/beats/{id}": {
+      "get": {
+        "summary": "Get storytelling beat",
+        "responses": {
+          "200": {"description": "Beat"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update storytelling beat",
+        "responses": {
+          "200": {"description": "Updated"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "delete": {
+        "summary": "Delete storytelling beat (cascades to children)",
+        "responses": {
+          "200": {"description": "Deleted"},
+          "404": {"description": "Not found"}
+        }
+      }
     }
   }
 }

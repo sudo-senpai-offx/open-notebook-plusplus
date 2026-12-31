@@ -103,6 +103,7 @@ mod quotas;
 mod notes;
 mod pseudomedusa_gateway;
 mod podcasts;
+mod storytelling;
 
 /// Build the Axum router with all routes and shared state.
 pub fn build_router(state: AppState) -> Router {
@@ -268,6 +269,29 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/episodes/{id}/generate-transcript",
             post(podcasts::generate_transcript),
+        )
+
+        // ── Storytelling ─────────────────────────────────────────────────
+        .route("/api/storytelling/sessions", get(storytelling::list_storytelling_sessions).post(storytelling::create_storytelling_session))
+        .route(
+            "/api/storytelling/sessions/{id}",
+            get(storytelling::get_storytelling_session)
+                .put(storytelling::update_storytelling_session)
+                .delete(storytelling::delete_storytelling_session),
+        )
+        .route(
+            "/api/storytelling/sessions/{id}/tree",
+            get(storytelling::get_storytelling_tree),
+        )
+        .route(
+            "/api/storytelling/sessions/{session_id}/beats",
+            get(storytelling::list_storytelling_beats).post(storytelling::create_storytelling_beat),
+        )
+        .route(
+            "/api/storytelling/beats/{id}",
+            get(storytelling::get_storytelling_beat)
+                .put(storytelling::update_storytelling_beat)
+                .delete(storytelling::delete_storytelling_beat),
         )
 
         .with_state(state)

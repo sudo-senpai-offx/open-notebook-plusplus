@@ -3152,3 +3152,391 @@ async fn smoke_generate_transcript_empty_provider_response() {
         .unwrap();
     assert_eq!(gen_res.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
+
+// ── Storytelling smoke tests (3a) ──────────────────────────────────────
+
+#[tokio::test]
+async fn smoke_storytelling_session_crud() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // POST create
+    let create_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/storytelling/sessions")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"title": "The Lost City", "seed_prompt": "An explorer finds a hidden door"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(create_res.status(), StatusCode::OK);
+    let created: Value = body_json(create_res).await;
+    let sid = created["id"].as_str().unwrap().to_string();
+    assert_eq!(created["title"], "The Lost City");
+    assert_eq!(created["seed_prompt"], "An explorer finds a hidden door");
+    assert_eq!(created["beat_count"], 0);
+
+    // GET list
+    let list_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/storytelling/sessions")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_res.status(), StatusCode::OK);
+    let list: Value = body_json(list_res).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // GET single
+    let get_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/storytelling/sessions/{}", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get_res.status(), StatusCode::OK);
+    assert_eq!(body_json(get_res).await["title"], "The Lost City");
+
+    // PUT update
+    let put_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri(format!("/api/storytelling/sessions/{}", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "The Hidden City"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put_res.status(), StatusCode::OK);
+    assert_eq!(body_json(put_res).await["title"], "The Hidden City");
+
+    // DELETE
+    let del_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/storytelling/sessions/{}", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del_res.status(), StatusCode::OK);
+
+    // GET → 404
+    let get404 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/storytelling/sessions/{}", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get404.status(), StatusCode::NOT_FOUND);
+
+    // PUT on missing → 404
+    let put404 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/api/storytelling/sessions/does-not-exist")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "x"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put404.status(), StatusCode::NOT_FOUND);
+
+    // Auth check — no token → 401
+    let noauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/storytelling/sessions")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(noauth.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn smoke_storytelling_beat_crud() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // Create session
+    let sess_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/storytelling/sessions")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({"title": "Test Story", "seed_prompt": "Once upon a time"}).to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sess_res.status(), StatusCode::OK);
+    let sid = body_json(sess_res).await["id"].as_str().unwrap().to_string();
+
+    // Create root beat
+    let root_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/storytelling/sessions/{}/beats", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({"content": "You stand at the entrance to a dark cave"}).to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(root_res.status(), StatusCode::OK);
+    let root = body_json(root_res).await;
+    let rid = root["id"].as_str().unwrap().to_string();
+    assert_eq!(root["parent_beat_id"], Value::Null);
+    assert_eq!(root["ordinal"], 0);
+    assert_eq!(root["content"], "You stand at the entrance to a dark cave");
+    assert_eq!(root["choice_text"], Value::Null);
+
+    // Session beat_count should be 1
+    let sess_after = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/storytelling/sessions/{}", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(body_json(sess_after).await["beat_count"], 1);
+
+    // Create child beat
+    let child_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/storytelling/sessions/{}/beats", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "parent_beat_id": rid,
+                            "content": "You step inside and see glowing walls",
+                            "choice_text": "Enter the cave"
+                        }).to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(child_res.status(), StatusCode::OK);
+    let child = body_json(child_res).await;
+    let cid = child["id"].as_str().unwrap().to_string();
+    assert_eq!(child["parent_beat_id"], rid);
+    assert_eq!(child["content"], "You step inside and see glowing walls");
+    assert_eq!(child["choice_text"], "Enter the cave");
+
+    // Tree endpoint returns both beats
+    let tree_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/storytelling/sessions/{}/tree", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(tree_res.status(), StatusCode::OK);
+    let tree: Value = body_json(tree_res).await;
+    assert_eq!(tree["session"]["id"], sid);
+    assert_eq!(tree["beats"].as_array().unwrap().len(), 2);
+
+    // Get single beat
+    let beat_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/storytelling/beats/{}", cid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(beat_res.status(), StatusCode::OK);
+    assert_eq!(body_json(beat_res).await["content"], "You step inside and see glowing walls");
+
+    // Update beat
+    let put_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri(format!("/api/storytelling/beats/{}", cid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"content": "You step inside and see glowing crystal walls"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put_res.status(), StatusCode::OK);
+    assert_eq!(
+        body_json(put_res).await["content"],
+        "You step inside and see glowing crystal walls"
+    );
+
+    // Delete child beat
+    let del_child = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/storytelling/beats/{}", cid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del_child.status(), StatusCode::OK);
+
+    // GET deleted child → 404
+    let get_child_404 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/storytelling/beats/{}", cid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get_child_404.status(), StatusCode::NOT_FOUND);
+
+    // Beat under missing session → 404
+    let beat_missing = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/storytelling/sessions/does-not-exist/beats")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"content": "x"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(beat_missing.status(), StatusCode::NOT_FOUND);
+
+    // Create second root beat → 400 (session already has root)
+    let second_root = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/storytelling/sessions/{}/beats", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({"content": "Another beginning"}).to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(second_root.status(), StatusCode::BAD_REQUEST);
+
+    // Delete session → cascade deletes root beat
+    let del_sess = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/storytelling/sessions/{}", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del_sess.status(), StatusCode::OK);
+
+    // Root beat should be gone too
+    let root_after = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/storytelling/beats/{}", rid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(root_after.status(), StatusCode::NOT_FOUND);
+}

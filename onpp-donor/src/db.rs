@@ -422,6 +422,42 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         "CREATE INDEX IF NOT EXISTS idx_episodes_podcast_id ON episodes(podcast_id);",
     ).map_err(|e| e.to_string())?;
 
+    // ── Storytelling sessions + beats (3a) ──
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS storytelling_sessions (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            seed_prompt TEXT NOT NULL,
+            notebook_id TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_storytelling_sessions_notebook_id ON storytelling_sessions(notebook_id);",
+    ).map_err(|e| e.to_string())?;
+
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS storytelling_beats (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            parent_beat_id TEXT,
+            ordinal INTEGER NOT NULL DEFAULT 0,
+            content TEXT NOT NULL,
+            choice_text TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (session_id) REFERENCES storytelling_sessions(id) ON DELETE CASCADE,
+            FOREIGN KEY (parent_beat_id) REFERENCES storytelling_beats(id) ON DELETE CASCADE
+        );",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_storytelling_beats_session ON storytelling_beats(session_id);",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_storytelling_beats_parent ON storytelling_beats(parent_beat_id);",
+    ).map_err(|e| e.to_string())?;
+
     Ok(())
 }
 
@@ -713,6 +749,28 @@ pub struct Episode {
     pub episode_profile_id: Option<String>,
     pub outline: Option<String>,
     pub status: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StorytellingSession {
+    pub id: String,
+    pub title: String,
+    pub seed_prompt: String,
+    pub notebook_id: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StorytellingBeat {
+    pub id: String,
+    pub session_id: String,
+    pub parent_beat_id: Option<String>,
+    pub ordinal: i32,
+    pub content: String,
+    pub choice_text: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }

@@ -2460,7 +2460,15 @@ export const caES = {
     "failedToCreateSession": "Failed to Create Session",
     "failedToAdvance": "Failed to Advance Beat",
     "failedToDivert": "Failed to Divert Beat",
-    "failedToJump": "Failed to Jump to Anchor"
+    "failedToJump": "Failed to Jump to Anchor",
+    "beats": "Beats",
+    "newBeat": "New Beat",
+    "beatsEmpty": "No beats yet. Create one to get started.",
+    "beatContentPlaceholder": "Beat content",
+    "choiceTextPlaceholder": "Choice text (optional)",
+    "createBtn": "Create",
+    "cancelBtn": "Cancel",
+    "notFound": "Story not found"
   },
   "styleScorer": {
     "title": "Style Scorer",
