@@ -112,7 +112,7 @@ function LogoPebbles({ className }: { className?: string }) {
   )
 }
 
-type CreateTarget = 'source' | 'notebook' | 'podcast'
+type CreateTarget = 'source' | 'notebook'
 
 interface AppSidebarProps {
   /** Render at full width even when the desktop preference is collapsed. */
@@ -288,16 +288,6 @@ export function AppSidebar({ alwaysExpanded = false, onNavigate }: AppSidebarPro
                 >
                    <Book className="h-4 w-4" />
                   {t('common.notebook')}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={(event) => {
-                    event.preventDefault()
-                    handleCreateSelection('podcast')
-                  }}
-                  className="gap-2"
-                >
-                   <Share2 className="h-4 w-4" />
-                  {t('common.podcast')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

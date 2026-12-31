@@ -78,7 +78,6 @@ pub struct UpdateEpisodeRequest {
 }
 
 fn podcast_response_from_row(
-    conn: &rusqlite::Connection,
     row: &rusqlite::Row<'_>,
 ) -> Result<PodcastResponse, String> {
     Ok(PodcastResponse {
@@ -102,7 +101,7 @@ fn fetch_podcast_response(
                 (SELECT COUNT(*) FROM episodes e WHERE e.podcast_id = p.id)
          FROM podcasts p WHERE p.id = ?1",
         vec![box_param(id.to_string())],
-        |row| podcast_response_from_row(conn, row),
+        |row| podcast_response_from_row(row),
     )
 }
 
@@ -131,7 +130,7 @@ pub async fn list_podcasts(
                 vec![],
             ),
         };
-        query_map(&conn, sql, params, |row| podcast_response_from_row(&conn, row))
+        query_map(&conn, sql, params, |row| podcast_response_from_row(row))
     })
     .await
     .map_err(|e| AppError::Internal(e.to_string()))?
