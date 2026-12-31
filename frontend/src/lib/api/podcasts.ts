@@ -59,14 +59,24 @@ export const podcastsApi = {
     id: string,
     data?: { model_override?: string },
   ): Promise<Episode> => {
-    const response = await apiClient.post<Episode>(`/episodes/${id}/generate-outline`, data)
+    const body = data ?? {}
+    const response = await apiClient.post<Episode>(
+      `/episodes/${id}/generate-outline`,
+      body,
+      { timeout: 120_000 },
+    )
     return response.data
   },
   generateTranscript: async (
     id: string,
     data?: { model_override?: string },
   ): Promise<Episode> => {
-    const response = await apiClient.post<Episode>(`/episodes/${id}/generate-transcript`, data)
+    const body = data ?? {}
+    const response = await apiClient.post<Episode>(
+      `/episodes/${id}/generate-transcript`,
+      body,
+      { timeout: 180_000 },
+    )
     return response.data
   },
 }
