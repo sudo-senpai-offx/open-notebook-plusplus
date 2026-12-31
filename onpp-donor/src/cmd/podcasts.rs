@@ -1,7 +1,8 @@
 //! Podcasts and episodes CRUD.
 //!
-//! 2a scope: podcasts + episodes CRUD only. No generation (2b),
-//! no audio/TTS (2d — gateway-blocked). Episodes are text-only.
+//! 2a scope: podcasts + episodes CRUD.
+//! 2b scope: episode generation via LLM provider chain.
+//! 2d scope: audio/TTS (gateway-blocked). Episodes are text-only.
 //! Episodes belong to a podcast via podcast_id FK with ON DELETE CASCADE.
 
 use axum::{
@@ -9,9 +10,12 @@ use axum::{
     Json,
 };
 use crate::db::{box_param, execute, new_id, now_iso, query_map, query_row, DbPath};
+use crate::providers::ProviderRegistry;
 use crate::state::AppState;
 use crate::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::sync::Arc;
 
 // ── Podcast request/response types ─────────────────────────────────────
 
@@ -491,4 +495,247 @@ pub async fn delete_episode(
         return Err(AppError::NotFound("Episode not found".to_string()));
     }
     Ok(Json(true))
+}
+
+// ── Episode generation (2b) ───────────────────────────────────────────
+
+#[derive(Deserialize)]
+pub struct GenerateOutlineRequest {
+    /// Optional model override: "provider:model" or just "provider".
+    /// If omitted, uses the episode profile's outline_llm.
+    pub model_override: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct GenerateOutlineResponse {
+    pub id: String,
+    pub podcast_id: String,
+    pub title: String,
+    pub transcript: String,
+    pub episode_profile_id: Option<String>,
+    pub outline: Option<String>,
+    pub status: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+fn resolve_outline_model(
+    profile_outline_llm: &Option<String>,
+    model_override: &Option<String>,
+) -> (Option<String>, Option<String>) {
+    // model_override takes priority; otherwise fall back to profile's outline_llm.
+    // Format: "provider:model" or just "provider".
+    let val = model_override.as_ref().or(profile_outline_llm.as_ref());
+    match val {
+        Some(v) => {
+            if let Some((provider, model)) = v.split_once(':') {
+                (Some(provider.to_string()), Some(model.to_string()))
+            } else {
+                (Some(v.clone()), None)
+            }
+        }
+        None => (None, None),
+    }
+}
+
+fn build_outline_prompt(
+    episode_title: &str,
+    num_segments: i32,
+    default_briefing: &str,
+    language: &str,
+) -> String {
+    format!(
+        "You are planning an educational podcast episode for a student.\n\n\
+         Topic: {title}\n\
+         Number of segments: {segments}\n\
+         Briefing: {briefing}\n\
+         Language: {lang}\n\n\
+         Return a JSON object with a \"segments\" array. Each segment has \"title\" (short) and \"content\" (2-3 sentences describing what this segment covers).\n\
+         Return ONLY valid JSON. No prose, no markdown fences.\n",
+        title = episode_title,
+        segments = num_segments,
+        briefing = default_briefing,
+        lang = language,
+    )
+}
+
+fn validate_outline_json(response: &str) -> Result<Value, String> {
+    let parsed: Value = serde_json::from_str(response)
+        .map_err(|e| format!("Provider returned invalid JSON: {e}"))?;
+    let segments = parsed
+        .get("segments")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| "Outline JSON missing 'segments' array".to_string())?;
+    for seg in segments {
+        if seg.get("title").and_then(|v| v.as_str()).is_none()
+            || seg.get("content").and_then(|v| v.as_str()).is_none()
+        {
+            return Err("Outline segment missing 'title' or 'content'".to_string());
+        }
+    }
+    Ok(parsed)
+}
+
+pub async fn generate_outline(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<GenerateOutlineRequest>,
+) -> AppResult<Json<GenerateOutlineResponse>> {
+    let db_path = state.db_path.0.clone();
+    let providers = Arc::clone(&state.providers);
+    let episode_id = id.clone();
+
+    // ── Phase 1: Fetch episode + profile, resolve provider, build prompt (DB, sync) ──
+    let (prompt, profile_id, requested_provider, requested_model) = {
+        let result = tokio::task::spawn_blocking(move || -> Result<(String, String, Option<String>, Option<String>), String> {
+            let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+
+            // Fetch episode
+            let episode: Option<(String, String, Option<String>)> = query_row(
+                &conn,
+                "SELECT id, title, episode_profile_id FROM episodes WHERE id = ?1",
+                vec![box_param(id.clone())],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0).map_err(|e| e.to_string())?,
+                        row.get::<_, String>(1).map_err(|e| e.to_string())?,
+                        row.get::<_, Option<String>>(2).map_err(|e| e.to_string())?,
+                    ))
+                },
+            )?;
+            let (_ep_id, ep_title, ep_profile_id) = match episode {
+                Some(e) => e,
+                None => return Err("NOT_FOUND: Episode not found".to_string()),
+            };
+
+            // Episode must have a profile set
+            let profile_id = ep_profile_id
+                .ok_or_else(|| "BAD_REQUEST: episode must have an episode_profile_id set before generating an outline".to_string())?;
+
+            // Fetch episode profile
+            let profile: Option<(Option<String>, String, i32, String)> = query_row(
+                &conn,
+                "SELECT outline_llm, default_briefing, num_segments, language FROM episode_profiles WHERE id = ?1",
+                vec![box_param(profile_id.clone())],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0).map_err(|e| e.to_string())?,
+                        row.get::<_, String>(1).map_err(|e| e.to_string())?,
+                        row.get::<_, i32>(2).map_err(|e| e.to_string())?,
+                        row.get::<_, String>(3).map_err(|e| e.to_string())?,
+                    ))
+                },
+            )?;
+            let (outline_llm, default_briefing, num_segments, language) = match profile {
+                Some(p) => p,
+                None => return Err(format!("NOT_FOUND: Episode profile '{profile_id}' not found")),
+            };
+
+            // Resolve provider/model from profile's outline_llm or request override
+            let (requested_provider, requested_model) = resolve_outline_model(&outline_llm, &request.model_override);
+
+            // Build prompt
+            let prompt = build_outline_prompt(&ep_title, num_segments, &default_briefing, &language);
+
+            Ok((prompt, profile_id, requested_provider, requested_model))
+        }).await
+        .map_err(|e| AppError::Internal(format!("{e:?}")))?;
+
+        match result {
+            Ok(v) => v,
+            Err(e) => {
+                if let Some(msg) = e.strip_prefix("BAD_REQUEST:") {
+                    return Err(AppError::BadRequest(msg.to_string()));
+                } else if let Some(msg) = e.strip_prefix("NOT_FOUND:") {
+                    return Err(AppError::NotFound(msg.to_string()));
+                } else {
+                    return Err(AppError::Internal(e));
+                }
+            }
+        }
+    };
+
+    // ── Phase 2: Call providers (async) ──
+    let send_result = {
+        // Build provider chain: requested provider first, then fallback chain
+        let mut provider_chain: Vec<String> = Vec::new();
+        if let Some(p) = &requested_provider {
+            provider_chain.push(p.clone());
+        }
+        for p in providers.fallback_chain() {
+            if !provider_chain.contains(p) {
+                provider_chain.push(p.clone());
+            }
+        }
+
+        let mut send_result: Option<crate::providers::ProviderSendResult> = None;
+        for provider_id in &provider_chain {
+            let provider = match providers.get(provider_id) {
+                Some(p) => p,
+                None => continue,
+            };
+            if !provider.is_available().await {
+                continue;
+            }
+            let result = provider.send_message(&prompt, requested_model.as_deref()).await;
+            if result.ok {
+                send_result = Some(result);
+                break;
+            }
+        }
+
+        send_result.ok_or_else(|| {
+            AppError::ProviderUnavailable("All providers unavailable for outline generation".to_string())
+        })?
+    };
+
+    if !send_result.ok {
+        return Err(AppError::ProviderUnavailable(format!(
+            "Provider error: {}",
+            send_result.error.unwrap_or_default()
+        )));
+    }
+
+    let response_text = send_result.response.unwrap_or_default();
+    let outline_value = validate_outline_json(&response_text)
+        .map_err(|e| AppError::BadRequest(e))?;
+    let outline_json = serde_json::to_string(&outline_value)
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    // ── Phase 3: Save outline + re-read episode (DB, sync) ──
+    let result = tokio::task::spawn_blocking(move || -> Result<GenerateOutlineResponse, String> {
+        let conn = DbPath(state.db_path.0.clone()).open().map_err(|e| e.to_string())?;
+        let now = now_iso();
+
+        execute(
+            &conn,
+            "UPDATE episodes SET outline = ?1, updated_at = ?2 WHERE id = ?3",
+            vec![box_param(outline_json.clone()), box_param(now.clone()), box_param(episode_id.clone())],
+        )?;
+
+        let row: Option<GenerateOutlineResponse> = query_row(
+            &conn,
+            "SELECT id, podcast_id, title, transcript, episode_profile_id, outline, status, created_at, updated_at
+             FROM episodes WHERE id = ?1",
+            vec![box_param(episode_id)],
+            |row| {
+                Ok(GenerateOutlineResponse {
+                    id: row.get(0).map_err(|e| e.to_string())?,
+                    podcast_id: row.get(1).map_err(|e| e.to_string())?,
+                    title: row.get(2).map_err(|e| e.to_string())?,
+                    transcript: row.get(3).map_err(|e| e.to_string())?,
+                    episode_profile_id: row.get(4).map_err(|e| e.to_string())?,
+                    outline: row.get(5).map_err(|e| e.to_string())?,
+                    status: row.get(6).map_err(|e| e.to_string())?,
+                    created_at: row.get(7).map_err(|e| e.to_string())?,
+                    updated_at: row.get(8).map_err(|e| e.to_string())?,
+                })
+            },
+        )?;
+        row.ok_or_else(|| "Episode not found after outline save".to_string())
+    }).await
+    .map_err(|e| AppError::Internal(format!("{e:?}")))?
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    Ok(Json(result))
 }

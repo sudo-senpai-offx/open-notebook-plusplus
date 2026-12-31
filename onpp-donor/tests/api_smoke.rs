@@ -10,17 +10,25 @@ use axum::{
     body::Body,
     http::{header, Request, StatusCode},
 };
+use async_trait::async_trait;
 use http_body_util::BodyExt;
-use onpp_donor::{build_app, db::DbPath, state::AppState};
+use onpp_donor::{
+    build_app, crypto::Crypto, db::DbPath, providers::{
+        BaseProvider, ProviderConfig, ProviderSendResult,
+    }, pseudomedusa::PseudoMedusaClient,
+    pseudomedusa_gateway::PseudoMedusaGatewayClient, state::AppState,
+};
 use rusqlite::Connection;
 use serde_json::{json, Value};
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex as StdMutex};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Mutex;
 use tower::ServiceExt;
 
-static ENV_LOCK: Mutex<()> = Mutex::new(());
+static ENV_LOCK: StdMutex<()> = StdMutex::new(());
 
 fn env_lock() -> std::sync::MutexGuard<'static, ()> {
     ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
@@ -2266,4 +2274,350 @@ async fn smoke_episode_crud() {
         .await
         .unwrap();
     assert_eq!(ep_missing.status(), StatusCode::NOT_FOUND);
+}
+
+// ── Mock provider for generate-outline tests ──────────────────────────
+
+struct MockOutlineProvider {
+    config: ProviderConfig,
+}
+
+impl MockOutlineProvider {
+    fn new() -> Self {
+        Self {
+            config: ProviderConfig {
+                provider_id: "mock-outline".to_string(),
+                display_name: "Mock Outline Provider".to_string(),
+                supports_attachments: false,
+                supports_reasoning: false,
+                max_files: 0,
+                max_size_mb: 0,
+                context_window_tokens: 8192,
+                default_model: Some("mock".to_string()),
+                available_models: vec![],
+                rate_limit_requests: 0,
+                rate_limit_window_seconds: 60,
+                tier: "mock".to_string(),
+                api_key: None,
+                base_url: None,
+                live_keys: None,
+            },
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl BaseProvider for MockOutlineProvider {
+    fn provider_id(&self) -> &str {
+        &self.config.provider_id
+    }
+    fn config(&self) -> &ProviderConfig {
+        &self.config
+    }
+    async fn is_available(&self) -> bool {
+        true
+    }
+    async fn send_message(
+        &self,
+        _message: &str,
+        _model: Option<&str>,
+    ) -> ProviderSendResult {
+        ProviderSendResult {
+            ok: true,
+            response: Some(
+                r#"{"segments":[{"title":"Introduction","content":"Today we explore ON++"},{"title":"Core Concepts","content":"Key ideas explained simply"},{"title":"Conclusion","content":"Wrap up and next steps"}]}"#.to_string(),
+            ),
+            thinking: None,
+            error: None,
+            used_provider: Some("mock-outline".to_string()),
+            model: Some("mock".to_string()),
+        }
+    }
+    async fn upload_attachment(&self, _file_path: &str) -> Result<Option<String>, String> {
+        Err("not supported".to_string())
+    }
+    async fn delete_session(&self, _session_id: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+}
+
+fn setup_test_env_with_mock(password: Option<&str>) -> (TempDir, DbPath, axum::Router) {
+    match password {
+        Some(p) => unsafe { std::env::set_var("OPEN_NOTEBOOK_PASSWORD", p) },
+        None => unsafe { std::env::remove_var("OPEN_NOTEBOOK_PASSWORD") },
+    }
+
+    let dir = TempDir::new().expect("create temp dir");
+    let db_file = dir.path().join("test_onpp.db");
+    let db_path = DbPath(db_file.to_string_lossy().to_string());
+    db_path.init().expect("init sqlite schema");
+
+    let live_keys: Arc<Mutex<HashMap<String, Option<String>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
+    let mut providers = onpp_donor::providers::ProviderRegistry::for_tests();
+    providers.register(Box::new(MockOutlineProvider::new()));
+
+    let state = AppState {
+        db_path: db_path.clone(),
+        providers: Arc::new(providers),
+        crypto: Crypto::from_env(),
+        live_keys,
+        pseudomedusa: PseudoMedusaClient::from_env(),
+        pseudomedusa_gateway: PseudoMedusaGatewayClient::from_env(),
+    };
+    let app = build_app(state);
+    (dir, db_path, app)
+}
+
+// ── Smoke tests for generate-outline ──────────────────────────────────
+
+#[tokio::test]
+async fn smoke_generate_outline_success() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_mock(Some("pass"));
+
+    // Create podcast
+    let pod_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/podcasts")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Test Podcast"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pod_res.status(), StatusCode::OK);
+    let pid = body_json(pod_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode profile (needed for generate-outline)
+    let ep_profile_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/episode-profiles")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "name": "Test Profile",
+                            "outline_llm": "mock-outline",
+                            "default_briefing": "A test briefing",
+                            "num_segments": 3,
+                            "language": "en"
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_profile_res.status(), StatusCode::OK);
+    let ep_profile_id = body_json(ep_profile_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode with profile set
+    let ep_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/podcasts/{}/episodes", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "title": "Test Episode",
+                            "episode_profile_id": ep_profile_id
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_res.status(), StatusCode::OK);
+    let eid = body_json(ep_res).await["id"].as_str().unwrap().to_string();
+
+    // Generate outline
+    let gen_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/episodes/{}/generate-outline", eid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gen_res.status(), StatusCode::OK);
+    let outline_resp = body_json(gen_res).await;
+    assert!(!outline_resp["outline"].is_null(), "outline should not be null");
+    assert!(
+        !outline_resp["outline"].as_str().unwrap().is_empty(),
+        "outline should not be empty"
+    );
+    // outline should be valid JSON with segments
+    let outline_val: Value =
+        serde_json::from_str(outline_resp["outline"].as_str().unwrap()).unwrap();
+    assert!(outline_val.get("segments").is_some());
+    let segments = outline_val["segments"].as_array().unwrap();
+    assert_eq!(segments.len(), 3);
+}
+
+#[tokio::test]
+async fn smoke_generate_outline_no_profile() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_mock(Some("pass"));
+
+    // Create podcast
+    let pod_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/podcasts")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Test Podcast"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let pid = body_json(pod_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode WITHOUT episode_profile_id
+    let ep_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/podcasts/{}/episodes", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "No Profile Ep"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_res.status(), StatusCode::OK);
+    let eid = body_json(ep_res).await["id"].as_str().unwrap().to_string();
+
+    // Generate outline without profile → 400
+    let gen_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/episodes/{}/generate-outline", eid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gen_res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn smoke_generate_outline_no_providers() {
+    let _guard = env_lock();
+    // No mock provider registered → all providers fail → 503
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // Create podcast
+    let pod_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/podcasts")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Test Podcast"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let pid = body_json(pod_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode profile with outline_llm pointing to non-existent provider
+    let ep_profile_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/episode-profiles")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "name": "No Provider Profile",
+                            "outline_llm": "nonexistent-provider",
+                            "default_briefing": "A test briefing",
+                            "num_segments": 3,
+                            "language": "en"
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_profile_res.status(), StatusCode::OK);
+    let ep_profile_id = body_json(ep_profile_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode with profile set
+    let ep_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/podcasts/{}/episodes", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "title": "No Provider Ep",
+                            "episode_profile_id": ep_profile_id
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_res.status(), StatusCode::OK);
+    let eid = body_json(ep_res).await["id"].as_str().unwrap().to_string();
+
+    // Generate outline with no providers → 503
+    let gen_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/episodes/{}/generate-outline", eid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gen_res.status(), StatusCode::SERVICE_UNAVAILABLE);
 }

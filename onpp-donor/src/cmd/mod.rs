@@ -261,6 +261,10 @@ pub fn build_router(state: AppState) -> Router {
                 .put(podcasts::update_episode)
                 .delete(podcasts::delete_episode),
         )
+        .route(
+            "/api/episodes/{id}/generate-outline",
+            post(podcasts::generate_outline),
+        )
 
         .with_state(state)
 }

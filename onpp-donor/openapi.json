@@ -589,6 +589,17 @@
           "404": {"description": "Not found"}
         }
       }
+    },
+    "/api/episodes/{id}/generate-outline": {
+      "post": {
+        "summary": "Generate episode outline via LLM provider chain",
+        "responses": {
+          "200": {"description": "Outline generated and saved"},
+          "400": {"description": "No episode_profile_id set, or provider returned invalid JSON"},
+          "404": {"description": "Episode not found"},
+          "503": {"description": "All providers unavailable"}
+        }
+      }
     }
   }
 }

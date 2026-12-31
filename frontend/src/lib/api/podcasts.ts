@@ -55,4 +55,11 @@ export const podcastsApi = {
     const response = await apiClient.delete<boolean>(`/episodes/${id}`)
     return response.data
   },
+  generateOutline: async (
+    id: string,
+    data?: { model_override?: string },
+  ): Promise<Episode> => {
+    const response = await apiClient.post<Episode>(`/episodes/${id}/generate-outline`, data)
+    return response.data
+  },
 }
