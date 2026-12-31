@@ -800,3 +800,256 @@ pub async fn generate_root(
 
     Ok(Json(result))
 }
+
+// ── Child generation (3b-2) ────────────────────────────────────────────
+
+#[derive(Deserialize)]
+pub struct GenerateChildrenRequest {
+    pub model_override: Option<String>,
+}
+
+#[derive(Deserialize, Clone)]
+struct ChildChoice {
+    choice_text: String,
+    content: String,
+}
+
+fn build_children_prompt(
+    beat: &StorytellingBeatResponse,
+    session: &StorytellingSessionResponse,
+    ancestors: &[StorytellingBeatResponse],
+) -> String {
+    let mut path_block = String::new();
+    for (i, a) in ancestors.iter().enumerate() {
+        path_block.push_str(&format!("[Beat {}]\n{}\n\n", i + 1, a.content));
+    }
+    if path_block.is_empty() {
+        path_block.push_str("(this is the opening — no prior beats)\n\n");
+    }
+    format!(
+        "You are writing the next choices in a branching story.\n\n\
+         Original premise:\n{}\n\n\
+         Story so far (oldest to most recent):\n{}\
+         Current beat:\n{}\n\n\
+         Generate 3 possible next choices the reader could make. For each, write:\n\
+         - choice_text: what the reader picks (5-10 words, imperative)\n\
+         - content: what happens next (150-300 words of prose)\n\n\
+         Return a JSON array of exactly 3 objects with fields \"choice_text\" and \"content\".\n\
+         Return ONLY the JSON — no prose before or after, no markdown code fences.\n",
+        session.seed_prompt,
+        path_block,
+        beat.content,
+    )
+}
+
+fn strip_code_fences(s: &str) -> &str {
+    let t = s.trim();
+    if let Some(after_open) = t.strip_prefix("```") {
+        let after_lang = after_open
+            .strip_prefix("json")
+            .unwrap_or(after_open)
+            .trim_start_matches(['\n', '\r']);
+        let without_close = after_lang.strip_suffix("```").unwrap_or(after_lang);
+        without_close.trim()
+    } else {
+        t
+    }
+}
+
+fn parse_children(raw: &str) -> Result<Vec<ChildChoice>, String> {
+    let unfenced = strip_code_fences(raw);
+    let start = unfenced
+        .find('[')
+        .ok_or_else(|| "no JSON array in provider response".to_string())?;
+    let end = unfenced
+        .rfind(']')
+        .ok_or_else(|| "no JSON array in provider response".to_string())?;
+    if end < start {
+        return Err("malformed JSON array bounds".to_string());
+    }
+    let json_str = &unfenced[start..=end];
+
+    let choices: Vec<ChildChoice> =
+        serde_json::from_str(json_str).map_err(|e| format!("invalid JSON array: {}", e))?;
+
+    if choices.len() < 2 {
+        return Err(format!(
+            "expected 2-4 choices (need at least 2 for branching), got {}",
+            choices.len()
+        ));
+    }
+    if choices.len() > 4 {
+        return Err(format!(
+            "expected 2-4 choices, got {} (max 4)",
+            choices.len()
+        ));
+    }
+    Ok(choices)
+}
+
+pub async fn generate_children(
+    State(state): State<AppState>,
+    Path(beat_id): Path<String>,
+    Json(request): Json<GenerateChildrenRequest>,
+) -> AppResult<Json<Vec<StorytellingBeatResponse>>> {
+    // ── Phase 1: verify beat exists, no children yet, load session + ancestors
+    let db_path = state.db_path.0.clone();
+    let beat_id_for_db = beat_id.clone();
+
+    let (beat, session, ancestors) = tokio::task::spawn_blocking(
+        move || -> Result<(StorytellingBeatResponse, StorytellingSessionResponse, Vec<StorytellingBeatResponse>), AppError> {
+            let conn = DbPath(db_path).open().map_err(|e| AppError::Internal(e.to_string()))?;
+
+            let beat: StorytellingBeatResponse = query_row(
+                &conn,
+                "SELECT id, session_id, parent_beat_id, ordinal, content, choice_text, created_at, updated_at
+                 FROM storytelling_beats WHERE id = ?1",
+                vec![box_param(beat_id_for_db.clone())],
+                beat_response_from_row,
+            )?
+            .ok_or_else(|| AppError::NotFound("Beat not found".to_string()))?;
+
+            let child_count: i32 = query_row(
+                &conn,
+                "SELECT COUNT(*) FROM storytelling_beats WHERE parent_beat_id = ?1",
+                vec![box_param(beat_id_for_db.clone())],
+                |row| row.get::<_, i32>(0).map_err(|e| e.to_string()),
+            )?
+            .unwrap_or(0);
+            if child_count > 0 {
+                return Err(AppError::BadRequest(
+                    "Beat already has children — delete them first".to_string(),
+                ));
+            }
+
+            let session: StorytellingSessionResponse = query_row(
+                &conn,
+                "SELECT s.id, s.title, s.seed_prompt, s.notebook_id, s.created_at, s.updated_at,
+                         (SELECT COUNT(*) FROM storytelling_beats b WHERE b.session_id = s.id)
+                 FROM storytelling_sessions s WHERE s.id = ?1",
+                vec![box_param(beat.session_id.clone())],
+                |row| session_response_from_row(&conn, row),
+            )?
+            .ok_or_else(|| AppError::Internal("Session not found for beat".to_string()))?;
+
+            // Walk ancestors up to 10
+            let mut ancestors: Vec<StorytellingBeatResponse> = Vec::new();
+            let mut current_parent = beat.parent_beat_id.clone();
+            while let Some(parent_id) = current_parent {
+                if ancestors.len() >= 10 {
+                    break;
+                }
+                let parent: StorytellingBeatResponse = query_row(
+                    &conn,
+                    "SELECT id, session_id, parent_beat_id, ordinal, content, choice_text, created_at, updated_at
+                     FROM storytelling_beats WHERE id = ?1",
+                    vec![box_param(parent_id.clone())],
+                    beat_response_from_row,
+                )?
+                .ok_or_else(|| AppError::Internal("Broken parent chain".to_string()))?;
+                current_parent = parent.parent_beat_id.clone();
+                ancestors.push(parent);
+            }
+            ancestors.reverse();
+
+            Ok((beat, session, ancestors))
+        },
+    )
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+
+    // ── Phase 2: build prompt
+    let prompt = build_children_prompt(&beat, &session, &ancestors);
+
+    // ── Phase 3: provider chain
+    let mut last_error = String::new();
+    let mut successful_content: Option<String> = None;
+
+    // Build provider chain: try all registered providers, then fallback chain
+    let mut provider_chain: Vec<String> = Vec::new();
+    for p in state.providers.get_all() {
+        provider_chain.push(p.provider_id().to_string());
+    }
+    for p in state.providers.fallback_chain() {
+        if !provider_chain.contains(p) {
+            provider_chain.push(p.clone());
+        }
+    }
+
+    for provider_id in &provider_chain {
+        if let Some(provider) = state.providers.get(&provider_id) {
+            if !provider.is_available().await {
+                continue;
+            }
+            let result = provider.send_message(&prompt, request.model_override.as_deref()).await;
+            if result.ok {
+                if let Some(content) = result.response {
+                    if !content.trim().is_empty() {
+                        successful_content = Some(content);
+                        break;
+                    }
+                }
+            }
+            last_error = result.error.unwrap_or_else(|| "provider failed".to_string());
+        }
+    }
+
+    let raw_content = successful_content.ok_or_else(|| {
+        AppError::ProviderUnavailable(format!("All providers failed: {}", last_error))
+    })?;
+
+    // ── Phase 4: parse JSON
+    let children = parse_children(&raw_content)
+        .map_err(|e| AppError::ProviderUnavailable(format!("Invalid provider response: {}", e)))?;
+
+    // ── Phase 5: insert
+    let db_path = state.db_path.0.clone();
+    let beat_id_for_db = beat_id.clone();
+    let session_id = beat.session_id.clone();
+
+    let created = tokio::task::spawn_blocking(
+        move || -> Result<Vec<StorytellingBeatResponse>, AppError> {
+            let conn = DbPath(db_path).open().map_err(|e| AppError::Internal(e.to_string()))?;
+            let now = now_iso();
+            let mut created = Vec::with_capacity(children.len());
+
+            for (i, child) in children.into_iter().enumerate() {
+                let id = new_id();
+                let content = child.content;
+                let choice_text = child.choice_text;
+
+                execute(
+                    &conn,
+                    "INSERT INTO storytelling_beats (id, session_id, parent_beat_id, ordinal, content, choice_text, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    vec![
+                        box_param(id.clone()),
+                        box_param(session_id.clone()),
+                        box_param(Some(beat_id_for_db.clone())),
+                        box_param(i as i32),
+                        box_param(content.clone()),
+                        box_param(Some(choice_text.clone())),
+                        box_param(now.clone()),
+                        box_param(now.clone()),
+                    ],
+                )?;
+
+                created.push(StorytellingBeatResponse {
+                    id,
+                    session_id: session_id.clone(),
+                    parent_beat_id: Some(beat_id_for_db.clone()),
+                    ordinal: i as i32,
+                    content,
+                    choice_text: Some(choice_text),
+                    created_at: now.clone(),
+                    updated_at: now.clone(),
+                });
+            }
+            Ok(created)
+        },
+    )
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+
+    Ok(Json(created))
+}

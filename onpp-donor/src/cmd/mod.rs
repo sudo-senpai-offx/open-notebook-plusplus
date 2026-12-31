@@ -297,6 +297,10 @@ pub fn build_router(state: AppState) -> Router {
             "/api/storytelling/sessions/{id}/generate-root",
             post(storytelling::generate_root),
         )
+        .route(
+            "/api/storytelling/beats/{id}/generate-children",
+            post(storytelling::generate_children),
+        )
 
         .with_state(state)
 }

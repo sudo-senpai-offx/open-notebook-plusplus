@@ -2369,6 +2369,98 @@ fn setup_test_env_with_mock(password: Option<&str>) -> (TempDir, DbPath, axum::R
     (dir, db_path, app)
 }
 
+// ── Mock children provider for generate-children tests ──
+struct MockChildrenProvider {
+    config: ProviderConfig,
+}
+
+impl MockChildrenProvider {
+    fn new() -> Self {
+        Self {
+            config: ProviderConfig {
+                provider_id: "mock-children".to_string(),
+                display_name: "Mock Children Provider".to_string(),
+                supports_attachments: false,
+                supports_reasoning: false,
+                max_files: 0,
+                max_size_mb: 0,
+                context_window_tokens: 8192,
+                default_model: Some("mock".to_string()),
+                available_models: vec![],
+                rate_limit_requests: 0,
+                rate_limit_window_seconds: 60,
+                tier: "mock".to_string(),
+                api_key: None,
+                base_url: None,
+                live_keys: None,
+            },
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl BaseProvider for MockChildrenProvider {
+    fn provider_id(&self) -> &str {
+        &self.config.provider_id
+    }
+    fn config(&self) -> &ProviderConfig {
+        &self.config
+    }
+    async fn is_available(&self) -> bool {
+        true
+    }
+    async fn send_message(
+        &self,
+        _message: &str,
+        _model: Option<&str>,
+    ) -> ProviderSendResult {
+        ProviderSendResult {
+            ok: true,
+            response: Some(
+                r#"[{"choice_text":"Open the door","content":"The door swings open to reveal a dimly lit corridor."},{"choice_text":"Turn back","content":"You hesitate, then turn away from the entrance."},{"choice_text":"Call out","content":"Your voice echoes through the empty hall."}]"#.to_string(),
+            ),
+            thinking: None,
+            error: None,
+            used_provider: Some("mock-children".to_string()),
+            model: Some("mock".to_string()),
+        }
+    }
+    async fn upload_attachment(&self, _file_path: &str) -> Result<Option<String>, String> {
+        Err("not supported".to_string())
+    }
+    async fn delete_session(&self, _session_id: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+}
+
+fn setup_test_env_with_children_mock(password: Option<&str>) -> (TempDir, DbPath, axum::Router) {
+    match password {
+        Some(p) => unsafe { std::env::set_var("OPEN_NOTEBOOK_PASSWORD", p) },
+        None => unsafe { std::env::remove_var("OPEN_NOTEBOOK_PASSWORD") },
+    }
+
+    let dir = TempDir::new().expect("create temp dir");
+    let db_file = dir.path().join("test_onpp.db");
+    let db_path = DbPath(db_file.to_string_lossy().to_string());
+    db_path.init().expect("init sqlite schema");
+
+    let live_keys: Arc<Mutex<HashMap<String, Option<String>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
+    let mut providers = onpp_donor::providers::ProviderRegistry::for_tests();
+    providers.register(Box::new(MockChildrenProvider::new()));
+
+    let state = AppState {
+        db_path: db_path.clone(),
+        providers: Arc::new(providers),
+        crypto: Crypto::from_env(),
+        live_keys,
+        pseudomedusa: PseudoMedusaClient::from_env(),
+        pseudomedusa_gateway: PseudoMedusaGatewayClient::from_env(),
+    };
+    let app = build_app(state);
+    (dir, db_path, app)
+}
+
 // ── Smoke tests for generate-outline ──────────────────────────────────
 
 #[tokio::test]
@@ -3718,4 +3810,407 @@ async fn smoke_generate_root_empty_response() {
         .await
         .unwrap();
     assert_eq!(gen_res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+// ── Mock provider returning canned content ──
+async fn start_kilo_mock_with_content(content: &'static str) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let body = serde_json::json!({
+        "choices": [{"message": {"content": content}}]
+    })
+    .to_string();
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    );
+
+    tokio::spawn(async move {
+        loop {
+            match listener.accept().await {
+                Ok((mut stream, _)) => {
+                    let response = response.clone();
+                    tokio::spawn(async move {
+                        let mut buf = [0u8; 4096];
+                        let _ = stream.read(&mut buf).await;
+                        let _ = stream.write_all(response.as_bytes()).await;
+                    });
+                }
+                Err(_) => continue,
+            }
+        }
+    });
+    port
+}
+
+// ── Smoke tests for generate-children (3b-2) ───────────────────────────
+
+#[tokio::test]
+async fn smoke_generate_children_success() {
+    let _guard = env_lock();
+    let valid = r#"[{"choice_text":"Open the door","content":"The door swings open to reveal a dimly lit corridor."},{"choice_text":"Turn back","content":"You hesitate, then turn away from the entrance."},{"choice_text":"Call out","content":"Your voice echoes through the empty hall."}]"#;
+    let port = start_kilo_mock_with_content(valid).await;
+    unsafe {
+        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", format!("http://127.0.0.1:{}", port));
+    }
+    let (_dir, _db, app) = setup_test_env_with_children_mock(Some("pass"));
+
+    // Setup: session → root beat
+    let sess = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/storytelling/sessions")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"title": "T", "seed_prompt": "A locked door"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let sess_id = sess["id"].as_str().unwrap().to_string();
+
+    let beat = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/storytelling/sessions/{}/beats", sess_id))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"content": "You stand before a door."}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let root_id = beat["id"].as_str().unwrap().to_string();
+
+    // Act: generate children of root
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/storytelling/beats/{}/generate-children", root_id))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = res.status();
+    let body = res.into_body();
+    let bytes = http_body_util::BodyExt::collect(body).await.unwrap().to_bytes();
+    let body_str = String::from_utf8_lossy(&bytes);
+    assert_eq!(status, StatusCode::OK);
+    let children: Value = serde_json::from_slice(&bytes).unwrap();
+    let arr = children.as_array().unwrap();
+    assert_eq!(arr.len(), 3);
+    assert_eq!(arr[0]["parent_beat_id"], root_id);
+    assert_eq!(arr[0]["choice_text"], "Open the door");
+    assert!(!arr[0]["content"].as_str().unwrap().is_empty());
+
+    unsafe { std::env::remove_var("PSEUDOMEDUSA_GATEWAY_URL"); }
+}
+
+#[tokio::test]
+async fn smoke_generate_children_beat_missing() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/storytelling/beats/does-not-exist/generate-children")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn smoke_generate_children_already_has_children() {
+    let _guard = env_lock();
+    let valid = r#"[{"choice_text":"A","content":"First"},{"choice_text":"B","content":"Second"},{"choice_text":"C","content":"Third"}]"#;
+    let port = start_kilo_mock_with_content(valid).await;
+    unsafe {
+        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", format!("http://127.0.0.1:{}", port));
+    }
+    let (_dir, _db, app) = setup_test_env_with_children_mock(Some("pass"));
+
+    let sess = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/storytelling/sessions")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"title": "T", "seed_prompt": "S"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let sess_id = sess["id"].as_str().unwrap().to_string();
+
+    let beat = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/storytelling/sessions/{}/beats", sess_id))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"content": "Root"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let root_id = beat["id"].as_str().unwrap().to_string();
+
+    // First generation → 200
+    let first = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/storytelling/beats/{}/generate-children", root_id))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+
+    // Second generation on same beat → 400
+    let second = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/storytelling/beats/{}/generate-children", root_id))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.status(), StatusCode::BAD_REQUEST);
+
+    unsafe { std::env::remove_var("PSEUDOMEDUSA_GATEWAY_URL"); }
+}
+
+#[tokio::test]
+async fn smoke_generate_children_invalid_json() {
+    let _guard = env_lock();
+    let port = start_kilo_mock_with_content("this is not JSON at all").await;
+    unsafe {
+        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", format!("http://127.0.0.1:{}", port));
+    }
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    let sess = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/storytelling/sessions")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"title": "T", "seed_prompt": "S"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let sess_id = sess["id"].as_str().unwrap().to_string();
+
+    let beat = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/storytelling/sessions/{}/beats", sess_id))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"content": "Root"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let root_id = beat["id"].as_str().unwrap().to_string();
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/storytelling/beats/{}/generate-children", root_id))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    unsafe { std::env::remove_var("PSEUDOMEDUSA_GATEWAY_URL"); }
+}
+
+#[tokio::test]
+async fn smoke_generate_children_too_few() {
+    let _guard = env_lock();
+    // Only 1 choice — invalid for branching
+    let few = r#"[{"choice_text":"Only option","content":"A linear continuation"}]"#;
+    let port = start_kilo_mock_with_content(few).await;
+    unsafe {
+        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", format!("http://127.0.0.1:{}", port));
+    }
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    let sess = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/storytelling/sessions")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"title": "T", "seed_prompt": "S"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let sess_id = sess["id"].as_str().unwrap().to_string();
+
+    let beat = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/storytelling/sessions/{}/beats", sess_id))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"content": "Root"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let root_id = beat["id"].as_str().unwrap().to_string();
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/storytelling/beats/{}/generate-children", root_id))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    unsafe { std::env::remove_var("PSEUDOMEDUSA_GATEWAY_URL"); }
+}
+
+#[tokio::test]
+async fn smoke_generate_children_with_code_fences() {
+    let _guard = env_lock();
+    // LLM wrapped the JSON in code fences — must parse anyway
+    let fenced = r#"```json
+[{"choice_text":"Option A","content":"Path A"},{"choice_text":"Option B","content":"Path B"},{"choice_text":"Option C","content":"Path C"}]
+```"#;
+    let port = start_kilo_mock_with_content(fenced).await;
+    unsafe {
+        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", format!("http://127.0.0.1:{}", port));
+    }
+    let (_dir, _db, app) = setup_test_env_with_children_mock(Some("pass"));
+
+    let sess = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/storytelling/sessions")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"title": "T", "seed_prompt": "S"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let sess_id = sess["id"].as_str().unwrap().to_string();
+
+    let beat = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/storytelling/sessions/{}/beats", sess_id))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"content": "Root"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let root_id = beat["id"].as_str().unwrap().to_string();
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/storytelling/beats/{}/generate-children", root_id))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let children = body_json(res).await;
+    assert_eq!(children.as_array().unwrap().len(), 3);
+
+    unsafe { std::env::remove_var("PSEUDOMEDUSA_GATEWAY_URL"); }
 }

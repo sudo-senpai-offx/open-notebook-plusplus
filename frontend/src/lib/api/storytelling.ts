@@ -97,4 +97,15 @@ export const storytellingApi = {
     )
     return response.data
   },
+  generateChildren: async (
+    beatId: string,
+    data?: { model_override?: string },
+  ): Promise<StorytellingBeat[]> => {
+    const response = await apiClient.post<StorytellingBeat[]>(
+      `/storytelling/beats/${beatId}/generate-children`,
+      data,
+      { timeout: 120_000 },
+    )
+    return response.data
+  },
 }

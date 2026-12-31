@@ -230,11 +230,15 @@ Without `OPEN_NOTEBOOK_PASSWORD`, the API is unauthenticated (dev default).
 
 `docker compose up` in this repo builds the **legacy Python/SurrealDB stack**, not the current Rust backend. Do not use it to run ON++ Donor.
 
-The Rust backend is a single 4.4 MB binary designed to run directly (`cargo build --release && ./target/release/onpp-donor`). If you need a Docker-based deployment for the Rust stack, build a container from the release binary:
+The Rust backend is a single 4.4 MB binary designed to run directly:
+`cargo build --release && ./target/release/onpp-donor`.
+
+A Docker-based deployment for the Rust stack is **illustrative only** — not tested
+in this repo. If you need one, start from the release binary:
 
 ```dockerfile
 FROM debian:bookworm-slim
-COPY --from=build /home/dev-sudo-senpai/open-notebook/onpp-donor/target/release/onpp-donor /usr/local/bin/onpp-donor
+COPY onpp-donor/target/release/onpp-donor /usr/local/bin/onpp-donor
 EXPOSE 5055
 ENV ONPP_DB_PATH=/data/onpp.db
 ENV OPEN_NOTEBOOK_REQUIRE_AUTH=true

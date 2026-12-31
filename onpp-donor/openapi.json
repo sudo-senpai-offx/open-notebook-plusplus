@@ -708,6 +708,17 @@
           "503": {"description": "All providers unavailable or empty response"}
         }
       }
+    },
+    "/api/storytelling/beats/{id}/generate-children": {
+      "post": {
+        "summary": "Generate 2-4 child beats for a branching story beat",
+        "responses": {
+          "200": {"description": "Children generated and saved"},
+          "400": {"description": "Beat already has children"},
+          "404": {"description": "Beat not found"},
+          "503": {"description": "All providers unavailable or invalid response"}
+        }
+      }
     }
   }
 }
