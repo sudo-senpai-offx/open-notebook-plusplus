@@ -18,6 +18,8 @@ use crate::db::{box_param, execute, new_id, now_iso, query_map, query_row, DbPat
 use crate::state::AppState;
 use crate::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::sync::Arc;
 
 // ── Profile request/response types ─────────────────────────────────────
 
@@ -318,4 +320,447 @@ pub async fn delete_score(
         true => Ok(Json(true)),
         false => Err(AppError::NotFound("Score not found".to_string())),
     }
+}
+
+// ── Deterministic metrics (no LLM) ─────────────────────────────────────
+
+#[derive(Debug, Clone, Copy)]
+struct Metrics {
+    avg_sentence_length: f64,
+    type_token_ratio: f64,
+    flesch_kincaid: f64,
+    passive_voice_ratio: f64,
+}
+
+/// Count sentences by splitting on sentence-ending punctuation.
+fn count_sentences(text: &str) -> i32 {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return 0;
+    }
+    // Split on .!? — each run of sentence-ending punctuation ends a sentence.
+    let count = trimmed
+        .chars()
+        .filter(|c| matches!(c, '.' | '!' | '?'))
+        .count() as i32;
+    if count == 0 {
+        // No sentence terminators — treat as one sentence.
+        1
+    } else {
+        count
+    }
+}
+
+/// Count whitespace-separated tokens.
+fn count_words(text: &str) -> i32 {
+    text.split_whitespace().count() as i32
+}
+
+/// Count unique lowercase tokens.
+fn count_unique_tokens(text: &str) -> i32 {
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for tok in text.split_whitespace() {
+        seen.insert(tok.to_lowercase());
+    }
+    seen.len() as i32
+}
+
+/// Rough syllable count via vowel-group heuristic.
+fn count_syllables(text: &str) -> i32 {
+    let mut count = 0i32;
+    let mut in_vowel_group = false;
+    for c in text.to_lowercase().chars() {
+        let is_vowel = matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'y');
+        if is_vowel && !in_vowel_group {
+            count += 1;
+            in_vowel_group = true;
+        } else if !is_vowel {
+            in_vowel_group = false;
+        }
+    }
+    // Silent 'e' at end usually doesn't add a syllable (but keep ≥ 1 per word).
+    for word in text.split_whitespace() {
+        let w = word.trim_end_matches(|c: char| !c.is_alphabetic());
+        if w.ends_with('e') && w.len() > 1 {
+            count = count.saturating_sub(1);
+        }
+    }
+    count.max(1)
+}
+
+/// Common past-participle endings used to spot passive voice.
+fn is_past_participle(word: &str) -> bool {
+    let w = word.trim_end_matches(|c: char| !c.is_alphabetic()).to_lowercase();
+    w.ends_with("ed")
+        || w.ends_with("en")
+        || w.ends_with("n")
+        || matches!(
+            w.as_str(),
+            "gone" | "been" | "done" | "seen" | "known" | "taken" | "broken" | "spoken" | "chosen"
+        )
+}
+
+fn is_be_verb(word: &str) -> bool {
+    matches!(
+        word.to_lowercase().trim(),
+        "is" | "am" | "are" | "was" | "were" | "be" | "been" | "being"
+    )
+}
+
+fn count_passive_constructions(text: &str) -> i32 {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut count = 0i32;
+    for i in 0..words.len().saturating_sub(1) {
+        if is_be_verb(words[i]) && is_past_participle(words[i + 1]) {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn avg_sentence_length(text: &str) -> f64 {
+    let sentences = count_sentences(text) as f64;
+    if sentences == 0.0 {
+        return 0.0;
+    }
+    count_words(text) as f64 / sentences
+}
+
+fn type_token_ratio(text: &str) -> f64 {
+    let total = count_words(text) as f64;
+    if total == 0.0 {
+        return 0.0;
+    }
+    count_unique_tokens(text) as f64 / total
+}
+
+fn flesch_kincaid(text: &str) -> f64 {
+    let words = count_words(text) as f64;
+    let sentences = count_sentences(text) as f64;
+    let syllables = count_syllables(text) as f64;
+    if words == 0.0 || sentences == 0.0 {
+        return 0.0;
+    }
+    0.39 * (words / sentences) + 11.8 * (syllables / words) - 15.59
+}
+
+fn passive_voice_ratio(text: &str) -> f64 {
+    let sentences = count_sentences(text) as f64;
+    if sentences == 0.0 {
+        return 0.0;
+    }
+    count_passive_constructions(text) as f64 / sentences
+}
+
+fn compute_metrics(text: &str) -> Metrics {
+    Metrics {
+        avg_sentence_length: avg_sentence_length(text),
+        type_token_ratio: type_token_ratio(text),
+        flesch_kincaid: flesch_kincaid(text),
+        passive_voice_ratio: passive_voice_ratio(text),
+    }
+}
+
+/// Normalized mean absolute difference between draft and profile metrics.
+/// Caps prevent outliers from dominating: 30 words/sentence, FK 20.
+fn stylometric_delta(draft: &Metrics, profile: &Metrics) -> f64 {
+    let d1 = (draft.avg_sentence_length - profile.avg_sentence_length).abs() / 30.0;
+    let d2 = (draft.type_token_ratio - profile.type_token_ratio).abs();
+    let d3 = (draft.flesch_kincaid - profile.flesch_kincaid).abs() / 20.0;
+    let d4 = (draft.passive_voice_ratio - profile.passive_voice_ratio).abs();
+    let mean = (d1 + d2 + d3 + d4) / 4.0;
+    mean.clamp(0.0, 1.0)
+}
+
+fn heuristic_score(delta: f64) -> f64 {
+    (1.0 - delta).clamp(0.0, 1.0)
+}
+
+// ── Duplicate of storytelling::strip_code_fences (YAGNI — don't refactor) ─
+
+fn strip_code_fences(s: &str) -> &str {
+    let t = s.trim();
+    if let Some(after_open) = t.strip_prefix("```") {
+        let after_lang = after_open
+            .strip_prefix("json")
+            .unwrap_or(after_open)
+            .trim_start_matches(['\n', '\r']);
+        let without_close = after_lang.strip_suffix("```").unwrap_or(after_lang);
+        without_close.trim()
+    } else {
+        t
+    }
+}
+
+// ── LLM response parsing with range-fix ────────────────────────────────
+
+#[derive(Deserialize)]
+struct LlmScoreResponse {
+    score: f64,
+    reasoning: Option<String>,
+}
+
+/// Parse LLM JSON response. Range-fix:
+///   0..1     → use as-is
+///   1..100   → divide by 100 (handles LLMs returning "85" instead of "0.85")
+///   else     → error (truly out of range = provider failure)
+fn parse_llm_score(raw: &str) -> Result<f64, String> {
+    let unfenced = strip_code_fences(raw);
+    let start = unfenced
+        .find('{')
+        .ok_or_else(|| "no JSON object in LLM response".to_string())?;
+    let end = unfenced
+        .rfind('}')
+        .ok_or_else(|| "no JSON object in LLM response".to_string())?;
+    if end < start {
+        return Err("malformed JSON bounds".to_string());
+    }
+    let json_str = &unfenced[start..=end];
+    let parsed: LlmScoreResponse =
+        serde_json::from_str(json_str).map_err(|e| format!("invalid LLM JSON: {}", e))?;
+    let score = parsed.score;
+    let fixed = if (0.0..=1.0).contains(&score) {
+        score
+    } else if (1.0..=100.0).contains(&score) {
+        score / 100.0
+    } else {
+        return Err(format!("LLM score out of range: {score}"));
+    };
+    Ok(fixed.clamp(0.0, 1.0))
+}
+
+fn build_style_score_prompt(
+    profile_name: &str,
+    profile_desc: &str,
+    sample_text: &str,
+    content: &str,
+) -> String {
+    format!(
+        "You are a writing-style evaluator. Rate how closely a draft matches a target style.\n\n\
+         Target style name: {name}\n\
+         Target style description: {desc}\n\n\
+         Reference exemplar (written in the target style):\n---\n{sample}\n---\n\n\
+         Draft to evaluate:\n---\n{draft}\n---\n\n\
+         Rate the draft's style match on a scale from 0.0 to 1.0:\n\
+         - 0.0 = completely different style\n\
+         - 0.5 = some similarities but clearly different\n\
+         - 1.0 = indistinguishable from the reference exemplar\n\n\
+         Consider: sentence length, vocabulary richness, formality, tone, sentence structure, use of figurative language.\n\n\
+         Return ONLY valid JSON, nothing else:\n\
+         {{\"score\": 0.85, \"reasoning\": \"brief 1-2 sentence explanation\"}}\n\n\
+         No prose before or after. No markdown code fences.",
+        name = profile_name,
+        desc = profile_desc,
+        sample = sample_text,
+        draft = content,
+    )
+}
+
+// ── ScoreStyleRequest + score_content handler ─────────────────────────
+
+#[derive(Deserialize)]
+pub struct ScoreStyleRequest {
+    pub profile_id: String,
+    pub content: String,
+    pub model_override: Option<String>,
+}
+
+/// POST /api/style/score — score a draft against a style profile.
+/// Combines deterministic heuristics with LLM evaluation.
+pub async fn score_content(
+    State(state): State<AppState>,
+    Json(request): Json<ScoreStyleRequest>,
+) -> AppResult<Json<StyleScoreResponse>> {
+    if request.content.trim().is_empty() {
+        return Err(AppError::BadRequest("content must not be empty".to_string()));
+    }
+
+    let db_path = state.db_path.0.clone();
+    let providers = Arc::clone(&state.providers);
+    let profile_id = request.profile_id.clone();
+    let content = request.content.clone();
+    let model_override = request.model_override.clone();
+
+    // ── Phase 1: fetch profile + llm_weight (DB, sync) ──
+    let (profile, llm_weight) = {
+        let result = tokio::task::spawn_blocking(
+            move || -> Result<(crate::db::StyleProfile, f64), String> {
+                let conn = DbPath(db_path.clone()).open().map_err(|e| e.to_string())?;
+
+                let profile: Option<crate::db::StyleProfile> = query_row(
+                    &conn,
+                    "SELECT id, name, description, sample_text, created_at, updated_at
+                     FROM style_profiles WHERE id = ?1",
+                    vec![box_param(profile_id.clone())],
+                    |row| {
+                        Ok(crate::db::StyleProfile {
+                            id: row.get(0).map_err(|e| e.to_string())?,
+                            name: row.get(1).map_err(|e| e.to_string())?,
+                            description: row.get(2).map_err(|e| e.to_string())?,
+                            sample_text: row.get(3).map_err(|e| e.to_string())?,
+                            created_at: row.get(4).map_err(|e| e.to_string())?,
+                            updated_at: row.get(5).map_err(|e| e.to_string())?,
+                        })
+                    },
+                )?;
+                let profile = profile.ok_or_else(|| "NOT_FOUND: Profile not found".to_string())?;
+
+                if profile.sample_text.trim().is_empty() {
+                    return Err(
+                        "BAD_REQUEST: add reference text to this profile before scoring".to_string(),
+                    );
+                }
+
+                // Read style_scorer_llm_weight from runtime_settings (default 0.60)
+                let weight: Option<f64> = query_row(
+                    &conn,
+                    "SELECT style_scorer_llm_weight FROM runtime_settings WHERE id = 'open_notebook:runtime_settings'",
+                    vec![],
+                    |row| row.get::<_, f64>(0).map_err(|e| e.to_string()),
+                )
+                .ok()
+                .flatten();
+                let llm_weight = weight.unwrap_or(0.60).clamp(0.0, 1.0);
+
+                Ok((profile, llm_weight))
+            },
+        )
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+        match result {
+            Ok((p, w)) => (p, w),
+            Err(e) => {
+                if let Some(msg) = e.strip_prefix("BAD_REQUEST:") {
+                    return Err(AppError::BadRequest(msg.to_string()));
+                } else if let Some(msg) = e.strip_prefix("NOT_FOUND:") {
+                    return Err(AppError::NotFound(msg.to_string()));
+                } else {
+                    return Err(AppError::Internal(e));
+                }
+            }
+        }
+    };
+
+    // ── Phase 2: deterministic heuristics (sync, no LLM) ──
+    let draft_metrics = compute_metrics(&content);
+    let profile_metrics = compute_metrics(&profile.sample_text);
+    let delta = stylometric_delta(&draft_metrics, &profile_metrics);
+    let heuristic = heuristic_score(delta);
+
+    // ── Phase 3: LLM score via provider chain (async) ──
+    let prompt = build_style_score_prompt(
+        &profile.name,
+        &profile.description,
+        &profile.sample_text,
+        &content,
+    );
+
+    // Build provider chain: all registered providers, then fallback chain
+    let mut provider_chain: Vec<String> = Vec::new();
+    for p in providers.get_all() {
+        provider_chain.push(p.provider_id().to_string());
+    }
+    for p in providers.fallback_chain() {
+        if !provider_chain.contains(p) {
+            provider_chain.push(p.clone());
+        }
+    }
+
+    let mut last_error = String::new();
+    let mut llm_score: Option<f64> = None;
+    let mut llm_reasoning: Option<String> = None;
+
+    for provider_id in &provider_chain {
+        if let Some(provider) = providers.get(provider_id) {
+            if !provider.is_available().await {
+                continue;
+            }
+            let result = provider.send_message(&prompt, model_override.as_deref()).await;
+            let response = result.response;
+            let thinking = result.thinking;
+            let error = result.error;
+            if result.ok {
+                if let Some(raw) = response {
+                    match parse_llm_score(&raw) {
+                        Ok(score) => {
+                            llm_score = Some(score);
+                            llm_reasoning = thinking;
+                            break;
+                        }
+                        Err(e) => {
+                            last_error = format!("LLM parse error: {e}");
+                            continue;
+                        }
+                    }
+                }
+            }
+            last_error = error.unwrap_or_else(|| "provider failed".to_string());
+        }
+    }
+
+    let llm_score = llm_score.ok_or_else(|| {
+        AppError::ProviderUnavailable(format!("All providers unavailable for style scoring: {last_error}"))
+    })?;
+
+    // ── Phase 4: blend + save ──
+    let combined = llm_weight * llm_score + (1.0 - llm_weight) * heuristic;
+    let breakdown = serde_json::json!({
+        "avgSentenceLength": draft_metrics.avg_sentence_length,
+        "typeTokenRatio": draft_metrics.type_token_ratio,
+        "fleschKincaid": draft_metrics.flesch_kincaid,
+        "passiveVoice": draft_metrics.passive_voice_ratio,
+        "profileAvgSentenceLength": profile_metrics.avg_sentence_length,
+        "profileTypeTokenRatio": profile_metrics.type_token_ratio,
+        "profileFleschKincaid": profile_metrics.flesch_kincaid,
+        "profilePassiveVoice": profile_metrics.passive_voice_ratio,
+        "stylometricDelta": delta,
+    })
+    .to_string();
+
+    let reasoning = llm_reasoning.unwrap_or_else(|| {
+        format!(
+            "Heuristic delta {:.3} → score {:.3}; LLM match {:.3}",
+            delta, heuristic, llm_score
+        )
+    });
+
+    let db_path = state.db_path.0.clone();
+    let score_id = new_id();
+    let now = now_iso();
+    let profile_id_for_db = profile.id.clone();
+
+    let created = tokio::task::spawn_blocking(move || -> Result<StyleScoreResponse, AppError> {
+        let conn = DbPath(db_path).open().map_err(|e| AppError::Internal(e.to_string()))?;
+        execute(
+            &conn,
+            "INSERT INTO style_scores (id, profile_id, content, heuristic_score, llm_score, combined_score, breakdown, reasoning, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            vec![
+                box_param(score_id.clone()),
+                box_param(profile_id_for_db.clone()),
+                box_param(content.clone()),
+                box_param(heuristic),
+                box_param(llm_score),
+                box_param(combined),
+                box_param(breakdown.clone()),
+                box_param(reasoning.clone()),
+                box_param(now.clone()),
+            ],
+        )?;
+        Ok(StyleScoreResponse {
+            id: score_id,
+            profile_id: profile_id_for_db,
+            content,
+            heuristic_score: heuristic,
+            llm_score,
+            combined_score: combined,
+            breakdown,
+            reasoning,
+            created_at: now,
+        })
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+
+    Ok(Json(created))
 }

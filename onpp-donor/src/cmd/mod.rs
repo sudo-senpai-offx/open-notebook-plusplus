@@ -311,6 +311,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/style/scores", get(style::list_scores))
         .route("/api/style/scores/{id}", delete(style::delete_score))
+        .route("/api/style/score", post(style::score_content))
 
         .with_state(state)
 }

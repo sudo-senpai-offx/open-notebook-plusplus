@@ -4489,3 +4489,385 @@ async fn smoke_style_score_list_delete() {
         .unwrap();
     assert_eq!(del404.status(), StatusCode::NOT_FOUND);
 }
+
+// ── Smoke tests for style scorer scoring (4b) ──────────────────────────
+
+#[tokio::test]
+async fn smoke_style_score_success() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_children_mock(
+        Some("pass"),
+        r#"{"score": 0.85, "reasoning": "Good match to academic style"}"#,
+    );
+
+    // Create profile with sample text
+    let prof = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/style/profiles")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "name": "Academic",
+                                "description": "Formal academic writing",
+                                "sample_text": "The quick brown fox jumps over the lazy dog. Academic writing requires precision and clarity."
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let pid = prof["id"].as_str().unwrap().to_string();
+
+    // Score a draft
+    let scored = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/style/score")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "profile_id": pid,
+                                "content": "The results demonstrate a clear correlation between variables."
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    // Verify combined_score is in [0,1]
+    let combined = scored["combined_score"].as_f64().unwrap();
+    assert!(combined >= 0.0 && combined <= 1.0);
+    // Verify all fields present
+    assert!(scored["heuristic_score"].as_f64().is_some());
+    assert!(scored["llm_score"].as_f64().is_some());
+    assert!(scored["breakdown"].as_str().is_some());
+    assert!(scored["reasoning"].as_str().is_some());
+}
+
+#[tokio::test]
+async fn smoke_style_score_profile_missing() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_children_mock(
+        Some("pass"),
+        r#"{"score": 0.85}"#,
+    );
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/style/score")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "profile_id": "does-not-exist",
+                            "content": "Some draft content"
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn smoke_style_score_profile_no_sample() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_children_mock(
+        Some("pass"),
+        r#"{"score": 0.85}"#,
+    );
+
+    // Create profile WITHOUT sample text
+    let prof = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/style/profiles")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"name": "Empty"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let pid = prof["id"].as_str().unwrap().to_string();
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/style/score")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "profile_id": pid,
+                            "content": "Some draft content"
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn smoke_style_score_empty_content() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_children_mock(
+        Some("pass"),
+        r#"{"score": 0.85}"#,
+    );
+
+    let prof = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/style/profiles")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "name": "Test",
+                                "sample_text": "Reference text here."
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let pid = prof["id"].as_str().unwrap().to_string();
+
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/style/score")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "profile_id": pid,
+                            "content": ""
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn smoke_style_score_no_providers() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    let prof = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/style/profiles")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "name": "Test",
+                                "sample_text": "Reference text here."
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let pid = prof["id"].as_str().unwrap().to_string();
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/style/score")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "profile_id": pid,
+                            "content": "Some draft content"
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn smoke_style_score_invalid_llm_json() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_children_mock(
+        Some("pass"),
+        "not JSON at all",
+    );
+
+    let prof = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/style/profiles")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "name": "Test",
+                                "sample_text": "Reference text here."
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let pid = prof["id"].as_str().unwrap().to_string();
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/style/score")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "profile_id": pid,
+                            "content": "Some draft content"
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn smoke_style_score_llm_percentage() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_children_mock(
+        Some("pass"),
+        r#"{"score": 85}"#,
+    );
+
+    let prof = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/style/profiles")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "name": "Test",
+                                "sample_text": "Reference text here."
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let pid = prof["id"].as_str().unwrap().to_string();
+
+    let scored = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/style/score")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "profile_id": pid,
+                                "content": "Some draft content here."
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    // LLM returned 85 → range-fixed to 0.85
+    let llm_score = scored["llm_score"].as_f64().unwrap();
+    assert!((llm_score - 0.85).abs() < 0.001, "llm_score should be 0.85, got {llm_score}");
+    let combined = scored["combined_score"].as_f64().unwrap();
+    assert!(combined >= 0.0 && combined <= 1.0);
+}

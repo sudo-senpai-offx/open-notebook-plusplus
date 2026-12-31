@@ -777,6 +777,17 @@
           "404": {"description": "Not found"}
         }
       }
+    },
+    "/api/style/score": {
+      "post": {
+        "summary": "Score a draft against a style profile (heuristic + LLM blend)",
+        "responses": {
+          "200": {"description": "Score computed and saved"},
+          "400": {"description": "Empty content or profile has no sample text"},
+          "404": {"description": "Profile not found"},
+          "503": {"description": "All providers unavailable or invalid LLM response"}
+        }
+      }
     }
   }
 }
