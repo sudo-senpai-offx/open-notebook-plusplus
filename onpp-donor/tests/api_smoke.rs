@@ -2372,10 +2372,11 @@ fn setup_test_env_with_mock(password: Option<&str>) -> (TempDir, DbPath, axum::R
 // ── Mock children provider for generate-children tests ──
 struct MockChildrenProvider {
     config: ProviderConfig,
+    response_body: String,
 }
 
 impl MockChildrenProvider {
-    fn new() -> Self {
+    fn new(body: &str) -> Self {
         Self {
             config: ProviderConfig {
                 provider_id: "mock-children".to_string(),
@@ -2394,6 +2395,7 @@ impl MockChildrenProvider {
                 base_url: None,
                 live_keys: None,
             },
+            response_body: body.to_string(),
         }
     }
 }
@@ -2416,9 +2418,7 @@ impl BaseProvider for MockChildrenProvider {
     ) -> ProviderSendResult {
         ProviderSendResult {
             ok: true,
-            response: Some(
-                r#"[{"choice_text":"Open the door","content":"The door swings open to reveal a dimly lit corridor."},{"choice_text":"Turn back","content":"You hesitate, then turn away from the entrance."},{"choice_text":"Call out","content":"Your voice echoes through the empty hall."}]"#.to_string(),
-            ),
+            response: Some(self.response_body.clone()),
             thinking: None,
             error: None,
             used_provider: Some("mock-children".to_string()),
@@ -2433,7 +2433,7 @@ impl BaseProvider for MockChildrenProvider {
     }
 }
 
-fn setup_test_env_with_children_mock(password: Option<&str>) -> (TempDir, DbPath, axum::Router) {
+fn setup_test_env_with_children_mock(password: Option<&str>, body: &'static str) -> (TempDir, DbPath, axum::Router) {
     match password {
         Some(p) => unsafe { std::env::set_var("OPEN_NOTEBOOK_PASSWORD", p) },
         None => unsafe { std::env::remove_var("OPEN_NOTEBOOK_PASSWORD") },
@@ -2447,7 +2447,7 @@ fn setup_test_env_with_children_mock(password: Option<&str>) -> (TempDir, DbPath
     let live_keys: Arc<Mutex<HashMap<String, Option<String>>>> =
         Arc::new(Mutex::new(HashMap::new()));
     let mut providers = onpp_donor::providers::ProviderRegistry::for_tests();
-    providers.register(Box::new(MockChildrenProvider::new()));
+    providers.register(Box::new(MockChildrenProvider::new(body)));
 
     let state = AppState {
         db_path: db_path.clone(),
@@ -3850,11 +3850,7 @@ async fn start_kilo_mock_with_content(content: &'static str) -> u16 {
 async fn smoke_generate_children_success() {
     let _guard = env_lock();
     let valid = r#"[{"choice_text":"Open the door","content":"The door swings open to reveal a dimly lit corridor."},{"choice_text":"Turn back","content":"You hesitate, then turn away from the entrance."},{"choice_text":"Call out","content":"Your voice echoes through the empty hall."}]"#;
-    let port = start_kilo_mock_with_content(valid).await;
-    unsafe {
-        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", format!("http://127.0.0.1:{}", port));
-    }
-    let (_dir, _db, app) = setup_test_env_with_children_mock(Some("pass"));
+    let (_dir, _db, app) = setup_test_env_with_children_mock(Some("pass"), valid);
 
     // Setup: session → root beat
     let sess = body_json(
@@ -3945,11 +3941,7 @@ async fn smoke_generate_children_beat_missing() {
 async fn smoke_generate_children_already_has_children() {
     let _guard = env_lock();
     let valid = r#"[{"choice_text":"A","content":"First"},{"choice_text":"B","content":"Second"},{"choice_text":"C","content":"Third"}]"#;
-    let port = start_kilo_mock_with_content(valid).await;
-    unsafe {
-        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", format!("http://127.0.0.1:{}", port));
-    }
-    let (_dir, _db, app) = setup_test_env_with_children_mock(Some("pass"));
+    let (_dir, _db, app) = setup_test_env_with_children_mock(Some("pass"), valid);
 
     let sess = body_json(
         app.clone()
@@ -4024,11 +4016,8 @@ async fn smoke_generate_children_already_has_children() {
 #[tokio::test]
 async fn smoke_generate_children_invalid_json() {
     let _guard = env_lock();
-    let port = start_kilo_mock_with_content("this is not JSON at all").await;
-    unsafe {
-        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", format!("http://127.0.0.1:{}", port));
-    }
-    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+    let invalid = "this is not JSON at all";
+    let (_dir, _db, app) = setup_test_env_with_children_mock(Some("pass"), invalid);
 
     let sess = body_json(
         app.clone()
@@ -4088,11 +4077,7 @@ async fn smoke_generate_children_too_few() {
     let _guard = env_lock();
     // Only 1 choice — invalid for branching
     let few = r#"[{"choice_text":"Only option","content":"A linear continuation"}]"#;
-    let port = start_kilo_mock_with_content(few).await;
-    unsafe {
-        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", format!("http://127.0.0.1:{}", port));
-    }
-    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+    let (_dir, _db, app) = setup_test_env_with_children_mock(Some("pass"), few);
 
     let sess = body_json(
         app.clone()
@@ -4154,11 +4139,7 @@ async fn smoke_generate_children_with_code_fences() {
     let fenced = r#"```json
 [{"choice_text":"Option A","content":"Path A"},{"choice_text":"Option B","content":"Path B"},{"choice_text":"Option C","content":"Path C"}]
 ```"#;
-    let port = start_kilo_mock_with_content(fenced).await;
-    unsafe {
-        std::env::set_var("PSEUDOMEDUSA_GATEWAY_URL", format!("http://127.0.0.1:{}", port));
-    }
-    let (_dir, _db, app) = setup_test_env_with_children_mock(Some("pass"));
+    let (_dir, _db, app) = setup_test_env_with_children_mock(Some("pass"), fenced);
 
     let sess = body_json(
         app.clone()
