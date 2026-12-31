@@ -1,3 +1,0 @@
-{
-  "/api/sources/[sourceId]/chat/sessions/[sessionId]/messages/route": "app/api/sources/[sourceId]/chat/sessions/[sessionId]/messages/route.js"
-}
