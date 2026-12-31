@@ -2325,6 +2325,12 @@ export const enUS = {
     createBtn: "Create",
     cancelBtn: "Cancel",
     notFound: "Story not found",
+    generateOpening: "Generate Opening",
+    generatingOpening: "Generating opening…",
+    generateChoices: "Generate Choices",
+    generatingChoices: "Generating choices…",
+    noBeats: "No beats yet — generate the opening to begin",
+    generateFailed: "Generation failed. See console for details.",
   },
   styleScorer: {
     title: "Style Scorer",

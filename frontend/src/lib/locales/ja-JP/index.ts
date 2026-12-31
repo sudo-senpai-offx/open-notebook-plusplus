@@ -2255,7 +2255,13 @@ export const jaJP = {
     "choiceTextPlaceholder": "Choice text (optional)",
     "createBtn": "Create",
     "cancelBtn": "Cancel",
-    "notFound": "Story not found"
+    "notFound": "Story not found",
+    "generateOpening": "Generate Opening",
+    "generatingOpening": "Generating opening…",
+    "generateChoices": "Generate Choices",
+    "generatingChoices": "Generating choices…",
+    "noBeats": "No beats yet — generate the opening to begin",
+    "generateFailed": "Generation failed. See console for details."
   },
   "sttLanguage": "STT语言",
   "sttLanguagePlaceholder": "选择用于模型层级选择的语言",

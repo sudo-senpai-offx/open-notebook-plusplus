@@ -79,6 +79,10 @@ export default function StorytellingDetailPage() {
   const [beatContent, setBeatContent] = useState('')
   const [beatChoiceText, setBeatChoiceText] = useState('')
   const [beatStates, setBeatStates] = useState<Record<string, BeatGenState>>({})
+  const [generatingRoot, setGeneratingRoot] = useState(false)
+  const [generatingChildrenFor, setGeneratingChildrenFor] = useState<string | null>(
+    null,
+  )
 
   const getBeatState = (beatId: string): BeatGenState =>
     beatStates[beatId] ?? {}
@@ -130,6 +134,33 @@ export default function StorytellingDetailPage() {
     }
   }, [beatContent, beatChoiceText, sessionId, fetchAll])
 
+  const handleGenerateRoot = useCallback(async () => {
+    setGeneratingRoot(true)
+    try {
+      await storytellingApi.generateRoot(sessionId)
+      await fetchAll()
+    } catch {
+      toast.error(t('storytelling.generateFailed'))
+    } finally {
+      setGeneratingRoot(false)
+    }
+  }, [sessionId, fetchAll, t])
+
+  const handleGenerateChildren = useCallback(
+    async (beatId: string) => {
+      setGeneratingChildrenFor(beatId)
+      try {
+        await storytellingApi.generateChildren(beatId)
+        await fetchAll()
+      } catch {
+        toast.error(t('storytelling.generateFailed'))
+      } finally {
+        setGeneratingChildrenFor(null)
+      }
+    },
+    [fetchAll, t],
+  )
+
   if (loading) {
     return (
       <AppShell>
@@ -151,6 +182,7 @@ export default function StorytellingDetailPage() {
   }
 
   const tree = buildTree(beats)
+  const hasRoot = beats.some((b) => b.parent_beat_id === null)
 
   return (
     <AppShell>
@@ -201,7 +233,23 @@ export default function StorytellingDetailPage() {
             </Card>
           )}
 
-          {beats.length === 0 && !creatingBeat ? (
+          {!hasRoot ? (
+            <Card>
+              <CardContent className="pt-6 text-center space-y-3">
+                <p className="text-muted-foreground">
+                  {t('storytelling.noBeats')}
+                </p>
+                <Button
+                  onClick={handleGenerateRoot}
+                  disabled={generatingRoot}
+                >
+                  {generatingRoot
+                    ? t('storytelling.generatingOpening')
+                    : t('storytelling.generateOpening')}
+                </Button>
+              </CardContent>
+            </Card>
+          ) : beats.length === 0 && !creatingBeat ? (
             <Card>
               <CardContent className="pt-6">
                 <p className="text-muted-foreground text-center">
@@ -216,6 +264,7 @@ export default function StorytellingDetailPage() {
                 const gen = getBeatState(tBeat.id)
                 if (!beat) return null
                 const indent = tBeat.depth * 24
+                const isLeaf = tBeat.children.length === 0
                 return (
                   <Card key={tBeat.id} style={{ marginLeft: indent }}>
                     <CardHeader>
@@ -223,7 +272,7 @@ export default function StorytellingDetailPage() {
                         <span>{beat.content}</span>
                         {beat.choice_text && (
                           <span className="text-xs font-normal text-muted-foreground">
-                            "{beat.choice_text}"
+                            &quot;{beat.choice_text}&quot;
                           </span>
                         )}
                       </CardTitle>
@@ -247,6 +296,18 @@ export default function StorytellingDetailPage() {
                             )
                           })}
                         </div>
+                      )}
+                      {isLeaf && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleGenerateChildren(beat.id)}
+                          disabled={generatingChildrenFor === beat.id}
+                        >
+                          {generatingChildrenFor === beat.id
+                            ? t('storytelling.generatingChoices')
+                            : t('storytelling.generateChoices')}
+                        </Button>
                       )}
                     </CardContent>
                   </Card>
