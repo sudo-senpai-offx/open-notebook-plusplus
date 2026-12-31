@@ -739,3 +739,233 @@ pub async fn generate_outline(
 
     Ok(Json(result))
 }
+
+// ── Transcript generation (2b-2) ──────────────────────────────────────
+
+#[derive(Deserialize)]
+pub struct GenerateTranscriptRequest {
+    /// Optional model override: "provider:model" or just "provider".
+    /// If omitted, uses the episode profile's transcript_llm.
+    pub model_override: Option<String>,
+}
+
+fn resolve_transcript_model(
+    profile_transcript_llm: &Option<String>,
+    model_override: &Option<String>,
+) -> (Option<String>, Option<String>) {
+    // model_override takes priority; otherwise fall back to profile's transcript_llm.
+    // Format: "provider:model" or just "provider".
+    let val = model_override.as_ref().or(profile_transcript_llm.as_ref());
+    match val {
+        Some(v) => {
+            if let Some((provider, model)) = v.split_once(':') {
+                (Some(provider.to_string()), Some(model.to_string()))
+            } else {
+                (Some(v.clone()), None)
+            }
+        }
+        None => (None, None),
+    }
+}
+
+fn build_transcript_prompt(
+    episode_title: &str,
+    outline_text: &str,
+    speaker_desc: &str,
+    language: &str,
+    target_words: i32,
+) -> String {
+    format!(
+        "You are writing the full transcript of an educational podcast episode.\n\n\
+         Episode: {title}\n\n\
+         Outline (from planning step):\n{outline}\n\n\
+         Speaker configuration: {speaker}\n\
+         Language: {lang}\n\n\
+         For each segment in the outline above, write the full spoken content.\n\
+         Aim for approximately {words} words total.\n\
+         Return plain text only — no JSON, no markdown fences, no preamble.\n",
+        title = episode_title,
+        outline = outline_text,
+        speaker = speaker_desc,
+        lang = language,
+        words = target_words,
+    )
+}
+
+pub async fn generate_transcript(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<GenerateTranscriptRequest>,
+) -> AppResult<Json<GenerateOutlineResponse>> {
+    let db_path = state.db_path.0.clone();
+    let providers = Arc::clone(&state.providers);
+    let episode_id = id.clone();
+
+    // ── Phase 1: Fetch episode + profile, check outline, build prompt (DB, sync) ──
+    let (prompt, profile_id, requested_provider, requested_model) = {
+        let result = tokio::task::spawn_blocking(move || -> Result<(String, String, Option<String>, Option<String>), String> {
+            let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+
+            // Fetch episode (including outline)
+            let episode: Option<(String, String, Option<String>, Option<String>)> = query_row(
+                &conn,
+                "SELECT id, title, episode_profile_id, outline FROM episodes WHERE id = ?1",
+                vec![box_param(id.clone())],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0).map_err(|e| e.to_string())?,
+                        row.get::<_, String>(1).map_err(|e| e.to_string())?,
+                        row.get::<_, Option<String>>(2).map_err(|e| e.to_string())?,
+                        row.get::<_, Option<String>>(3).map_err(|e| e.to_string())?,
+                    ))
+                },
+            )?;
+            let (_ep_id, ep_title, ep_profile_id, outline) = match episode {
+                Some(e) => e,
+                None => return Err("NOT_FOUND: Episode not found".to_string()),
+            };
+
+            // Outline must exist before generating transcript
+            let outline_text = outline
+                .and_then(|o| if o.trim().is_empty() { None } else { Some(o) })
+                .ok_or_else(|| "BAD_REQUEST: Episode has no outline — generate one first".to_string())?;
+
+            // Episode must have a profile set
+            let profile_id = ep_profile_id
+                .ok_or_else(|| "BAD_REQUEST: episode must have an episode_profile_id set before generating a transcript".to_string())?;
+
+            // Fetch episode profile
+            let profile: Option<(Option<String>, Option<String>, i32, String)> = query_row(
+                &conn,
+                "SELECT transcript_llm, speaker_config, num_segments, language FROM episode_profiles WHERE id = ?1",
+                vec![box_param(profile_id.clone())],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0).map_err(|e| e.to_string())?,
+                        row.get::<_, Option<String>>(1).map_err(|e| e.to_string())?,
+                        row.get::<_, i32>(2).map_err(|e| e.to_string())?,
+                        row.get::<_, String>(3).map_err(|e| e.to_string())?,
+                    ))
+                },
+            )?;
+            let (transcript_llm, speaker_config, num_segments, language) = match profile {
+                Some(p) => p,
+                None => return Err(format!("NOT_FOUND: Episode profile '{profile_id}' not found")),
+            };
+
+            // Resolve provider/model from profile's transcript_llm or request override
+            let (requested_provider, requested_model) = resolve_transcript_model(&transcript_llm, &request.model_override);
+
+            // Build prompt
+            let target_words = num_segments * 150;
+            let speaker_desc = speaker_config
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("single host, conversational");
+            let prompt = build_transcript_prompt(&ep_title, &outline_text, speaker_desc, &language, target_words);
+
+            Ok((prompt, profile_id, requested_provider, requested_model))
+        }).await
+        .map_err(|e| AppError::Internal(format!("{e:?}")))?;
+
+        match result {
+            Ok(v) => v,
+            Err(e) => {
+                if let Some(msg) = e.strip_prefix("BAD_REQUEST:") {
+                    return Err(AppError::BadRequest(msg.to_string()));
+                } else if let Some(msg) = e.strip_prefix("NOT_FOUND:") {
+                    return Err(AppError::NotFound(msg.to_string()));
+                } else {
+                    return Err(AppError::Internal(e));
+                }
+            }
+        }
+    };
+
+    // ── Phase 2: Call providers (async) ──
+    let send_result = {
+        // Build provider chain: requested provider first, then fallback chain
+        let mut provider_chain: Vec<String> = Vec::new();
+        if let Some(p) = &requested_provider {
+            provider_chain.push(p.clone());
+        }
+        for p in providers.fallback_chain() {
+            if !provider_chain.contains(p) {
+                provider_chain.push(p.clone());
+            }
+        }
+
+        let mut send_result: Option<crate::providers::ProviderSendResult> = None;
+        for provider_id in &provider_chain {
+            let provider = match providers.get(provider_id) {
+                Some(p) => p,
+                None => continue,
+            };
+            if !provider.is_available().await {
+                continue;
+            }
+            let result = provider.send_message(&prompt, requested_model.as_deref()).await;
+            if result.ok {
+                send_result = Some(result);
+                break;
+            }
+        }
+
+        send_result.ok_or_else(|| {
+            AppError::ProviderUnavailable("All providers unavailable for transcript generation".to_string())
+        })?
+    };
+
+    if !send_result.ok {
+        return Err(AppError::ProviderUnavailable(format!(
+            "Provider error: {}",
+            send_result.error.unwrap_or_default()
+        )));
+    }
+
+    let transcript = send_result.response.unwrap_or_default();
+
+    // Empty/whitespace-only response → treat as provider failure (503), not success
+    if transcript.trim().is_empty() {
+        return Err(AppError::ProviderUnavailable(
+            "Provider returned empty transcript".to_string(),
+        ));
+    }
+
+    // ── Phase 3: Save transcript + re-read episode (DB, sync) ──
+    let result = tokio::task::spawn_blocking(move || -> Result<GenerateOutlineResponse, String> {
+        let conn = DbPath(state.db_path.0.clone()).open().map_err(|e| e.to_string())?;
+        let now = now_iso();
+
+        execute(
+            &conn,
+            "UPDATE episodes SET transcript = ?1, updated_at = ?2 WHERE id = ?3",
+            vec![box_param(transcript.clone()), box_param(now.clone()), box_param(episode_id.clone())],
+        )?;
+
+        let row: Option<GenerateOutlineResponse> = query_row(
+            &conn,
+            "SELECT id, podcast_id, title, transcript, episode_profile_id, outline, status, created_at, updated_at
+             FROM episodes WHERE id = ?1",
+            vec![box_param(episode_id)],
+            |row| {
+                Ok(GenerateOutlineResponse {
+                    id: row.get(0).map_err(|e| e.to_string())?,
+                    podcast_id: row.get(1).map_err(|e| e.to_string())?,
+                    title: row.get(2).map_err(|e| e.to_string())?,
+                    transcript: row.get(3).map_err(|e| e.to_string())?,
+                    episode_profile_id: row.get(4).map_err(|e| e.to_string())?,
+                    outline: row.get(5).map_err(|e| e.to_string())?,
+                    status: row.get(6).map_err(|e| e.to_string())?,
+                    created_at: row.get(7).map_err(|e| e.to_string())?,
+                    updated_at: row.get(8).map_err(|e| e.to_string())?,
+                })
+            },
+        )?;
+        row.ok_or_else(|| "Episode not found after transcript save".to_string())
+    }).await
+    .map_err(|e| AppError::Internal(format!("{e:?}")))?
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    Ok(Json(result))
+}

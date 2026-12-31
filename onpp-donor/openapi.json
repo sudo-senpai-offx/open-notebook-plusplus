@@ -600,6 +600,17 @@
           "503": {"description": "All providers unavailable"}
         }
       }
+    },
+    "/api/episodes/{id}/generate-transcript": {
+      "post": {
+        "summary": "Generate episode transcript via LLM provider chain (requires outline)",
+        "responses": {
+          "200": {"description": "Transcript generated and saved"},
+          "400": {"description": "No outline or no episode_profile_id set"},
+          "404": {"description": "Episode not found"},
+          "503": {"description": "All providers unavailable or empty response"}
+        }
+      }
     }
   }
 }

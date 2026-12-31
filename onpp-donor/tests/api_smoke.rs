@@ -2621,3 +2621,534 @@ async fn smoke_generate_outline_no_providers() {
         .unwrap();
     assert_eq!(gen_res.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
+
+// ── Mock empty provider (returns "") ──────────────────────────────────
+
+struct MockEmptyProvider {
+    config: ProviderConfig,
+}
+
+impl MockEmptyProvider {
+    fn new() -> Self {
+        Self {
+            config: ProviderConfig {
+                provider_id: "mock-empty".to_string(),
+                display_name: "Mock Empty Provider".to_string(),
+                supports_attachments: false,
+                supports_reasoning: false,
+                max_files: 0,
+                max_size_mb: 0,
+                context_window_tokens: 8192,
+                default_model: Some("mock".to_string()),
+                available_models: vec![],
+                rate_limit_requests: 0,
+                rate_limit_window_seconds: 60,
+                tier: "mock".to_string(),
+                api_key: None,
+                base_url: None,
+                live_keys: None,
+            },
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl BaseProvider for MockEmptyProvider {
+    fn provider_id(&self) -> &str {
+        &self.config.provider_id
+    }
+    fn config(&self) -> &ProviderConfig {
+        &self.config
+    }
+    async fn is_available(&self) -> bool {
+        true
+    }
+    async fn send_message(
+        &self,
+        _message: &str,
+        _model: Option<&str>,
+    ) -> ProviderSendResult {
+        ProviderSendResult {
+            ok: true,
+            response: Some("".to_string()),
+            thinking: None,
+            error: None,
+            used_provider: Some("mock-empty".to_string()),
+            model: Some("mock".to_string()),
+        }
+    }
+    async fn upload_attachment(&self, _file_path: &str) -> Result<Option<String>, String> {
+        Err("not supported".to_string())
+    }
+    async fn delete_session(&self, _session_id: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+}
+
+fn setup_test_env_with_empty(password: Option<&str>) -> (TempDir, DbPath, axum::Router) {
+    match password {
+        Some(p) => unsafe { std::env::set_var("OPEN_NOTEBOOK_PASSWORD", p) },
+        None => unsafe { std::env::remove_var("OPEN_NOTEBOOK_PASSWORD") },
+    }
+
+    let dir = TempDir::new().expect("create temp dir");
+    let db_file = dir.path().join("test_onpp.db");
+    let db_path = DbPath(db_file.to_string_lossy().to_string());
+    db_path.init().expect("init sqlite schema");
+
+    let live_keys = Arc::new(Mutex::new(HashMap::new()));
+    let mut providers = onpp_donor::providers::ProviderRegistry::for_tests();
+    providers.register(Box::new(MockEmptyProvider::new()));
+
+    let state = AppState {
+        db_path: db_path.clone(),
+        providers: Arc::new(providers),
+        crypto: Crypto::from_env(),
+        live_keys,
+        pseudomedusa: PseudoMedusaClient::from_env(),
+        pseudomedusa_gateway: PseudoMedusaGatewayClient::from_env(),
+    };
+    let app = build_app(state);
+    (dir, db_path, app)
+}
+
+// ── Smoke tests for generate-transcript ───────────────────────────────
+
+#[tokio::test]
+async fn smoke_generate_transcript_success() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_mock(Some("pass"));
+
+    // Create podcast
+    let pod_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/podcasts")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Test Podcast"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pod_res.status(), StatusCode::OK);
+    let pid = body_json(pod_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode profile with transcript_llm
+    let ep_profile_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/episode-profiles")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "name": "Test Profile",
+                            "transcript_llm": "mock-outline",
+                            "default_briefing": "A test briefing",
+                            "num_segments": 3,
+                            "language": "en"
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_profile_res.status(), StatusCode::OK);
+    let ep_profile_id = body_json(ep_profile_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode with profile AND outline set
+    let ep_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/podcasts/{}/episodes", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "title": "Test Episode",
+                            "episode_profile_id": ep_profile_id,
+                            "outline": r#"{"segments":[{"title":"Intro","content":"Intro content"}]}"#
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_res.status(), StatusCode::OK);
+    let eid = body_json(ep_res).await["id"].as_str().unwrap().to_string();
+
+    // Generate transcript
+    let gen_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/episodes/{}/generate-transcript", eid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gen_res.status(), StatusCode::OK);
+    let transcript_resp = body_json(gen_res).await;
+    assert!(!transcript_resp["transcript"].is_null(), "transcript should not be null");
+    assert!(
+        !transcript_resp["transcript"].as_str().unwrap().is_empty(),
+        "transcript should not be empty"
+    );
+}
+
+#[tokio::test]
+async fn smoke_generate_transcript_no_outline() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_mock(Some("pass"));
+
+    // Create podcast
+    let pod_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/podcasts")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Test Podcast"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let pid = body_json(pod_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode profile
+    let ep_profile_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/episode-profiles")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "name": "Test Profile",
+                            "transcript_llm": "mock-outline",
+                            "default_briefing": "A test briefing",
+                            "num_segments": 3,
+                            "language": "en"
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_profile_res.status(), StatusCode::OK);
+    let ep_profile_id = body_json(ep_profile_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode WITHOUT outline
+    let ep_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/podcasts/{}/episodes", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "title": "No Outline Ep",
+                            "episode_profile_id": ep_profile_id
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_res.status(), StatusCode::OK);
+    let eid = body_json(ep_res).await["id"].as_str().unwrap().to_string();
+
+    // Generate transcript without outline → 400
+    let gen_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/episodes/{}/generate-transcript", eid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gen_res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn smoke_generate_transcript_no_profile() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_mock(Some("pass"));
+
+    // Create podcast
+    let pod_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/podcasts")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Test Podcast"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let pid = body_json(pod_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode WITHOUT profile but WITH outline
+    let ep_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/podcasts/{}/episodes", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "title": "No Profile Ep",
+                            "outline": r#"{"segments":[{"title":"Intro","content":"Intro content"}]}"#
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_res.status(), StatusCode::OK);
+    let eid = body_json(ep_res).await["id"].as_str().unwrap().to_string();
+
+    // Generate transcript without profile → 400
+    let gen_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/episodes/{}/generate-transcript", eid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gen_res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn smoke_generate_transcript_no_providers() {
+    let _guard = env_lock();
+    // No mock provider registered → all providers fail → 503
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // Create podcast
+    let pod_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/podcasts")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Test Podcast"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let pid = body_json(pod_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode profile with transcript_llm pointing to non-existent provider
+    let ep_profile_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/episode-profiles")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "name": "No Provider Profile",
+                            "transcript_llm": "nonexistent-provider",
+                            "default_briefing": "A test briefing",
+                            "num_segments": 3,
+                            "language": "en"
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_profile_res.status(), StatusCode::OK);
+    let ep_profile_id = body_json(ep_profile_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode with profile AND outline
+    let ep_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/podcasts/{}/episodes", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "title": "No Provider Ep",
+                            "episode_profile_id": ep_profile_id,
+                            "outline": r#"{"segments":[{"title":"Intro","content":"Intro content"}]}"#
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_res.status(), StatusCode::OK);
+    let eid = body_json(ep_res).await["id"].as_str().unwrap().to_string();
+
+    // Generate transcript with no providers → 503
+    let gen_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/episodes/{}/generate-transcript", eid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gen_res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn smoke_generate_transcript_empty_provider_response() {
+    let _guard = env_lock();
+    // Mock empty provider returns "" → 503
+    let (_dir, _db, app) = setup_test_env_with_empty(Some("pass"));
+
+    // Create podcast
+    let pod_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/podcasts")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Test Podcast"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let pid = body_json(pod_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode profile
+    let ep_profile_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/episode-profiles")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "name": "Test Profile",
+                            "transcript_llm": "mock-empty",
+                            "default_briefing": "A test briefing",
+                            "num_segments": 3,
+                            "language": "en"
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_profile_res.status(), StatusCode::OK);
+    let ep_profile_id = body_json(ep_profile_res).await["id"].as_str().unwrap().to_string();
+
+    // Create episode with profile AND outline
+    let ep_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/podcasts/{}/episodes", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "title": "Empty Response Ep",
+                            "episode_profile_id": ep_profile_id,
+                            "outline": r#"{"segments":[{"title":"Intro","content":"Intro content"}]}"#
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ep_res.status(), StatusCode::OK);
+    let eid = body_json(ep_res).await["id"].as_str().unwrap().to_string();
+
+    // Generate transcript with empty provider response → 503
+    let gen_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/episodes/{}/generate-transcript", eid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gen_res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}

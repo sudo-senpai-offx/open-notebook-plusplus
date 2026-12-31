@@ -265,6 +265,10 @@ pub fn build_router(state: AppState) -> Router {
             "/api/episodes/{id}/generate-outline",
             post(podcasts::generate_outline),
         )
+        .route(
+            "/api/episodes/{id}/generate-transcript",
+            post(podcasts::generate_transcript),
+        )
 
         .with_state(state)
 }
