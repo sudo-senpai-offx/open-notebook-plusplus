@@ -458,6 +458,37 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         "CREATE INDEX IF NOT EXISTS idx_storytelling_beats_parent ON storytelling_beats(parent_beat_id);",
     ).map_err(|e| e.to_string())?;
 
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS style_profiles (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            description TEXT DEFAULT '',
+            sample_text TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS style_scores (
+            id TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL,
+            content TEXT NOT NULL,
+            heuristic_score REAL DEFAULT 0.0,
+            llm_score REAL DEFAULT 0.0,
+            combined_score REAL NOT NULL,
+            breakdown TEXT DEFAULT '{}',
+            reasoning TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (profile_id) REFERENCES style_profiles(id) ON DELETE CASCADE
+        );",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_style_scores_profile_id ON style_scores(profile_id);",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_style_scores_created_at ON style_scores(created_at DESC);",
+    ).map_err(|e| e.to_string())?;
+
     Ok(())
 }
 
@@ -773,6 +804,29 @@ pub struct StorytellingBeat {
     pub choice_text: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StyleProfile {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub sample_text: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StyleScore {
+    pub id: String,
+    pub profile_id: String,
+    pub content: String,
+    pub heuristic_score: f64,
+    pub llm_score: f64,
+    pub combined_score: f64,
+    pub breakdown: String,
+    pub reasoning: String,
+    pub created_at: String,
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────

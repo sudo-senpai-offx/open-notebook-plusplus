@@ -11,7 +11,7 @@ use axum::{
     http::{header, Method, StatusCode},
     middleware::Next,
     response::Response,
-    routing::{get, post, put},
+    routing::{get, post, put, delete},
     Router,
 };
 use crate::state::AppState;
@@ -104,6 +104,7 @@ mod notes;
 mod pseudomedusa_gateway;
 mod podcasts;
 mod storytelling;
+mod style;
 
 /// Build the Axum router with all routes and shared state.
 pub fn build_router(state: AppState) -> Router {
@@ -301,6 +302,15 @@ pub fn build_router(state: AppState) -> Router {
             "/api/storytelling/beats/{id}/generate-children",
             post(storytelling::generate_children),
         )
+        .route("/api/style/profiles", get(style::list_profiles).post(style::create_profile))
+        .route(
+            "/api/style/profiles/{id}",
+            get(style::get_profile)
+                .put(style::update_profile)
+                .delete(style::delete_profile),
+        )
+        .route("/api/style/scores", get(style::list_scores))
+        .route("/api/style/scores/{id}", delete(style::delete_score))
 
         .with_state(state)
 }

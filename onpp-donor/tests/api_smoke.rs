@@ -4195,3 +4195,297 @@ async fn smoke_generate_children_with_code_fences() {
 
     unsafe { std::env::remove_var("PSEUDOMEDUSA_GATEWAY_URL"); }
 }
+
+// ── Smoke tests for style scorer (4a) ──────────────────────────────────
+
+#[tokio::test]
+async fn smoke_style_profile_crud() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // Auth required — no token → 401
+    let noauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/style/profiles")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(noauth.status(), StatusCode::UNAUTHORIZED);
+
+    // Create profile
+    let created = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/style/profiles")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "name": "Academic",
+                                "description": "Formal academic writing",
+                                "sample_text": "The quick brown fox jumps over the lazy dog."
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(created["name"], "Academic");
+    assert_eq!(created["description"], "Formal academic writing");
+    assert_eq!(created["sample_text"], "The quick brown fox jumps over the lazy dog.");
+    let pid = created["id"].as_str().unwrap().to_string();
+    assert!(!pid.is_empty());
+
+    // List profiles → should contain our profile
+    let list = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/style/profiles")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let arr = list.as_array().unwrap();
+    assert!(arr.iter().any(|p| p["id"] == pid));
+
+    // Get single profile
+    let got = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/style/profiles/{}", pid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(got["id"], pid);
+    assert_eq!(got["name"], "Academic");
+
+    // Update profile
+    let updated = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(format!("/api/style/profiles/{}", pid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "name": "Academic Updated",
+                                "description": "Updated description"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(updated["name"], "Academic Updated");
+    assert_eq!(updated["description"], "Updated description");
+    // sample_text preserved from original
+    assert_eq!(updated["sample_text"], "The quick brown fox jumps over the lazy dog.");
+
+    // Empty name → 400
+    let bad = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri(format!("/api/style/profiles/{}", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"name": ""}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+
+    // Delete profile
+    let del = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/style/profiles/{}", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del.status(), StatusCode::OK);
+
+    // Get deleted → 404
+    let got404 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/style/profiles/{}", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(got404.status(), StatusCode::NOT_FOUND);
+
+    // DELETE again → 404
+    let del404 = app
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/style/profiles/{}", pid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del404.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn smoke_style_score_list_delete() {
+    let _guard = env_lock();
+    let (_dir, db_path, app) = setup_test_env(Some("pass"), None);
+
+    // Create profile via API
+    let prof = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/style/profiles")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"name": "Academic", "description": "Formal"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let pid = prof["id"].as_str().unwrap().to_string();
+
+    // Insert score directly via SQL — 4b will provide POST /api/style/score
+    let conn = Connection::open(&db_path.0).unwrap();
+    conn.execute(
+        "INSERT INTO style_scores (id, profile_id, content, heuristic_score, llm_score, combined_score, reasoning, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        rusqlite::params![
+            "score-1", &pid, "Sample text",
+            0.5_f64, 0.75_f64, 0.65_f64, "Looks decent", "2026-01-01T00:00:00Z"
+        ],
+    )
+    .unwrap();
+
+    // GET list → 1 score
+    let list = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/style/scores?profile_id={}", pid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let arr = list.as_array().unwrap();
+    assert_eq!(arr.len(), 1);
+    assert_eq!(arr[0]["combined_score"], 0.65);
+    assert_eq!(arr[0]["content"], "Sample text");
+
+    // Auth required for list
+    let noauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/style/scores?profile_id={}", pid))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(noauth.status(), StatusCode::UNAUTHORIZED);
+
+    // DELETE the score
+    let del = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/style/scores/score-1")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del.status(), StatusCode::OK);
+
+    // GET after delete → empty
+    let after = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/style/scores?profile_id={}", pid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(after.as_array().unwrap().len(), 0);
+
+    // DELETE on missing → 404
+    let del404 = app
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/style/scores/does-not-exist")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del404.status(), StatusCode::NOT_FOUND);
+}
