@@ -97,7 +97,6 @@ pub struct FeatureFlags {
     pub courses: bool,
     pub podcasts: bool,
     pub storytelling: bool,
-    pub style_scorer: bool,
     pub social_accounts: bool,
 }
 
@@ -123,7 +122,6 @@ pub async fn get_runtime_config(
         courses: experimental,
         podcasts: experimental || pm_caps.as_ref().map(|c| c.tts).unwrap_or(false),
         storytelling: experimental,
-        style_scorer: experimental,
         social_accounts: experimental,
     };
 
