@@ -17,6 +17,7 @@ use crate::db::{box_param, execute, new_id, now_iso, query_map, query_row, DbPat
 use crate::state::AppState;
 use crate::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 // ── Session request/response types ─────────────────────────────────────
 
@@ -590,5 +591,212 @@ pub async fn get_storytelling_tree(
     .map_err(|e| AppError::Internal(format!("{e:?}")))?
     .map_err(|e| AppError::Internal(e.to_string()))?
     .ok_or_else(|| AppError::NotFound("Storytelling session not found".to_string()))?;
+    Ok(Json(result))
+}
+
+// ── Root generation (3b-1) ──────────────────────────────────────────────
+
+#[derive(Deserialize)]
+pub struct GenerateRootRequest {
+    /// Optional model override: "provider:model" or just "provider".
+    /// If omitted, uses the fallback chain.
+    pub model_override: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct GenerateRootResponse {
+    pub id: String,
+    pub session_id: String,
+    pub parent_beat_id: Option<String>,
+    pub ordinal: i32,
+    pub content: String,
+    pub choice_text: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+fn resolve_root_model(
+    model_override: &Option<String>,
+) -> (Option<String>, Option<String>) {
+    // Format: "provider:model" or just "provider".
+    match model_override {
+        Some(v) => {
+            if let Some((provider, model)) = v.split_once(':') {
+                (Some(provider.to_string()), Some(model.to_string()))
+            } else {
+                (Some(v.clone()), None)
+            }
+        }
+        None => (None, None),
+    }
+}
+
+fn build_root_prompt(seed_prompt: &str) -> String {
+    format!(
+        "You are the opening scene writer of a branching story.\n\n\
+         Premise:\n{seed_prompt}\n\n\
+         Write the opening scene. 150–300 words of prose. Return ONLY the prose —\
+         no preamble, no headings, no meta-commentary.\n",
+        seed_prompt = seed_prompt,
+    )
+}
+
+pub async fn generate_root(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<GenerateRootRequest>,
+) -> AppResult<Json<GenerateRootResponse>> {
+    let db_path = state.db_path.0.clone();
+    let providers = Arc::clone(&state.providers);
+    let session_id = id.clone();
+
+    // ── Phase 1: Fetch session, check root doesn't exist, build prompt (DB, sync) ──
+    let (prompt,) = {
+        let result = tokio::task::spawn_blocking(move || -> Result<(String,), String> {
+            let conn = DbPath(db_path).open().map_err(|e| e.to_string())?;
+
+            // Session must exist
+            let session: Option<(String, String)> = query_row(
+                &conn,
+                "SELECT id, seed_prompt FROM storytelling_sessions WHERE id = ?1",
+                vec![box_param(id.clone())],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0).map_err(|e| e.to_string())?,
+                        row.get::<_, String>(1).map_err(|e| e.to_string())?,
+                    ))
+                },
+            )?;
+            let (_sid, seed_prompt) = match session {
+                Some(s) => s,
+                None => return Err("NOT_FOUND: Session not found".to_string()),
+            };
+
+            // Root beat rule: session cannot already have a root beat
+            let existing_roots: Option<i32> = query_row(
+                &conn,
+                "SELECT COUNT(*) FROM storytelling_beats WHERE session_id = ?1 AND parent_beat_id IS NULL",
+                vec![box_param(id.clone())],
+                |row| row.get::<_, i32>(0).map_err(|e| e.to_string()),
+            )?;
+            if existing_roots.unwrap_or(0) > 0 {
+                return Err("BAD_REQUEST: Session already has a root beat".to_string());
+            }
+
+            // Build prompt
+            let prompt = build_root_prompt(&seed_prompt);
+
+            Ok((prompt,))
+        }).await
+        .map_err(|e| AppError::Internal(format!("{e:?}")))?;
+
+        match result {
+            Ok(v) => v,
+            Err(e) => {
+                if let Some(msg) = e.strip_prefix("BAD_REQUEST:") {
+                    return Err(AppError::BadRequest(msg.to_string()));
+                } else if let Some(msg) = e.strip_prefix("NOT_FOUND:") {
+                    return Err(AppError::NotFound(msg.to_string()));
+                } else {
+                    return Err(AppError::Internal(e));
+                }
+            }
+        }
+    };
+
+    // ── Phase 2: Call providers (async) ──
+    let send_result = {
+        // Build provider chain: requested provider first, then fallback chain
+        let mut provider_chain: Vec<String> = Vec::new();
+        let (requested_provider, requested_model) =
+            resolve_root_model(&request.model_override);
+        if let Some(p) = &requested_provider {
+            provider_chain.push(p.clone());
+        } else {
+            // No specific provider requested: try all registered providers
+            for p in providers.get_all() {
+                provider_chain.push(p.provider_id().to_string());
+            }
+        }
+        for p in providers.fallback_chain() {
+            if !provider_chain.contains(p) {
+                provider_chain.push(p.clone());
+            }
+        }
+
+        let mut send_result: Option<crate::providers::ProviderSendResult> = None;
+        for provider_id in &provider_chain {
+            let provider = match providers.get(provider_id) {
+                Some(p) => p,
+                None => continue,
+            };
+            if !provider.is_available().await {
+                continue;
+            }
+            let result = provider.send_message(&prompt, requested_model.as_deref()).await;
+            if result.ok {
+                send_result = Some(result);
+                break;
+            }
+        }
+
+        send_result.ok_or_else(|| {
+            AppError::ProviderUnavailable("All providers unavailable for root generation".to_string())
+        })?
+    };
+
+    if !send_result.ok {
+        return Err(AppError::ProviderUnavailable(format!(
+            "Provider error: {}",
+            send_result.error.unwrap_or_default()
+        )));
+    }
+
+    let content = send_result.response.unwrap_or_default();
+
+    // Empty/whitespace-only response → treat as provider failure (503)
+    if content.trim().is_empty() {
+        return Err(AppError::ProviderUnavailable(
+            "Provider returned empty root beat".to_string(),
+        ));
+    }
+
+    // ── Phase 3: Save beat + return (DB, sync) ──
+    let result = tokio::task::spawn_blocking(move || -> Result<GenerateRootResponse, String> {
+        let conn = DbPath(state.db_path.0.clone()).open().map_err(|e| e.to_string())?;
+        let now = now_iso();
+
+        let beat_id = new_id();
+        execute(
+            &conn,
+            "INSERT INTO storytelling_beats (id, session_id, parent_beat_id, ordinal, content, choice_text, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            vec![
+                box_param(beat_id.clone()),
+                box_param(session_id.clone()),
+                box_param(None::<String>),
+                box_param(0i32),
+                box_param(content.clone()),
+                box_param(None::<String>),
+                box_param(now.clone()),
+                box_param(now.clone()),
+            ],
+        )?;
+
+        Ok(GenerateRootResponse {
+            id: beat_id,
+            session_id,
+            parent_beat_id: None,
+            ordinal: 0,
+            content,
+            choice_text: None,
+            created_at: now.clone(),
+            updated_at: now,
+        })
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("{e:?}")))?
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
     Ok(Json(result))
 }

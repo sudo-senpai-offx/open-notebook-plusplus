@@ -3540,3 +3540,182 @@ async fn smoke_storytelling_beat_crud() {
         .unwrap();
     assert_eq!(root_after.status(), StatusCode::NOT_FOUND);
 }
+
+// ── Storytelling generate-root smoke tests (3b-1) ──────────────────────
+
+#[tokio::test]
+async fn smoke_generate_root_success() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_mock(Some("pass"));
+
+    // Create session
+    let sess_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/storytelling/sessions")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({"title": "Test Story", "seed_prompt": "Once upon a time"}).to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sess_res.status(), StatusCode::OK);
+    let sid = body_json(sess_res).await["id"].as_str().unwrap().to_string();
+
+    // Generate root
+    let gen_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/storytelling/sessions/{}/generate-root", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gen_res.status(), StatusCode::OK);
+    let root = body_json(gen_res).await;
+    assert_eq!(root["session_id"], sid);
+    assert_eq!(root["parent_beat_id"], Value::Null);
+    assert_eq!(root["ordinal"], 0);
+    assert!(!root["content"].is_null(), "root beat content should not be null");
+    assert!(!root["content"].as_str().unwrap().is_empty(), "root beat content should not be empty");
+}
+
+#[tokio::test]
+async fn smoke_generate_root_session_missing() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_mock(Some("pass"));
+
+    // Generate root on missing session → 404
+    let gen_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/storytelling/sessions/does-not-exist/generate-root")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gen_res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn smoke_generate_root_already_exists() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_mock(Some("pass"));
+
+    // Create session
+    let sess_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/storytelling/sessions")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({"title": "Test Story", "seed_prompt": "Once upon a time"}).to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sess_res.status(), StatusCode::OK);
+    let sid = body_json(sess_res).await["id"].as_str().unwrap().to_string();
+
+    // Create root beat manually
+    let root_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/storytelling/sessions/{}/beats", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({"content": "Existing root beat"}).to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(root_res.status(), StatusCode::OK);
+
+    // Generate root again → 400
+    let gen_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/storytelling/sessions/{}/generate-root", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gen_res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn smoke_generate_root_empty_response() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_empty(Some("pass"));
+
+    // Create session
+    let sess_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/storytelling/sessions")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({"title": "Test Story", "seed_prompt": "Once upon a time"}).to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sess_res.status(), StatusCode::OK);
+    let sid = body_json(sess_res).await["id"].as_str().unwrap().to_string();
+
+    // Generate root with empty provider response → 503
+    let gen_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/storytelling/sessions/{}/generate-root", sid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gen_res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}

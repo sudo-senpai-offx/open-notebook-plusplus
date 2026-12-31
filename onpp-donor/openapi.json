@@ -697,6 +697,17 @@
           "404": {"description": "Not found"}
         }
       }
+    },
+    "/api/storytelling/sessions/{id}/generate-root": {
+      "post": {
+        "summary": "Generate root beat via LLM provider chain",
+        "responses": {
+          "200": {"description": "Root beat generated and saved"},
+          "400": {"description": "Session already has a root beat"},
+          "404": {"description": "Session not found"},
+          "503": {"description": "All providers unavailable or empty response"}
+        }
+      }
     }
   }
 }

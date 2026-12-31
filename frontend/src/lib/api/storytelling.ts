@@ -87,4 +87,14 @@ export const storytellingApi = {
     )
     return response.data
   },
+  generateRoot: async (
+    sessionId: string,
+    data?: { model_override?: string },
+  ): Promise<StorytellingBeat> => {
+    const response = await apiClient.post<StorytellingBeat>(
+      `/storytelling/sessions/${sessionId}/generate-root`,
+      data,
+    )
+    return response.data
+  },
 }

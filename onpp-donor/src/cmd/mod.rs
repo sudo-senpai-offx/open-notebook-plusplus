@@ -293,6 +293,10 @@ pub fn build_router(state: AppState) -> Router {
                 .put(storytelling::update_storytelling_beat)
                 .delete(storytelling::delete_storytelling_beat),
         )
+        .route(
+            "/api/storytelling/sessions/{id}/generate-root",
+            post(storytelling::generate_root),
+        )
 
         .with_state(state)
 }
