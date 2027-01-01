@@ -50,6 +50,7 @@ import {
   ListChecks,
   Calendar,
   Sparkles,
+  AlarmClock,
 } from 'lucide-react'
 
 interface NavItem {
@@ -91,6 +92,7 @@ const getNavigation = (t: TFunction, features?: Record<string, boolean> | null):
         { name: t('navigation.styleScorer'), href: '/style-scorer', icon: SlidersHorizontal, iconClass: 'text-teal' },
         { name: t('navigation.assessments'), href: '/assessments', icon: ListChecks, iconClass: 'text-teal' },
         { name: t('navigation.timetable'), href: '/timetable', icon: Calendar, iconClass: 'text-teal' },
+        { name: t('navigation.focus'), href: '/focus', icon: AlarmClock, iconClass: 'text-teal' },
         { name: t('navigation.training'), href: '/training', icon: Sparkles, iconClass: 'text-teal' },
         { name: t('navigation.search'), href: '/search', icon: Search, iconClass: undefined },
       ],
