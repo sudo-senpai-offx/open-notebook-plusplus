@@ -265,6 +265,7 @@ fn parse_flashcards_from_response(
 
 #[derive(Deserialize)]
 pub struct ListFlashcardsRequest {
+    #[serde(default)]
     pub notebook_id: String,
     pub status: Option<String>,
     pub limit: Option<i32>,
@@ -350,6 +351,7 @@ fn read_fsrs_settings(conn: &rusqlite::Connection) -> Result<FsrsSettings, Strin
 /// Query parameters for fetching due flashcards.
 #[derive(Deserialize)]
 pub struct DueFlashcardsRequest {
+    #[serde(default)]
     pub notebook_id: String,
     #[serde(default)]
     pub limit: Option<i32>,
@@ -414,19 +416,22 @@ pub async fn list_flashcards(
          FROM flashcards",
     );
     let mut params_vec: Vec<String> = Vec::new();
+    let mut param_idx: usize = 1;
     if !notebook_id.is_empty() {
-        query.push_str(" WHERE notebook_id = ?1");
+        query.push_str(&format!(" WHERE notebook_id = ?{}", param_idx));
         params_vec.push(notebook_id);
+        param_idx += 1;
     }
     if let Some(s) = &status {
         if params_vec.is_empty() {
-            query.push_str(" WHERE status = ?2");
+            query.push_str(&format!(" WHERE status = ?{}", param_idx));
         } else {
-            query.push_str(" AND status = ?2");
+            query.push_str(&format!(" AND status = ?{}", param_idx));
         }
         params_vec.push(s.clone());
+        param_idx += 1;
     }
-    query.push_str(" ORDER BY updated_at DESC LIMIT ?3 OFFSET ?4");
+    query.push_str(&format!(" ORDER BY updated_at DESC LIMIT ?{} OFFSET ?{}", param_idx, param_idx + 1));
     params_vec.push(limit.to_string());
     params_vec.push(offset.to_string());
 
@@ -752,17 +757,40 @@ pub async fn due_flashcards(
         let fsrs_settings = read_fsrs_settings(&conn)?;
         let limit = requested_limit.min(fsrs_settings.new_cards_per_day).max(1);
 
-        let flashcards: Vec<FlashcardResponse> = query_map(
-            &conn,
+        // Build query with optional notebook filter — when notebook_id is empty,
+        // return due cards across all notebooks (the frontend calls /due without
+        // a notebook filter on first load).
+        let mut due_query = String::from(
             "SELECT id, front, back, cloze_text, hint, tags, source_id, notebook_id,
              status, needs_review, stability, difficulty, next_review_date, lapses, state, elapsed_days,
              generation_source, template_id, guid, created_at, updated_at
-             FROM flashcards
-             WHERE notebook_id = ?1
-               AND (state = 'new' OR state = 'learning' OR state = 'relearning' OR next_review_date <= ?2)
-             ORDER BY next_review_date ASC, updated_at DESC
-             LIMIT ?3",
-            vec![box_param(notebook_id), box_param(now), box_param(limit)],
+             FROM flashcards WHERE ",
+        );
+        let mut due_params: Vec<String> = Vec::new();
+        let mut param_idx: usize = 1;
+        if !notebook_id.is_empty() {
+            due_query.push_str(&format!("notebook_id = ?{} AND ", param_idx));
+            due_params.push(notebook_id);
+            param_idx += 1;
+        }
+        due_query.push_str(&format!(
+            "(state = 'new' OR state = 'learning' OR state = 'relearning' OR next_review_date <= ?{}) ",
+            param_idx
+        ));
+        due_params.push(now);
+        param_idx += 1;
+        due_query.push_str(&format!(
+            "ORDER BY next_review_date ASC, updated_at DESC LIMIT ?{}",
+            param_idx
+        ));
+        due_params.push(limit.to_string());
+
+        let db_params: Vec<_> = due_params.iter().map(|p| box_param(p.clone())).collect();
+
+        let flashcards: Vec<FlashcardResponse> = query_map(
+            &conn,
+            &due_query,
+            db_params,
             flashcard_from_row,
         )?;
         Ok(flashcards)

@@ -64,6 +64,7 @@ pub struct StyleScoreResponse {
 
 #[derive(Deserialize)]
 pub struct ListStyleScoresQuery {
+    #[serde(default)]
     pub profile_id: String,
 }
 
