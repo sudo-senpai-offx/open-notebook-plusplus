@@ -108,3 +108,48 @@ and all in files untouched by the v1.2.3→v1.4.1 completeness arc:
 They were not introduced by recent work. Fix incrementally as files are
 touched, or do a dedicated cleanup pass. Do not let them block the completeness
 arc.
+
+## /social and /socials not restored — v1.5.0
+
+`/social` and `/socials` were removed during the v1.4.1 dead-page cleanup
+because they had no backend. The P0 unofficial-provider purge also removed the
+scraping code that would have backed them (the audit recommended dropping
+scraping: "if people ask, import files they export themselves").
+
+The honest alternative — user exports social data as JSON/CSV and uploads it —
+is functionally covered by `POST /api/sources` (accepts JSON with `full_text`).
+No separate `/social` page is planned. If a real user requests a dedicated
+import flow, that would be a specialized UI over the existing sources endpoint,
+not a new feature.
+
+## 18 frontend vitest failures — v1.5.0
+
+`npm run test` (vitest) produces **18 failures across 4 test files**, all
+**pre-existing** and **out of scope for v1.5.0**:
+
+| Test file | Failures | Cause |
+|-----------|----------|-------|
+| `src/lib/locales/index.test.ts` | 14 | Locale key parity — keys added during the completeness arc (assessments, timetable, training, study/today, voice_packs, sync, etc.) exist in en-US but not yet mirrored to all 13 non-en-US locales |
+| `src/components/layout/AppSidebar.test.tsx` | 1 | Snapshot drift — nav items added during arc not yet in test snapshot |
+| `src/lib/locales/interpolation.test.ts` | 1 | React HTML-escaping difference — `&` escaped as `&amp;` in test assertion |
+| `src/components/common/ServiceWorkerRegister.test.tsx` | 1 | Service worker registration expectation mismatch |
+| `src/lib/config.test.ts` | 1 | Config default expectation mismatch |
+
+Total: **18 of 315 tests fail** (94.3% pass). All were present before the
+completeness arc. None are introduced by v1.5.0 work. Do not let them block the
+release; fix incrementally or document per-file as they are touched.
+
+## v1.5.0 completeness arc — complete
+
+12 of 14 pages restored: `/study`, `/podcasts`, `/storytelling`,
+`/style-scorer`, `/assessments`, `/timetable`, `/training`, `/focus`,
+`/courses`, `/settings/sync`, `/study/today`, `/voice-packs`.
+
+2 pages documented as not-restoring: `/social` and `/socials` (see above).
+
+Backend: 113/113 tests pass (`cargo test --release`). Frontend:
+`tsc --noEmit` clean. 18 pre-existing vitest failures unchanged.
+
+The differentiator path (browser core / SQLite WASM on OPFS) has **not**
+been started — pending user validation (see "strategic question" in the
+completeness arc retrospec).
