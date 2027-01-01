@@ -96,6 +96,7 @@ const getNavigation = (t: TFunction, features?: Record<string, boolean> | null):
         { name: t('navigation.focus'), href: '/focus', icon: AlarmClock, iconClass: 'text-teal' },
         { name: t('navigation.training'), href: '/training', icon: Sparkles, iconClass: 'text-teal' },
         { name: t('navigation.courses'), href: '/courses', icon: BookOpen, iconClass: 'text-teal' },
+        { name: t('navigation.voicePacks'), href: '/voice-packs', icon: ShieldAlert, iconClass: 'text-teal' },
         { name: t('navigation.search'), href: '/search', icon: Search, iconClass: undefined },
       ],
     },

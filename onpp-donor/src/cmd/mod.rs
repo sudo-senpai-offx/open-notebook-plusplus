@@ -109,6 +109,7 @@ mod assessments;
 mod timetable;
 mod training;
 mod course;
+mod voice_packs;
 
 /// Build the Axum router with all routes and shared state.
 pub fn build_router(state: AppState) -> Router {
@@ -397,6 +398,15 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(course::delete_course_lesson),
         )
         .route("/api/courses/generate", post(course::generate_course))
+
+        // ── Voice packs ────────────────────────────────────────────────
+        .route("/api/voice-packs", get(voice_packs::list_voice_packs).post(voice_packs::create_voice_pack))
+        .route(
+            "/api/voice-packs/{id}",
+            get(voice_packs::get_voice_pack)
+                .put(voice_packs::update_voice_pack)
+                .delete(voice_packs::delete_voice_pack),
+        )
 
         .with_state(state)
 }

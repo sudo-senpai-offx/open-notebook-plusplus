@@ -1,14 +1,55 @@
 'use client'
 
+import { useCallback, useEffect, useState } from 'react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/lib/hooks/use-translation'
+import { studyApi, type StudyDashboard } from '@/lib/api/study'
+import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { useRouter } from 'next/navigation'
+import { Activity, Clock, Flame, Timer } from 'lucide-react'
 
-// TODO: Implement real per-source breakdown for today's reviews.
-// Currently a stub placeholder showing "no cards due today" regardless of actual state.
-// See KNOWN_ISSUES.md: /study/today is a placeholder until review-history-based analytics are wired.
 export default function StudyTodayPage() {
   const { t } = useTranslation()
+  const router = useRouter()
+  const [data, setData] = useState<StudyDashboard | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const fetchDashboard = useCallback(async () => {
+    setLoading(true)
+    try {
+      const dashboard = await studyApi.dashboard()
+      setData(dashboard)
+    } catch {
+      // Dashboard is best-effort; show empty state on failure
+      setData({
+        due: 0,
+        new: 0,
+        reviewed_today: 0,
+        streak_days: 0,
+      })
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchDashboard()
+  }, [fetchDashboard])
+
+  if (loading && !data) {
+    return (
+      <AppShell>
+        <div className="flex items-center justify-center min-h-[60vh]">
+          <LoadingSpinner size="lg" />
+        </div>
+      </AppShell>
+    )
+  }
+
+  const d = data ?? { due: 0, new: 0, reviewed_today: 0, streak_days: 0 }
+  const hasDue = d.due > 0
 
   return (
     <AppShell>
@@ -23,18 +64,84 @@ export default function StudyTodayPage() {
             </p>
           </div>
 
+          {/* Dashboard stat cards */}
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              title={t('study.dueToday')}
+              value={d.due}
+              icon={<Activity className="h-5 w-5" />}
+            />
+            <StatCard
+              title={t('study.newCards')}
+              value={d.new}
+              icon={<Timer className="h-5 w-5" />}
+            />
+            <StatCard
+              title={t('study.reviewedToday')}
+              value={d.reviewed_today}
+              icon={<Clock className="h-5 w-5" />}
+            />
+            <StatCard
+              title={t('study.streakDays')}
+              value={d.streak_days}
+              icon={<Flame className="h-5 w-5" />}
+            />
+          </div>
+
+          {/* Quick action */}
           <Card>
             <CardHeader>
               <CardTitle>{t('study.todayCard')}</CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="text-muted-foreground">
-                {t('study.todayEmpty')}
-              </p>
+              {hasDue ? (
+                <div className="flex items-center justify-between">
+                  <p className="text-sm">
+                    {t('study.todayDesc')}
+                  </p>
+                  <Button
+                    onClick={() => {
+                      router.push('/review')
+                    }}
+                  >
+                    {t('study.startReview')}
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-muted-foreground">
+                  {t('study.todayEmpty')}
+                </p>
+              )}
             </CardContent>
           </Card>
         </div>
       </div>
     </AppShell>
+  )
+}
+
+function StatCard({
+  title,
+  value,
+  icon,
+}: {
+  title: string
+  value: number
+  icon: React.ReactNode
+}) {
+  return (
+    <Card>
+      <CardContent className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-sm text-muted-foreground">{title}</p>
+            <p className="text-2xl font-bold">{value}</p>
+          </div>
+          <div className="p-2 rounded-lg bg-muted/50">
+            {icon}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   )
 }

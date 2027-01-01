@@ -1056,6 +1056,30 @@
         "summary": "AI-generate a course from notebook sources",
         "responses": {"200": {"description": "Generated course"}, "400": {"description": "No sources in notebook"}}
       }
+    },
+    "/api/voice-packs": {
+      "get": {
+        "summary": "List voice packs",
+        "responses": {"200": {"description": "List of voice packs"}}
+      },
+      "post": {
+        "summary": "Create a voice pack",
+        "responses": {"200": {"description": "Created voice pack"}}
+      }
+    },
+    "/api/voice-packs/{id}": {
+      "get": {
+        "summary": "Get a voice pack",
+        "responses": {"200": {"description": "Voice pack"}, "404": {"description": "Not found"}}
+      },
+      "put": {
+        "summary": "Update a voice pack",
+        "responses": {"200": {"description": "Updated voice pack"}, "404": {"description": "Not found"}}
+      },
+      "delete": {
+        "summary": "Delete a voice pack",
+        "responses": {"200": {"description": "Deleted"}}
+      }
     }
   }
 }

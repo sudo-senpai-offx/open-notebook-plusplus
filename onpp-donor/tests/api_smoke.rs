@@ -7465,3 +7465,204 @@ async fn smoke_course_generate() {
     .unwrap();
     assert_eq!(gen_empty_res.status(), StatusCode::BAD_REQUEST);
 }
+
+// ── Voice pack smoke tests ──
+#[tokio::test]
+async fn smoke_voice_packs_crud() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // POST create
+    let create_res = app.clone().oneshot(
+        Request::builder()
+            .method("POST")
+            .uri("/api/voice-packs")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "name": "Alloy",
+                    "description": "Warm, neutral voice",
+                    "voice_id": "alloy",
+                    "language": "en",
+                    "gender": "neutral",
+                    "sample_text": "Hello, this is a test.",
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        create_res.status(),
+        StatusCode::OK,
+        "expected 200, got {:?}",
+        create_res.status()
+    );
+    let create_val = body_json(create_res).await;
+    let vid = create_val["id"].as_str().unwrap().to_string();
+    assert_eq!(create_val["name"], "Alloy");
+    assert_eq!(create_val["language"], "en");
+    assert_eq!(create_val["gender"], "neutral");
+
+    // GET list
+    let list_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri("/api/voice-packs")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(list_res.status(), StatusCode::OK);
+    let list_val = body_json(list_res).await;
+    let arr = list_val.as_array().unwrap();
+    assert_eq!(arr.len(), 1);
+    assert_eq!(arr[0]["id"], vid);
+
+    // GET by id
+    let get_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/voice-packs/{}", vid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(get_res.status(), StatusCode::OK);
+    let get_val = body_json(get_res).await;
+    assert_eq!(get_val["id"], vid);
+
+    // PUT update
+    let put_res = app.clone().oneshot(
+        Request::builder()
+            .method("PUT")
+            .uri(format!("/api/voice-packs/{}", vid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "name": "Alloy Updated",
+                    "gender": "female",
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(put_res.status(), StatusCode::OK);
+    let put_val = body_json(put_res).await;
+    assert_eq!(put_val["name"], "Alloy Updated");
+    assert_eq!(put_val["gender"], "female");
+
+    // DELETE
+    let del_res = app.clone().oneshot(
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/voice-packs/{}", vid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(del_res.status(), StatusCode::OK);
+    let del_val = body_json(del_res).await;
+    assert_eq!(del_val["deleted"], true);
+
+    // GET → 404 after delete
+    let get404_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/voice-packs/{}", vid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(get404_res.status(), StatusCode::NOT_FOUND);
+
+    // Unauthenticated → 401
+    let unauth_res = app.oneshot(
+        Request::builder()
+            .method("GET")
+            .uri("/api/voice-packs")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(unauth_res.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn smoke_voice_packs_filter() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // Create two packs with different languages
+    app.clone().oneshot(
+        Request::builder()
+            .method("POST")
+            .uri("/api/voice-packs")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "name": "English Voice",
+                    "voice_id": "en-voice",
+                    "language": "en",
+                    "gender": "female",
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+
+    app.clone().oneshot(
+        Request::builder()
+            .method("POST")
+            .uri("/api/voice-packs")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "name": "Spanish Voice",
+                    "voice_id": "es-voice",
+                    "language": "es",
+                    "gender": "male",
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+
+    // Filter by language
+    let filtered = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri("/api/voice-packs?language=en")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(filtered.status(), StatusCode::OK);
+    let filtered_val = body_json(filtered).await;
+    let arr = filtered_val.as_array().unwrap();
+    assert_eq!(arr.len(), 1);
+    assert_eq!(arr[0]["language"], "en");
+    assert_eq!(arr[0]["name"], "English Voice");
+}

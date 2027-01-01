@@ -640,6 +640,27 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         "CREATE INDEX IF NOT EXISTS idx_course_lessons_ordinal ON course_lessons(ordinal);",
     ).map_err(|e| e.to_string())?;
 
+    // ── Voice packs (voice-packs page) ──
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS voice_packs (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            description TEXT DEFAULT '',
+            voice_id TEXT NOT NULL,
+            language TEXT NOT NULL DEFAULT 'en',
+            gender TEXT NOT NULL DEFAULT 'neutral',
+            sample_text TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_voice_packs_language ON voice_packs(language);",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_voice_packs_gender ON voice_packs(gender);",
+    ).map_err(|e| e.to_string())?;
+
     Ok(())
 }
 
