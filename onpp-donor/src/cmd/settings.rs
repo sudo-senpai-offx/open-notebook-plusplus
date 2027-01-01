@@ -19,6 +19,17 @@ pub struct ProcessingFlagsResponse {
     pub session_cloud_local_switching: bool,
     pub session_auto_compaction_threshold: f64,
     pub session_auto_compaction_hard_limit: f64,
+    pub session_high_priority_timeout_days: i32,
+    pub sync_dir: Option<String>,
+    pub sync_token: Option<String>,
+    pub sync_paired_devices: Vec<String>,
+    pub sync_auto_sync: bool,
+    pub sync_userspace_only: bool,
+    pub sync_notebooks: bool,
+    pub sync_sessions: bool,
+    pub sync_analytics_enabled: bool,
+    pub sync_last_sync_at: Option<String>,
+    pub sync_conflict_resolution: String,
 }
 
 #[derive(Deserialize)]
@@ -32,11 +43,22 @@ pub struct UpdateProcessingFlagsRequest {
     pub session_cloud_local_switching: Option<bool>,
     pub session_auto_compaction_threshold: Option<f64>,
     pub session_auto_compaction_hard_limit: Option<f64>,
+    pub session_high_priority_timeout_days: Option<i32>,
     pub groq_api_key: Option<String>,
     pub nvidia_api_key: Option<String>,
     pub openrouter_api_key: Option<String>,
     pub gemini_api_key: Option<String>,
     pub cloudflare_api_token: Option<String>,
+    pub sync_dir: Option<String>,
+    pub sync_token: Option<String>,
+    pub sync_paired_devices: Option<Vec<String>>,
+    pub sync_auto_sync: Option<bool>,
+    pub sync_userspace_only: Option<bool>,
+    pub sync_notebooks: Option<bool>,
+    pub sync_sessions: Option<bool>,
+    pub sync_analytics_enabled: Option<bool>,
+    pub sync_last_sync_at: Option<String>,
+    pub sync_conflict_resolution: Option<String>,
 }
 
 pub async fn get_processing_flags(
@@ -50,7 +72,11 @@ pub async fn get_processing_flags(
             "SELECT allow_local_processing, local_fallback_by_feature, cloud_parse_enabled,
              cloud_parse_provider, ollama_url, ollama_default_model,
              session_cloud_local_switching, session_auto_compaction_threshold,
-             session_auto_compaction_hard_limit FROM processing_flags
+             session_auto_compaction_hard_limit, session_high_priority_timeout_days,
+             sync_dir, sync_token, sync_paired_devices, sync_auto_sync,
+             sync_userspace_only, sync_notebooks, sync_sessions,
+             sync_analytics_enabled, sync_last_sync_at, sync_conflict_resolution
+             FROM processing_flags
              WHERE id = 'open_notebook:processing_flags'",
             vec![],
             |row| {
@@ -66,6 +92,19 @@ pub async fn get_processing_flags(
                     session_cloud_local_switching: row.get::<_, i32>(6).map_err(|e| e.to_string())? != 0,
                     session_auto_compaction_threshold: row.get(7).map_err(|e| e.to_string())?,
                     session_auto_compaction_hard_limit: row.get(8).map_err(|e| e.to_string())?,
+                    session_high_priority_timeout_days: row.get(9).map_err(|e| e.to_string())?,
+                    sync_dir: row.get(10).map_err(|e| e.to_string())?,
+                    sync_token: row.get(11).map_err(|e| e.to_string())?,
+                    sync_paired_devices: serde_json::from_str(
+                        &row.get::<_, String>(12).map_err(|e| e.to_string())?,
+                    ).unwrap_or_default(),
+                    sync_auto_sync: row.get::<_, i32>(13).map_err(|e| e.to_string())? != 0,
+                    sync_userspace_only: row.get::<_, i32>(14).map_err(|e| e.to_string())? != 0,
+                    sync_notebooks: row.get::<_, i32>(15).map_err(|e| e.to_string())? != 0,
+                    sync_sessions: row.get::<_, i32>(16).map_err(|e| e.to_string())? != 0,
+                    sync_analytics_enabled: row.get::<_, i32>(17).map_err(|e| e.to_string())? != 0,
+                    sync_last_sync_at: row.get(18).map_err(|e| e.to_string())?,
+                    sync_conflict_resolution: row.get(19).map_err(|e| e.to_string())?,
                 })
             },
         )?;
@@ -127,6 +166,52 @@ pub async fn update_processing_flags(
     if let Some(v) = request.session_auto_compaction_hard_limit {
         updates.push("session_auto_compaction_hard_limit = ?".to_string());
         params.push(box_param(v));
+    }
+    if let Some(v) = request.session_high_priority_timeout_days {
+        updates.push("session_high_priority_timeout_days = ?".to_string());
+        params.push(box_param(v));
+    }
+
+    // ── Sync configuration ──
+    if let Some(v) = &request.sync_dir {
+        updates.push("sync_dir = ?".to_string());
+        params.push(box_param(v.clone()));
+    }
+    if let Some(v) = &request.sync_token {
+        updates.push("sync_token = ?".to_string());
+        params.push(box_param(v.clone()));
+    }
+    if let Some(v) = &request.sync_paired_devices {
+        updates.push("sync_paired_devices = ?".to_string());
+        params.push(box_param(serde_json::to_string(v).unwrap()));
+    }
+    if let Some(v) = request.sync_auto_sync {
+        updates.push("sync_auto_sync = ?".to_string());
+        params.push(box_param(if v { 1i32 } else { 0i32 }));
+    }
+    if let Some(v) = request.sync_userspace_only {
+        updates.push("sync_userspace_only = ?".to_string());
+        params.push(box_param(if v { 1i32 } else { 0i32 }));
+    }
+    if let Some(v) = request.sync_notebooks {
+        updates.push("sync_notebooks = ?".to_string());
+        params.push(box_param(if v { 1i32 } else { 0i32 }));
+    }
+    if let Some(v) = request.sync_sessions {
+        updates.push("sync_sessions = ?".to_string());
+        params.push(box_param(if v { 1i32 } else { 0i32 }));
+    }
+    if let Some(v) = request.sync_analytics_enabled {
+        updates.push("sync_analytics_enabled = ?".to_string());
+        params.push(box_param(if v { 1i32 } else { 0i32 }));
+    }
+    if let Some(v) = &request.sync_last_sync_at {
+        updates.push("sync_last_sync_at = ?".to_string());
+        params.push(box_param(v.clone()));
+    }
+    if let Some(v) = &request.sync_conflict_resolution {
+        updates.push("sync_conflict_resolution = ?".to_string());
+        params.push(box_param(v.clone()));
     }
 
     // ── API keys: encrypt before write ──

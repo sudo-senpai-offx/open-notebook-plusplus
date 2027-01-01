@@ -51,6 +51,7 @@ import {
   Calendar,
   Sparkles,
   AlarmClock,
+  ShieldAlert,
 } from 'lucide-react'
 
 interface NavItem {
@@ -108,6 +109,7 @@ const getNavigation = (t: TFunction, features?: Record<string, boolean> | null):
         { name: t('navigation.settings'), href: '/settings', icon: Settings, iconClass: undefined },
         { name: t('navigation.models'), href: '/settings/models', icon: Bot, iconClass: undefined },
         { name: t('navigation.pseudomedusa'), href: '/settings/pseudomedusa', icon: Wifi, iconClass: undefined },
+        { name: t('navigation.sync'), href: '/settings/sync', icon: ShieldAlert, iconClass: undefined },
       ],
     },
   ]

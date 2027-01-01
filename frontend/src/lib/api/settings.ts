@@ -165,6 +165,7 @@ export const processingFlags = {
     sync_notebooks?: boolean
     sync_sessions?: boolean
     sync_analytics_enabled?: boolean
+    sync_last_sync_at?: string | null
     sync_conflict_resolution?: string
   }) => {
     const response = await apiClient.put<ProcessingFlagsResponse>(
