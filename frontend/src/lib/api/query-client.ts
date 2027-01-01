@@ -70,4 +70,11 @@ export const QUERY_KEYS = {
   styleProfiles: (userId?: string) => ['style', 'profiles', userId] as const,
   styleProfile: (id: string) => ['style', 'profiles', id] as const,
   styleScoreRuns: (profileId?: string) => ['style', 'runs', profileId] as const,
+  assessments: () => ['assessments'] as const,
+  assessment: (id: string) => ['assessments', id] as const,
+  assessmentQuestions: (assessmentId: string) => [
+    'assessments',
+    assessmentId,
+    'questions',
+  ] as const,
 }
