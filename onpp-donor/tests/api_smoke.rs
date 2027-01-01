@@ -2433,6 +2433,69 @@ impl BaseProvider for MockChildrenProvider {
     }
 }
 
+struct MockQuestionsProvider {
+    config: ProviderConfig,
+    response_body: String,
+}
+
+impl MockQuestionsProvider {
+    fn new(body: &str) -> Self {
+        Self {
+            config: ProviderConfig {
+                provider_id: "mock-questions".to_string(),
+                display_name: "Mock Questions Provider".to_string(),
+                supports_attachments: false,
+                supports_reasoning: false,
+                max_files: 0,
+                max_size_mb: 0,
+                context_window_tokens: 8192,
+                default_model: Some("mock".to_string()),
+                available_models: vec![],
+                rate_limit_requests: 0,
+                rate_limit_window_seconds: 60,
+                tier: "mock".to_string(),
+                api_key: None,
+                base_url: None,
+                live_keys: None,
+            },
+            response_body: body.to_string(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl BaseProvider for MockQuestionsProvider {
+    fn provider_id(&self) -> &str {
+        &self.config.provider_id
+    }
+    fn config(&self) -> &ProviderConfig {
+        &self.config
+    }
+    async fn is_available(&self) -> bool {
+        true
+    }
+    async fn send_message(
+        &self,
+        _message: &str,
+        _model: Option<&str>,
+    ) -> ProviderSendResult {
+        ProviderSendResult {
+            ok: true,
+            response: Some(self.response_body.clone()),
+            thinking: None,
+            error: None,
+            used_provider: Some("mock-questions".to_string()),
+            model: Some("mock".to_string()),
+        }
+    }
+    async fn upload_attachment(&self, _file_path: &str) -> Result<Option<String>, String> {
+        Err("not supported".to_string())
+    }
+    async fn delete_session(&self, _session_id: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+}
+
 fn setup_test_env_with_children_mock(password: Option<&str>, body: &'static str) -> (TempDir, DbPath, axum::Router) {
     match password {
         Some(p) => unsafe { std::env::set_var("OPEN_NOTEBOOK_PASSWORD", p) },
@@ -2448,6 +2511,34 @@ fn setup_test_env_with_children_mock(password: Option<&str>, body: &'static str)
         Arc::new(Mutex::new(HashMap::new()));
     let mut providers = onpp_donor::providers::ProviderRegistry::for_tests();
     providers.register(Box::new(MockChildrenProvider::new(body)));
+
+    let state = AppState {
+        db_path: db_path.clone(),
+        providers: Arc::new(providers),
+        crypto: Crypto::from_env(),
+        live_keys,
+        pseudomedusa: PseudoMedusaClient::from_env(),
+        pseudomedusa_gateway: PseudoMedusaGatewayClient::from_env(),
+    };
+    let app = build_app(state);
+    (dir, db_path, app)
+}
+
+fn setup_test_env_with_questions_mock(password: Option<&str>, body: &'static str) -> (TempDir, DbPath, axum::Router) {
+    match password {
+        Some(p) => unsafe { std::env::set_var("OPEN_NOTEBOOK_PASSWORD", p) },
+        None => unsafe { std::env::remove_var("OPEN_NOTEBOOK_PASSWORD") },
+    }
+
+    let dir = TempDir::new().expect("create temp dir");
+    let db_file = dir.path().join("test_onpp.db");
+    let db_path = DbPath(db_file.to_string_lossy().to_string());
+    db_path.init().expect("init sqlite schema");
+
+    let live_keys: Arc<Mutex<HashMap<String, Option<String>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
+    let mut providers = onpp_donor::providers::ProviderRegistry::for_tests();
+    providers.register(Box::new(MockQuestionsProvider::new(body)));
 
     let state = AppState {
         db_path: db_path.clone(),
@@ -5319,4 +5410,444 @@ async fn smoke_assessment_cascade_delete() {
     )
     .await;
     assert_eq!(list.as_array().unwrap().len(), 0);
+}
+
+// ── Smoke tests for question generation (5b-1) ─────────────────────────
+
+const QUESTIONS_JSON: &str = r#"[
+  {"question_text": "What is the capital of France?", "question_type": "multiple_choice", "options": ["Paris", "London", "Berlin", "Madrid"], "correct_answer": "Paris", "explanation": "Paris is the capital of France."},
+  {"question_text": "Is the Earth round?", "question_type": "true_false", "options": ["true", "false"], "correct_answer": "true", "explanation": "The Earth is an oblate spheroid."},
+  {"question_text": "What is 2+2?", "question_type": "multiple_choice", "options": ["3", "4", "5", "6"], "correct_answer": "4", "explanation": "2+2 equals 4."}
+]"#;
+
+#[tokio::test]
+async fn smoke_generate_questions_success() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_questions_mock(Some("pass"), QUESTIONS_JSON);
+
+    // Create assessment linked to a notebook
+    let aid = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "title": "Chapter 1 Quiz",
+                                "notebook_id": "notebook-1",
+                                "assessment_type": "multiple_choice",
+                                "num_questions": 3
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+
+    // Create a source in the notebook
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/sources")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "notebook_id": "notebook-1",
+                            "title": "Source 1",
+                            "full_text": "Paris is the capital of France. The Earth is round. 2+2 equals 4."
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    // Generate questions
+    let generated = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessments/{}/generate-questions", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let arr = generated.as_array().unwrap();
+    assert_eq!(arr.len(), 3);
+    assert_eq!(arr[0]["question_text"], "What is the capital of France?");
+    assert_eq!(arr[0]["correct_answer"], "Paris");
+    assert_eq!(arr[1]["question_type"], "true_false");
+    assert_eq!(arr[1]["correct_answer"], "true");
+}
+
+#[tokio::test]
+async fn smoke_generate_questions_assessment_missing() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_questions_mock(Some("pass"), QUESTIONS_JSON);
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/assessments/does-not-exist/generate-questions")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn smoke_generate_questions_no_notebook() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_questions_mock(Some("pass"), QUESTIONS_JSON);
+
+    // Assessment without notebook_id
+    let aid = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "title": "No Notebook Assessment"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/assessments/{}/generate-questions", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn smoke_generate_questions_no_sources() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_questions_mock(Some("pass"), QUESTIONS_JSON);
+
+    // Assessment linked to notebook that has no sources
+    let aid = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "title": "Empty Notebook Assessment",
+                                "notebook_id": "empty-notebook"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/assessments/{}/generate-questions", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn smoke_generate_questions_already_has_questions() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_questions_mock(Some("pass"), QUESTIONS_JSON);
+
+    // Create assessment with notebook + source
+    let aid = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "title": "Has Questions",
+                                "notebook_id": "notebook-1"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+
+    // Add a source
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/sources")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "notebook_id": "notebook-1",
+                            "title": "Source",
+                            "full_text": "Some source text here."
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    // Add a question first
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/assessments/{}/questions", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "question_text": "Existing question?",
+                            "options": ["yes", "no"],
+                            "correct_answer": "yes"
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    // Generate questions → should fail because assessment already has questions
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/assessments/{}/generate-questions", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn smoke_generate_questions_invalid_json() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_questions_mock(Some("pass"), "not JSON at all");
+
+    let aid = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "title": "Invalid JSON Test",
+                                "notebook_id": "notebook-1"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+
+    let src_res = app.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/sources")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "notebook_id": "notebook-1",
+                            "title": "Source",
+                            "full_text": "Some source text."
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(src_res.status(), StatusCode::OK, "source creation failed");
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/assessments/{}/generate-questions", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn smoke_generate_questions_no_providers() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    let aid = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "title": "No Providers",
+                                "notebook_id": "notebook-1"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+
+    let src_res = app.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/sources")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "notebook_id": "notebook-1",
+                            "title": "Source",
+                            "full_text": "Some source text."
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(src_res.status(), StatusCode::OK, "source creation failed");
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/assessments/{}/generate-questions", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
 }

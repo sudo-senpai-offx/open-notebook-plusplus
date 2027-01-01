@@ -330,6 +330,10 @@ pub fn build_router(state: AppState) -> Router {
                 .put(assessments::update_question)
                 .delete(assessments::delete_question),
         )
+        .route(
+            "/api/assessments/{assessment_id}/generate-questions",
+            post(assessments::generate_questions),
+        )
 
         .with_state(state)
 }

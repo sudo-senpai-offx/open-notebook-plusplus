@@ -14,6 +14,7 @@ use crate::db::{box_param, execute, new_id, now_iso, query_map, query_row, DbPat
 use crate::state::AppState;
 use crate::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 // ── Assessment request/response types ──────────────────────────────────
 
@@ -225,7 +226,7 @@ pub async fn create_assessment(
                 box_param(request.notebook_id.clone()),
                 box_param(request.title.clone()),
                 box_param(request.description.clone().unwrap_or_default()),
-                box_param(request.assessment_type.clone().unwrap_or_default()),
+                box_param(request.assessment_type.clone().unwrap_or_else(|| "multiple_choice".to_string())),
                 box_param(request.num_questions.unwrap_or(10)),
                 box_param(request.time_limit_seconds.clone()),
                 box_param(now.clone()),
@@ -237,7 +238,7 @@ pub async fn create_assessment(
             notebook_id: request.notebook_id,
             title: request.title,
             description: request.description.unwrap_or_default(),
-            assessment_type: request.assessment_type.unwrap_or_default(),
+            assessment_type: request.assessment_type.clone().unwrap_or_else(|| "multiple_choice".to_string()),
             num_questions: request.num_questions.unwrap_or(10),
             time_limit_seconds: request.time_limit_seconds,
             created_at: now.clone(),
@@ -576,4 +577,361 @@ pub async fn delete_question(
         true => Ok(Json(true)),
         false => Err(AppError::NotFound("Question not found".to_string())),
     }
+}
+
+// ── Question generation (5b-1) ─────────────────────────────────────────
+
+#[derive(Deserialize)]
+pub struct GenerateQuestionsRequest {
+    pub model_override: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ParsedQuestion {
+    question_text: String,
+    question_type: String,
+    options: Vec<String>,
+    correct_answer: String,
+    explanation: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GeneratedQuestion {
+    question_text: String,
+    question_type: String,
+    options: Vec<String>,
+    correct_answer: String,
+    explanation: Option<String>,
+}
+
+fn build_questions_prompt(
+    assessment_title: &str,
+    assessment_desc: &str,
+    assessment_type: &str,
+    num_questions: i32,
+    source_text: &str,
+) -> String {
+    format!(
+        "You are a test writer creating a {assessment_type} assessment.\n\n\
+         Topic: {title}\n\
+         Description: {desc}\n\n\
+         Source material:\n---\n{source}\n---\n\n\
+         Generate {num} {atype} questions based ONLY on the source material.\n\n\
+         For each question, return an object with:\n\
+         - question_text: the question\n\
+         - question_type: \"multiple_choice\" or \"true_false\"\n\
+         - options: array of 4 strings (for multiple_choice), or [\"true\", \"false\"] (for true_false)\n\
+         - correct_answer: the correct option text (must exactly match one of the options)\n\
+         - explanation: 1-2 sentences explaining why\n\n\
+         Return ONLY a JSON array, no prose, no code fences:\n\
+         [{{\"question_text\": \"...\", \"question_type\": \"multiple_choice\", \"options\": [...], \"correct_answer\": \"...\", \"explanation\": \"...\"}}]\n",
+        assessment_type = assessment_type,
+        title = assessment_title,
+        desc = assessment_desc,
+        source = source_text,
+        num = num_questions,
+        atype = assessment_type,
+    )
+}
+
+/// Duplicate of storytelling::strip_code_fences (YAGNI — don't refactor).
+fn strip_code_fences(s: &str) -> &str {
+    let t = s.trim();
+    if let Some(after_open) = t.strip_prefix("```") {
+        let after_lang = after_open
+            .strip_prefix("json")
+            .unwrap_or(after_open)
+            .trim_start_matches(['\n', '\r']);
+        let without_close = after_lang.strip_suffix("```").unwrap_or(after_lang);
+        without_close.trim()
+    } else {
+        t
+    }
+}
+
+fn parse_questions(raw: &str) -> Result<Vec<ParsedQuestion>, String> {
+    let unfenced = strip_code_fences(raw);
+    let start = unfenced
+        .find('[')
+        .ok_or_else(|| "no JSON array in provider response".to_string())?;
+    let end = unfenced
+        .rfind(']')
+        .ok_or_else(|| "no JSON array in provider response".to_string())?;
+    if end < start {
+        return Err("malformed JSON array bounds".to_string());
+    }
+    let json_str = &unfenced[start..=end];
+
+    let questions: Vec<ParsedQuestion> =
+        serde_json::from_str(json_str).map_err(|e| format!("invalid JSON array: {}", e))?;
+
+    if questions.is_empty() {
+        return Err("provider returned empty question array".to_string());
+    }
+
+    for q in &questions {
+        if q.question_text.trim().is_empty() {
+            return Err("question with empty question_text".to_string());
+        }
+        if q.options.is_empty() {
+            return Err(format!(
+                "question \"{}\" has no options",
+                q.question_text
+            ));
+        }
+        if !q.options.contains(&q.correct_answer) {
+            return Err(format!(
+                "question \"{}\": correct_answer \"{}\" not in options",
+                q.question_text, q.correct_answer
+            ));
+        }
+    }
+
+    Ok(questions)
+}
+
+/// Cap concatenated source text at ~12k chars so the prompt stays bounded.
+fn cap_source_text(sources: &[crate::db::Source], max_chars: usize) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    for s in sources {
+        let text = s.full_text.as_deref().unwrap_or("");
+        if text.is_empty() {
+            continue;
+        }
+        let remaining = max_chars.saturating_sub(used);
+        if remaining == 0 {
+            break;
+        }
+        let chunk = if text.len() > remaining {
+            &text[..remaining]
+        } else {
+            text
+        };
+        parts.push(chunk.to_string());
+        used += chunk.len();
+    }
+    parts.join("\n\n---\n\n")
+}
+
+/// POST /api/assessments/{id}/generate-questions — generate questions via LLM provider chain
+pub async fn generate_questions(
+    State(state): State<AppState>,
+    Path(assessment_id): Path<String>,
+    Json(request): Json<GenerateQuestionsRequest>,
+) -> AppResult<Json<Vec<AssessmentQuestionResponse>>> {
+    if request
+        .model_override
+        .as_deref()
+        .map(|m| m.trim().is_empty())
+        .unwrap_or(false)
+    {
+        return Err(AppError::BadRequest("model_override must not be empty".to_string()));
+    }
+
+    let db_path = state.db_path.0.clone();
+    let providers = Arc::clone(&state.providers);
+    let aid = assessment_id.clone();
+
+    // ── Phase 1: verify assessment, no existing questions, load notebook sources ──
+    let (assessment, sources, num_questions) = {
+        let result = tokio::task::spawn_blocking(move || -> Result<(crate::db::Assessment, Vec<crate::db::Source>, i32), String> {
+            let conn = DbPath(db_path.clone()).open().map_err(|e| e.to_string())?;
+
+            let assessment: Option<crate::db::Assessment> = query_row(
+                &conn,
+                "SELECT id, notebook_id, title, description, assessment_type,
+                         num_questions, time_limit_seconds, created_at, updated_at
+                 FROM assessments WHERE id = ?1",
+                vec![box_param(aid.clone())],
+                |row| {
+                    Ok(crate::db::Assessment {
+                        id: row.get(0).map_err(|e| e.to_string())?,
+                        notebook_id: row.get(1).map_err(|e| e.to_string())?,
+                        title: row.get(2).map_err(|e| e.to_string())?,
+                        description: row.get(3).map_err(|e| e.to_string())?,
+                        assessment_type: row.get(4).map_err(|e| e.to_string())?,
+                        num_questions: row.get(5).map_err(|e| e.to_string())?,
+                        time_limit_seconds: row.get::<_, Option<i32>>(6).unwrap_or(None),
+                        created_at: row.get(7).map_err(|e| e.to_string())?,
+                        updated_at: row.get(8).map_err(|e| e.to_string())?,
+                    })
+                },
+            )?;
+            let assessment = assessment.ok_or_else(|| "NOT_FOUND: Assessment not found".to_string())?;
+
+            let notebook_id = assessment.notebook_id.clone().ok_or_else(|| {
+                "BAD_REQUEST: link this assessment to a notebook first (set notebook_id)".to_string()
+            })?;
+
+            // Check no existing questions
+            let existing_count: Option<i32> = query_row(
+                &conn,
+                "SELECT COUNT(*) FROM assessment_questions WHERE assessment_id = ?1",
+                vec![box_param(assessment.id.clone())],
+                |row| row.get::<_, i32>(0).map_err(|e| e.to_string()),
+            )?;
+            if existing_count.unwrap_or(0) > 0 {
+                return Err("BAD_REQUEST: assessment already has questions — delete them first".to_string());
+            }
+
+            // Load sources from notebook
+            let sources: Vec<crate::db::Source> = query_map(
+                &conn,
+                "SELECT id, notebook_id, title, full_text, raw_text, artifacts,
+                         extraction_method, raw_char_count, created_at, updated_at
+                 FROM sources WHERE notebook_id = ?1 ORDER BY created_at ASC",
+                vec![box_param(notebook_id)],
+                |row| {
+                    Ok(crate::db::Source {
+                        id: row.get(0).map_err(|e| e.to_string())?,
+                        notebook_id: row.get(1).map_err(|e| e.to_string())?,
+                        title: row.get(2).map_err(|e| e.to_string())?,
+                        full_text: row.get(3).map_err(|e| e.to_string())?,
+                        raw_text: row.get(4).map_err(|e| e.to_string())?,
+                        artifacts: serde_json::from_str(
+                            &row.get::<_, String>(5).map_err(|e| e.to_string())?,
+                        )
+                        .unwrap_or_default(),
+                        extraction_method: row.get(6).map_err(|e| e.to_string())?,
+                        raw_char_count: row.get(7).map_err(|e| e.to_string())?,
+                        created_at: row.get(8).map_err(|e| e.to_string())?,
+                        updated_at: row.get(9).map_err(|e| e.to_string())?,
+                    })
+                },
+            )?;
+            if sources.is_empty() {
+                return Err("BAD_REQUEST: this notebook has no sources — add material first".to_string());
+            }
+
+            let num = assessment.num_questions.max(1);
+            Ok((assessment, sources, num))
+        })
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+        match result {
+            Ok((a, s, n)) => (a, s, n),
+            Err(e) => {
+                if let Some(msg) = e.strip_prefix("BAD_REQUEST:") {
+                    return Err(AppError::BadRequest(msg.to_string()));
+                } else if let Some(msg) = e.strip_prefix("NOT_FOUND:") {
+                    return Err(AppError::NotFound(msg.to_string()));
+                } else {
+                    return Err(AppError::Internal(e));
+                }
+            }
+        }
+    };
+    match assessment.assessment_type.as_str() {
+        "multiple_choice" | "true_false" | "mixed" => {}
+        _ => return Err(AppError::BadRequest(format!("unknown assessment_type: {}", assessment.assessment_type))),
+    }
+
+    // ── Phase 2: build source text + prompt ──
+    let source_text = cap_source_text(&sources, 12_000);
+    let prompt = build_questions_prompt(
+        &assessment.title,
+        &assessment.description,
+        &assessment.assessment_type,
+        num_questions,
+        &source_text,
+    );
+
+    // ── Phase 3: provider chain (storytelling pattern) ──
+    let mut provider_chain: Vec<String> = Vec::new();
+    for p in providers.get_all() {
+        provider_chain.push(p.provider_id().to_string());
+    }
+    for p in providers.fallback_chain() {
+        if !provider_chain.contains(p) {
+            provider_chain.push(p.clone());
+        }
+    }
+
+    let mut last_error = String::new();
+    let mut parsed_questions: Option<Vec<ParsedQuestion>> = None;
+
+    for provider_id in &provider_chain {
+        if let Some(provider) = providers.get(provider_id) {
+            if !provider.is_available().await {
+                continue;
+            }
+            let result = provider.send_message(&prompt, request.model_override.as_deref()).await;
+            if result.ok {
+                if let Some(raw) = result.response {
+                    match parse_questions(&raw) {
+                        Ok(parsed) => {
+                            parsed_questions = Some(parsed);
+                            break;
+                        }
+                        Err(e) => {
+                            last_error = format!("question parse error: {e}");
+                            continue;
+                        }
+                    }
+                }
+            }
+            last_error = result.error.unwrap_or_else(|| "provider failed".to_string());
+        }
+    }
+
+    let questions = parsed_questions.ok_or_else(|| {
+        AppError::ProviderUnavailable(format!("All providers unavailable for question generation: {last_error}"))
+    })?;
+
+    // Cap at num_questions (trim extras)
+    let questions: Vec<ParsedQuestion> = questions.into_iter().take(num_questions as usize).collect();
+
+    // ── Phase 4: insert questions ──
+    let db_path = state.db_path.0.clone();
+    let aid_for_db = assessment.id.clone();
+    let now = now_iso();
+
+    let created = tokio::task::spawn_blocking(move || -> Result<Vec<AssessmentQuestionResponse>, AppError> {
+        let conn = DbPath(db_path).open().map_err(|e| AppError::Internal(e.to_string()))?;
+        let mut created = Vec::with_capacity(questions.len());
+
+        for (i, q) in questions.into_iter().enumerate() {
+            let id = new_id();
+            let options_json = serde_json::to_string(&q.options).unwrap_or_else(|_| "[]".to_string());
+            let explanation = q.explanation.unwrap_or_default();
+
+            execute(
+                &conn,
+                "INSERT INTO assessment_questions (id, assessment_id, ordinal, question_text,
+                         question_type, options, correct_answer, explanation, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                vec![
+                    box_param(id.clone()),
+                    box_param(aid_for_db.clone()),
+                    box_param(i as i32),
+                    box_param(q.question_text.clone()),
+                    box_param(q.question_type.clone()),
+                    box_param(options_json.clone()),
+                    box_param(q.correct_answer.clone()),
+                    box_param(explanation.clone()),
+                    box_param(now.clone()),
+                    box_param(now.clone()),
+                ],
+            )?;
+
+            created.push(AssessmentQuestionResponse {
+                id,
+                assessment_id: aid_for_db.clone(),
+                ordinal: i as i32,
+                question_text: q.question_text,
+                question_type: q.question_type,
+                options: options_json,
+                correct_answer: q.correct_answer,
+                explanation,
+                created_at: now.clone(),
+                updated_at: now.clone(),
+            });
+        }
+        Ok(created)
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+
+    Ok(Json(created))
 }

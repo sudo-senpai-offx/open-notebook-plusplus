@@ -866,6 +866,17 @@
           "404": {"description": "Not found"}
         }
       }
+    },
+    "/api/assessments/{assessment_id}/generate-questions": {
+      "post": {
+        "summary": "Generate questions for an assessment via LLM provider chain",
+        "responses": {
+          "200": {"description": "Questions generated and saved"},
+          "400": {"description": "Assessment has no notebook_id, no sources, or already has questions"},
+          "404": {"description": "Assessment not found"},
+          "503": {"description": "All providers unavailable or invalid question JSON"}
+        }
+      }
     }
   }
 }
