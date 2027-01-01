@@ -106,6 +106,7 @@ mod podcasts;
 mod storytelling;
 mod style;
 mod assessments;
+mod timetable;
 
 /// Build the Axum router with all routes and shared state.
 pub fn build_router(state: AppState) -> Router {
@@ -345,6 +346,19 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/assessment-attempts/{id}/submit",
             post(assessments::submit_attempt),
+        )
+
+        // ── Timetable ──────────────────────────────────────────────────
+        .route("/api/timetable", get(timetable::list_timetable_blocks).post(timetable::create_timetable_block))
+        .route(
+            "/api/timetable/{id}",
+            get(timetable::get_timetable_block)
+                .put(timetable::update_timetable_block)
+                .delete(timetable::delete_timetable_block),
+        )
+        .route(
+            "/api/timetable/burnout-check",
+            get(timetable::burnout_check),
         )
 
         .with_state(state)

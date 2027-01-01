@@ -543,6 +543,28 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         "CREATE INDEX IF NOT EXISTS idx_assessment_attempts_assessment ON assessment_attempts(assessment_id);",
     ).map_err(|e| e.to_string())?;
 
+    // ── Timetable blocks (6a) ──
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS timetable_blocks (
+            id TEXT PRIMARY KEY,
+            notebook_id TEXT,
+            title TEXT NOT NULL,
+            activity_type TEXT NOT NULL DEFAULT 'study',
+            field TEXT,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            is_high_intensity INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_timetable_blocks_notebook_id ON timetable_blocks(notebook_id);",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_timetable_blocks_start_time ON timetable_blocks(start_time);",
+    ).map_err(|e| e.to_string())?;
+
     Ok(())
 }
 

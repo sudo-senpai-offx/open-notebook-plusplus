@@ -6449,3 +6449,153 @@ async fn smoke_attempt_get_missing() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn smoke_timetable_crud() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // POST create
+    let create_res = app.clone().oneshot(
+        Request::builder()
+            .method("POST")
+            .uri("/api/timetable")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "title": "Morning Study",
+                    "activity_type": "study",
+                    "start_time": "2027-01-01T09:00:00",
+                    "end_time": "2027-01-01T10:00:00",
+                    "is_high_intensity": true,
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        create_res.status(),
+        StatusCode::OK,
+        "expected 200, got {:?}",
+        create_res.status()
+    );
+    let create_val = body_json(create_res).await;
+    let bid = create_val["id"].as_str().unwrap().to_string();
+    assert_eq!(create_val["title"], "Morning Study");
+    assert_eq!(create_val["activity_type"], "study");
+    assert_eq!(create_val["is_high_intensity"], true);
+
+    // GET list
+    let list_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri("/api/timetable")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(list_res.status(), StatusCode::OK);
+    let list_val = body_json(list_res).await;
+    let blocks = list_val.as_array().unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0]["id"], bid);
+
+    // GET by id
+    let get_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/timetable/{}", bid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(get_res.status(), StatusCode::OK);
+    let get_val = body_json(get_res).await;
+    assert_eq!(get_val["id"], bid);
+
+    // PUT update
+    let put_res = app.clone().oneshot(
+        Request::builder()
+            .method("PUT")
+            .uri(format!("/api/timetable/{}", bid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "title": "Morning Study Updated",
+                    "is_high_intensity": false,
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(put_res.status(), StatusCode::OK);
+    let put_val = body_json(put_res).await;
+    assert_eq!(put_val["title"], "Morning Study Updated");
+    assert_eq!(put_val["is_high_intensity"], false);
+
+    // Burnout check
+    let burnout_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri("/api/timetable/burnout-check?date=2027-01-01")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(burnout_res.status(), StatusCode::OK);
+    let burnout_val = body_json(burnout_res).await;
+    assert_eq!(burnout_val["date"], "2027-01-01");
+    assert_eq!(burnout_val["over_limit"], false);
+
+    // DELETE
+    let del_res = app.clone().oneshot(
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/timetable/{}", bid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(del_res.status(), StatusCode::OK);
+    let del_val = body_json(del_res).await;
+    assert_eq!(del_val["deleted"], true);
+
+    // GET → 404 after delete
+    let get404_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/timetable/{}", bid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(get404_res.status(), StatusCode::NOT_FOUND);
+
+    // Unauthenticated → 401
+    let unauth_res = app.oneshot(
+        Request::builder()
+            .method("GET")
+            .uri("/api/timetable")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(unauth_res.status(), StatusCode::UNAUTHORIZED);
+}

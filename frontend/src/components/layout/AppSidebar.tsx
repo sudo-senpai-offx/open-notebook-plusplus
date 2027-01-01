@@ -48,6 +48,7 @@ import {
   BookOpen,
   SlidersHorizontal,
   ListChecks,
+  Calendar,
 } from 'lucide-react'
 
 interface NavItem {
@@ -89,6 +90,7 @@ const getNavigation = (t: TFunction, features?: Record<string, boolean> | null):
         { name: t('navigation.storytelling'), href: '/storytelling', icon: BookOpen, iconClass: 'text-teal' },
         { name: t('navigation.styleScorer'), href: '/style-scorer', icon: SlidersHorizontal, iconClass: 'text-teal' },
         { name: t('navigation.assessments'), href: '/assessments', icon: ListChecks, iconClass: 'text-teal' },
+        { name: t('navigation.timetable'), href: '/timetable', icon: Calendar, iconClass: 'text-teal' },
         { name: t('navigation.search'), href: '/search', icon: Search, iconClass: undefined },
       ],
     },

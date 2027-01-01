@@ -282,6 +282,7 @@ export const trTR = {
     "storytelling": "Storytelling",
     "styleScorer": "Style Scorer",
 "assessments": "Assessments",
+"timetable": "Timetable",
   },
   "sites": {
     "listTitle": "Siteler",
@@ -2670,5 +2671,30 @@ export const trTR = {
     "styleScorerDesc": "Style scoring and calibration is planned for a future release.",
     "trainingDesc": "Model training tools are planned for a future release.",
     "socialsDesc": "Social media import and management is planned for a future release."
+  },
+  timetable: {
+    "title": "Timetable",
+    "desc": "Schedule study blocks, flashcard reviews, and assessments. Burnout guardrail warns when high-intensity focus exceeds 6 hours per day.",
+    "addBlock": "Add Block",
+    "editBlock": "Edit Block",
+    "createBlock": "Create Block",
+    "saveChanges": "Save Changes",
+    "cancel": "Cancel",
+    "saving": "Saving…",
+    "blocks": "Blocks",
+    "noBlocks": "No blocks scheduled yet. Create one to get started.",
+    "titlePlaceholder": "Block title",
+    "activityStudy": "Study",
+    "activityFlashcard": "Flashcards",
+    "activityAssessment": "Assessment",
+    "activityBreak": "Break",
+    "highIntensity": "High intensity",
+    "createFailed": "Failed to create block",
+    "updateFailed": "Failed to update block",
+    "deleteFailed": "Failed to delete block",
+    "confirmDelete": "Delete this block?",
+    "burnoutGuardrail": "Burnout Guardrail",
+    "highIntensityToday": "High intensity today",
+    "burnoutWarning": "You've exceeded 6 hours of high-intensity focus today. Consider taking a break.",
   }
 };

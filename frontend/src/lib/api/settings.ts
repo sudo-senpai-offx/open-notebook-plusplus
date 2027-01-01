@@ -456,4 +456,19 @@ export const timetableApi = {
     )
     return response.data
   },
+
+  update: async (id: string, data: Partial<TimetableBlockCreate>) => {
+    const response = await apiClient.put<TimetableBlockResponse>(
+      `/timetable/${id}`,
+      data
+    )
+    return response.data
+  },
+
+  remove: async (id: string) => {
+    const response = await apiClient.delete<{ deleted: boolean }>(
+      `/timetable/${id}`
+    )
+    return response.data
+  },
 }

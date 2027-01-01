@@ -912,6 +912,50 @@
           "404": {"description": "Attempt not found"}
         }
       }
+    },
+    "/api/timetable": {
+      "get": {
+        "summary": "List timetable blocks",
+        "responses": {
+          "200": {"description": "List of timetable blocks"}
+        }
+      },
+      "post": {
+        "summary": "Create a timetable block",
+        "responses": {
+          "200": {"description": "Created timetable block"}
+        }
+      }
+    },
+    "/api/timetable/{id}": {
+      "get": {
+        "summary": "Get a timetable block",
+        "responses": {
+          "200": {"description": "Timetable block"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update a timetable block",
+        "responses": {
+          "200": {"description": "Updated timetable block"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "delete": {
+        "summary": "Delete a timetable block",
+        "responses": {
+          "200": {"description": "Deleted"}
+        }
+      }
+    },
+    "/api/timetable/burnout-check": {
+      "get": {
+        "summary": "Check burnout risk for a date",
+        "responses": {
+          "200": {"description": "Burnout check result"}
+        }
+      }
     }
   }
 }
