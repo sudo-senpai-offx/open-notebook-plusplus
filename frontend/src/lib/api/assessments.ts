@@ -6,6 +6,10 @@ import type {
   UpdateAssessmentRequest,
   CreateAssessmentQuestionRequest,
   UpdateAssessmentQuestionRequest,
+  AssessmentAttempt,
+  AttemptSummary,
+  AnswerSubmission,
+  SubmitAttemptResponse,
 } from '@/lib/types/assessments'
 
 export const assessmentsApi = {
@@ -81,6 +85,37 @@ export const assessmentsApi = {
       `/assessments/${assessmentId}/generate-questions`,
       {},
       { timeout: 120_000 },
+    )
+    return response.data
+  },
+  startAttempt: async (assessmentId: string): Promise<AssessmentAttempt> => {
+    const response = await apiClient.post<AssessmentAttempt>(
+      `/assessments/${assessmentId}/attempts`,
+      {},
+    )
+    return response.data
+  },
+  submitAttempt: async (
+    attemptId: string,
+    answers: AnswerSubmission[],
+  ): Promise<SubmitAttemptResponse> => {
+    const response = await apiClient.post<SubmitAttemptResponse>(
+      `/assessment-attempts/${attemptId}/submit`,
+      { answers },
+    )
+    return response.data
+  },
+  getAttempt: async (attemptId: string): Promise<AssessmentAttempt> => {
+    const response = await apiClient.get<AssessmentAttempt>(
+      `/assessment-attempts/${attemptId}`,
+    )
+    return response.data
+  },
+  listAttempts: async (
+    assessmentId: string,
+  ): Promise<AttemptSummary[]> => {
+    const response = await apiClient.get<AttemptSummary[]>(
+      `/assessments/${assessmentId}/attempts`,
     )
     return response.data
   },

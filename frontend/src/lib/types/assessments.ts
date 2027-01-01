@@ -57,3 +57,53 @@ export interface UpdateAssessmentQuestionRequest {
   correct_answer?: string
   explanation?: string
 }
+
+// ── Attempt types (5b-2 backend) ──────────────────────────────────────
+
+export interface AttemptQuestion {
+  id: string
+  ordinal: number
+  question_text: string
+  question_type: string
+  options: string
+}
+
+export interface AttemptResult {
+  question_id: string
+  question_text: string
+  user_answer: string
+  correct_answer: string
+  is_correct: boolean
+  explanation: string
+}
+
+export interface AssessmentAttempt {
+  id: string
+  assessment_id: string
+  started_at: string
+  submitted_at: string | null
+  score: number | null
+  total_questions: number
+  questions: AttemptQuestion[] | null
+  results: AttemptResult[] | null
+}
+
+export interface AttemptSummary {
+  id: string
+  started_at: string
+  submitted_at: string | null
+  score: number | null
+  total_questions: number
+}
+
+export interface AnswerSubmission {
+  question_id: string
+  user_answer: string
+}
+
+export interface SubmitAttemptResponse {
+  score: number
+  total_questions: number
+  correct_count: number
+  results: AttemptResult[]
+}

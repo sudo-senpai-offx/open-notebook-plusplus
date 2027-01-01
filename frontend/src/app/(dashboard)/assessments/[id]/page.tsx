@@ -1,14 +1,19 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { Badge } from '@/components/ui/badge'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { assessmentsApi } from '@/lib/api/assessments'
-import type { Assessment, AssessmentQuestion } from '@/lib/types/assessments'
+import type {
+  Assessment,
+  AssessmentQuestion,
+  AttemptSummary,
+} from '@/lib/types/assessments'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { Plus } from 'lucide-react'
 import { toast } from 'sonner'
@@ -25,10 +30,12 @@ function parseOptions(raw: string): string[] {
 export default function AssessmentDetailPage() {
   const { t } = useTranslation()
   const params = useParams<{ id: string }>()
+  const router = useRouter()
   const aid = params.id
 
   const [assessment, setAssessment] = useState<Assessment | null>(null)
   const [questions, setQuestions] = useState<AssessmentQuestion[]>([])
+  const [attempts, setAttempts] = useState<AttemptSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [generating, setGenerating] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -37,15 +44,18 @@ export default function AssessmentDetailPage() {
   const fetchAll = useCallback(async () => {
     setLoading(true)
     try {
-      const [a, qs] = await Promise.all([
+      const [a, qs, atts] = await Promise.all([
         assessmentsApi.get(aid),
         assessmentsApi.listQuestions(aid),
+        assessmentsApi.listAttempts(aid),
       ])
       setAssessment(a)
       setQuestions(qs)
+      setAttempts(atts)
     } catch {
       setAssessment(null)
       setQuestions([])
+      setAttempts([])
     } finally {
       setLoading(false)
     }
@@ -68,6 +78,16 @@ export default function AssessmentDetailPage() {
       setGenerating(false)
     }
   }, [aid, fetchAll, t])
+
+  const handleStartAttempt = useCallback(async () => {
+    try {
+      // Clear any stored attempt so /take starts fresh
+      try {
+        localStorage.removeItem(`onpp_assessment_${aid}_attempt`)
+      } catch {}
+      router.push(`/assessments/${aid}/take`)
+    } catch {}
+  }, [aid, router])
 
   if (loading) {
     return (
@@ -93,19 +113,29 @@ export default function AssessmentDetailPage() {
     <AppShell>
       <div className="flex-1">
         <div className="p-6 space-y-6">
-          <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight">
-              {assessment.title}
-            </h1>
-            {assessment.description && (
-              <p className="text-muted-foreground mt-1">
-                {assessment.description}
-              </p>
-            )}
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h1 className="font-display text-2xl font-bold tracking-tight">
+                {assessment.title}
+              </h1>
+              {assessment.description && (
+                <p className="text-muted-foreground mt-1">
+                  {assessment.description}
+                </p>
+              )}
+            </div>
+            <Button
+              onClick={handleStartAttempt}
+              disabled={questions.length === 0}
+              title={
+                questions.length === 0
+                  ? t('assessment.noQuestions')
+                  : undefined
+              }
+            >
+              {t('assessment.startAttempt')}
+            </Button>
           </div>
-
-          {/* Questions section */}
-          <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold">
                 {t('assessment.questions')} ({questions.length})
@@ -174,6 +204,71 @@ export default function AssessmentDetailPage() {
               </div>
             )}
           </div>
+
+          {/* Attempt history */}
+          <div className="space-y-4">
+            <h2 className="text-lg font-semibold">
+              {t('assessment.attemptHistory')} ({attempts.length})
+            </h2>
+            {attempts.length === 0 ? (
+              <Card>
+                <CardContent className="pt-6">
+                  <p className="text-muted-foreground text-center">
+                    {t('assessment.noAttempts')}
+                  </p>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="space-y-2">
+                {attempts.map((att) => (
+                  <Card
+                    key={att.id}
+                    className="cursor-pointer hover:border-primary"
+                    onClick={() =>
+                      router.push(`/assessments/${aid}/take?attempt=${att.id}`)
+                    }
+                  >
+                    <CardContent className="pt-4 flex items-center justify-between">
+                      <div>
+                        <p className="text-sm font-medium">
+                          {att.submitted_at
+                            ? t('assessment.submittedAt', {
+                                date: new Date(
+                                  att.submitted_at,
+                                ).toLocaleString(),
+                              })
+                            : t('assessment.inProgress')}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {t('assessment.startedAt', {
+                            date: new Date(
+                              att.started_at,
+                            ).toLocaleString(),
+                          })}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        {att.score !== null ? (
+                          <p className="text-lg font-bold">
+                            {Math.round(att.score * 100)}%
+                          </p>
+                        ) : (
+                          <Badge variant="outline">
+                            {t('assessment.inProgress')}
+                          </Badge>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="space-y-4">
+            <h2 className="text-lg font-semibold">
+              {t('assessment.questions')} ({questions.length})
+            </h2>
+      </div>
         </div>
       </div>
     </AppShell>
