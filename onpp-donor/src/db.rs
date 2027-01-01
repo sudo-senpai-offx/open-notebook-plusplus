@@ -489,6 +489,43 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         "CREATE INDEX IF NOT EXISTS idx_style_scores_created_at ON style_scores(created_at DESC);",
     ).map_err(|e| e.to_string())?;
 
+    // ── Assessments (5a) ──
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS assessments (
+            id TEXT PRIMARY KEY,
+            notebook_id TEXT,
+            title TEXT NOT NULL,
+            description TEXT DEFAULT '',
+            assessment_type TEXT NOT NULL DEFAULT 'multiple_choice',
+            num_questions INTEGER DEFAULT 10,
+            time_limit_seconds INTEGER,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_assessments_notebook_id ON assessments(notebook_id);",
+    ).map_err(|e| e.to_string())?;
+
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS assessment_questions (
+            id TEXT PRIMARY KEY,
+            assessment_id TEXT NOT NULL,
+            ordinal INTEGER NOT NULL DEFAULT 0,
+            question_text TEXT NOT NULL,
+            question_type TEXT NOT NULL DEFAULT 'multiple_choice',
+            options TEXT DEFAULT '[]',
+            correct_answer TEXT NOT NULL,
+            explanation TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (assessment_id) REFERENCES assessments(id) ON DELETE CASCADE
+        );",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_assessment_questions_assessment ON assessment_questions(assessment_id);",
+    ).map_err(|e| e.to_string())?;
+
     Ok(())
 }
 
@@ -827,6 +864,33 @@ pub struct StyleScore {
     pub breakdown: String,
     pub reasoning: String,
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Assessment {
+    pub id: String,
+    pub notebook_id: Option<String>,
+    pub title: String,
+    pub description: String,
+    pub assessment_type: String,
+    pub num_questions: i32,
+    pub time_limit_seconds: Option<i32>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssessmentQuestion {
+    pub id: String,
+    pub assessment_id: String,
+    pub ordinal: i32,
+    pub question_text: String,
+    pub question_type: String,
+    pub options: String,
+    pub correct_answer: String,
+    pub explanation: String,
+    pub created_at: String,
+    pub updated_at: String,
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────

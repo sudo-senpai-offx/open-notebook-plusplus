@@ -105,6 +105,7 @@ mod pseudomedusa_gateway;
 mod podcasts;
 mod storytelling;
 mod style;
+mod assessments;
 
 /// Build the Axum router with all routes and shared state.
 pub fn build_router(state: AppState) -> Router {
@@ -312,6 +313,23 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/style/scores", get(style::list_scores))
         .route("/api/style/scores/{id}", delete(style::delete_score))
         .route("/api/style/score", post(style::score_content))
+        .route("/api/assessments", get(assessments::list_assessments).post(assessments::create_assessment))
+        .route(
+            "/api/assessments/{id}",
+            get(assessments::get_assessment)
+                .put(assessments::update_assessment)
+                .delete(assessments::delete_assessment),
+        )
+        .route(
+            "/api/assessments/{assessment_id}/questions",
+            get(assessments::list_questions).post(assessments::create_question),
+        )
+        .route(
+            "/api/assessment-questions/{id}",
+            get(assessments::get_question)
+                .put(assessments::update_question)
+                .delete(assessments::delete_question),
+        )
 
         .with_state(state)
 }

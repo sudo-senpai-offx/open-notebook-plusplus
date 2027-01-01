@@ -4871,3 +4871,452 @@ async fn smoke_style_score_llm_percentage() {
     let combined = scored["combined_score"].as_f64().unwrap();
     assert!(combined >= 0.0 && combined <= 1.0);
 }
+
+// ── Smoke tests for assessments (5a) ──────────────────────────────────
+
+#[tokio::test]
+async fn smoke_assessment_crud() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // Auth required — no token → 401
+    let noauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/assessments")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(noauth.status(), StatusCode::UNAUTHORIZED);
+
+    // Create assessment
+    let created = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "title": "Chapter 1 Quiz",
+                                "description": "Mock exam for chapter 1",
+                                "assessment_type": "multiple_choice",
+                                "num_questions": 10,
+                                "time_limit_seconds": 300
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(created["title"], "Chapter 1 Quiz");
+    assert_eq!(created["description"], "Mock exam for chapter 1");
+    assert_eq!(created["assessment_type"], "multiple_choice");
+    assert_eq!(created["num_questions"], 10);
+    assert_eq!(created["time_limit_seconds"], 300);
+    let aid = created["id"].as_str().unwrap().to_string();
+    assert!(!aid.is_empty());
+
+    // List assessments → should contain our assessment
+    let list = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let arr = list.as_array().unwrap();
+    assert!(arr.iter().any(|a| a["id"] == aid));
+
+    // Get single assessment
+    let got = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/assessments/{}", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(got["id"], aid);
+    assert_eq!(got["title"], "Chapter 1 Quiz");
+
+    // Update assessment
+    let updated = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(format!("/api/assessments/{}", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "title": "Chapter 1 Quiz Revised",
+                                "num_questions": 15
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(updated["title"], "Chapter 1 Quiz Revised");
+    assert_eq!(updated["num_questions"], 15);
+    // description preserved
+    assert_eq!(updated["description"], "Mock exam for chapter 1");
+
+    // Empty title → 400
+    let bad = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri(format!("/api/assessments/{}", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": ""}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+
+    // Delete assessment
+    let del = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/assessments/{}", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del.status(), StatusCode::OK);
+
+    // Get deleted → 404
+    let got404 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/assessments/{}", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(got404.status(), StatusCode::NOT_FOUND);
+
+    // DELETE again → 404
+    let del404 = app
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/assessments/{}", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del404.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn smoke_assessment_question_crud() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // Create assessment first
+    let aid = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "title": "Test Assessment",
+                                "assessment_type": "mixed",
+                                "num_questions": 5
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+
+    // Create question
+    let qid = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessments/{}/questions", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "question_text": "What is 2+2?",
+                                "question_type": "multiple_choice",
+                                "options": ["3", "4", "5"],
+                                "correct_answer": "4",
+                                "explanation": "2+2 equals 4"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+
+    // List questions → should contain our question
+    let list = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/assessments/{}/questions", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let arr = list.as_array().unwrap();
+    assert_eq!(arr.len(), 1);
+    assert_eq!(arr[0]["question_text"], "What is 2+2?");
+    assert_eq!(arr[0]["correct_answer"], "4");
+
+    // Get single question
+    let got = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/assessment-questions/{}", qid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(got["id"], qid);
+    assert_eq!(got["question_type"], "multiple_choice");
+
+    // Update question
+    let updated = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(format!("/api/assessment-questions/{}", qid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "question_text": "What is 3+3?",
+                                "correct_answer": "6"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(updated["question_text"], "What is 3+3?");
+    assert_eq!(updated["correct_answer"], "6");
+    // question_type preserved
+    assert_eq!(updated["question_type"], "multiple_choice");
+
+    // Empty question text → 400
+    let bad = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri(format!("/api/assessment-questions/{}", qid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"question_text": ""}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+
+    // Delete question
+    let del = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/assessment-questions/{}", qid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del.status(), StatusCode::OK);
+
+    // Get deleted → 404
+    let got404 = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/assessment-questions/{}", qid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(got404.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn smoke_assessment_cascade_delete() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // Create assessment with a question
+    let aid = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "title": "To Be Deleted",
+                                "assessment_type": "multiple_choice"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await["id"]
+    .as_str()
+    .unwrap()
+    .to_string();
+
+    // Add a question
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/assessments/{}/questions", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "question_text": "Test question",
+                            "options": ["A", "B"],
+                            "correct_answer": "A"
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    // Delete assessment → should cascade to questions
+    let del = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/assessments/{}", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del.status(), StatusCode::OK);
+
+    // Questions list → empty (cascaded)
+    let list = body_json(
+        app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/assessments/{}/questions", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(list.as_array().unwrap().len(), 0);
+}

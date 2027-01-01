@@ -788,6 +788,84 @@
           "503": {"description": "All providers unavailable or invalid LLM response"}
         }
       }
+    },
+    "/api/assessments": {
+      "get": {
+        "summary": "List assessments (?notebook_id=)",
+        "responses": {
+          "200": {"description": "List of assessments"}
+        }
+      },
+      "post": {
+        "summary": "Create an assessment",
+        "responses": {
+          "200": {"description": "Created"},
+          "400": {"description": "Validation error"}
+        }
+      }
+    },
+    "/api/assessments/{id}": {
+      "get": {
+        "summary": "Get an assessment",
+        "responses": {
+          "200": {"description": "Assessment"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update an assessment",
+        "responses": {
+          "200": {"description": "Updated"},
+          "400": {"description": "Validation error"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "delete": {
+        "summary": "Delete an assessment (cascades to questions)",
+        "responses": {
+          "200": {"description": "Deleted"},
+          "404": {"description": "Not found"}
+        }
+      }
+    },
+    "/api/assessments/{assessment_id}/questions": {
+      "get": {
+        "summary": "List questions for an assessment",
+        "responses": {
+          "200": {"description": "List of questions"}
+        }
+      },
+      "post": {
+        "summary": "Add a question to an assessment",
+        "responses": {
+          "200": {"description": "Created"},
+          "400": {"description": "Validation error"}
+        }
+      }
+    },
+    "/api/assessment-questions/{id}": {
+      "get": {
+        "summary": "Get a question",
+        "responses": {
+          "200": {"description": "Question"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "put": {
+        "summary": "Update a question",
+        "responses": {
+          "200": {"description": "Updated"},
+          "400": {"description": "Validation error"},
+          "404": {"description": "Not found"}
+        }
+      },
+      "delete": {
+        "summary": "Delete a question",
+        "responses": {
+          "200": {"description": "Deleted"},
+          "404": {"description": "Not found"}
+        }
+      }
     }
   }
 }
