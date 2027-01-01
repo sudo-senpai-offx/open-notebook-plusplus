@@ -49,6 +49,7 @@ import {
   SlidersHorizontal,
   ListChecks,
   Calendar,
+  Sparkles,
 } from 'lucide-react'
 
 interface NavItem {
@@ -65,9 +66,8 @@ interface NavSection {
   items: NavItem[]
 }
 
-const EXPERIMENTAL_NAV_ITEMS: Record<string, 'courses' | 'training'> = {
+const EXPERIMENTAL_NAV_ITEMS: Record<string, 'courses'> = {
   '/courses': 'courses',
-  '/training': 'training',
 }
 
 const getNavigation = (t: TFunction, features?: Record<string, boolean> | null): NavSection[] => {
@@ -91,6 +91,7 @@ const getNavigation = (t: TFunction, features?: Record<string, boolean> | null):
         { name: t('navigation.styleScorer'), href: '/style-scorer', icon: SlidersHorizontal, iconClass: 'text-teal' },
         { name: t('navigation.assessments'), href: '/assessments', icon: ListChecks, iconClass: 'text-teal' },
         { name: t('navigation.timetable'), href: '/timetable', icon: Calendar, iconClass: 'text-teal' },
+        { name: t('navigation.training'), href: '/training', icon: Sparkles, iconClass: 'text-teal' },
         { name: t('navigation.search'), href: '/search', icon: Search, iconClass: undefined },
       ],
     },

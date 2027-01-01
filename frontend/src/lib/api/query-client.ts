@@ -77,4 +77,6 @@ export const QUERY_KEYS = {
     assessmentId,
     'questions',
   ] as const,
+  trainingRuns: ['training', 'runs'] as const,
+  trainingFormats: ['training', 'formats'] as const,
 }
