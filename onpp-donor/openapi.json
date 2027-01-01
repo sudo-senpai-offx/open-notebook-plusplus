@@ -877,6 +877,41 @@
           "503": {"description": "All providers unavailable or invalid question JSON"}
         }
       }
+    },
+    "/api/assessments/{assessment_id}/attempts": {
+      "get": {
+        "summary": "List attempts for an assessment",
+        "responses": {
+          "200": {"description": "List of attempts"}
+        }
+      },
+      "post": {
+        "summary": "Start a new attempt (returns questions without correct answers)",
+        "responses": {
+          "200": {"description": "Attempt with questions"},
+          "400": {"description": "Assessment has no questions"},
+          "404": {"description": "Assessment not found"}
+        }
+      }
+    },
+    "/api/assessment-attempts/{id}": {
+      "get": {
+        "summary": "Get attempt (questions if in progress, results if submitted)",
+        "responses": {
+          "200": {"description": "Attempt"},
+          "404": {"description": "Not found"}
+        }
+      }
+    },
+    "/api/assessment-attempts/{id}/submit": {
+      "post": {
+        "summary": "Submit answers for grading",
+        "responses": {
+          "200": {"description": "Score + per-question results"},
+          "400": {"description": "Already submitted"},
+          "404": {"description": "Attempt not found"}
+        }
+      }
     }
   }
 }

@@ -334,6 +334,18 @@ pub fn build_router(state: AppState) -> Router {
             "/api/assessments/{assessment_id}/generate-questions",
             post(assessments::generate_questions),
         )
+        .route(
+            "/api/assessments/{assessment_id}/attempts",
+            get(assessments::list_attempts).post(assessments::start_attempt),
+        )
+        .route(
+            "/api/assessment-attempts/{id}",
+            get(assessments::get_attempt),
+        )
+        .route(
+            "/api/assessment-attempts/{id}/submit",
+            post(assessments::submit_attempt),
+        )
 
         .with_state(state)
 }

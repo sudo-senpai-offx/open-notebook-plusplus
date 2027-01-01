@@ -526,6 +526,23 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         "CREATE INDEX IF NOT EXISTS idx_assessment_questions_assessment ON assessment_questions(assessment_id);",
     ).map_err(|e| e.to_string())?;
 
+    // ── Assessment attempts (5b-2) ──
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS assessment_attempts (
+            id TEXT PRIMARY KEY,
+            assessment_id TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            submitted_at TEXT,
+            score REAL,
+            total_questions INTEGER NOT NULL,
+            answers_json TEXT DEFAULT '[]',
+            FOREIGN KEY (assessment_id) REFERENCES assessments(id) ON DELETE CASCADE
+        );",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_assessment_attempts_assessment ON assessment_attempts(assessment_id);",
+    ).map_err(|e| e.to_string())?;
+
     Ok(())
 }
 

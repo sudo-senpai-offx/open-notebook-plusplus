@@ -14,6 +14,7 @@ use crate::db::{box_param, execute, new_id, now_iso, query_map, query_row, DbPat
 use crate::state::AppState;
 use crate::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 // ── Assessment request/response types ──────────────────────────────────
@@ -934,4 +935,387 @@ pub async fn generate_questions(
     .map_err(|e| AppError::Internal(e.to_string()))??;
 
     Ok(Json(created))
+}
+
+// ── Assessment attempts (5b-2) ─────────────────────────────────────────
+
+#[derive(Serialize)]
+pub struct AttemptQuestionResponse {
+    pub id: String,
+    pub ordinal: i32,
+    pub question_text: String,
+    pub question_type: String,
+    pub options: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct AttemptResultResponse {
+    pub question_id: String,
+    pub question_text: String,
+    pub user_answer: String,
+    pub correct_answer: String,
+    pub is_correct: bool,
+    pub explanation: String,
+}
+
+#[derive(Serialize)]
+pub struct AssessmentAttemptResponse {
+    pub id: String,
+    pub assessment_id: String,
+    pub started_at: String,
+    pub submitted_at: Option<String>,
+    pub score: Option<f64>,
+    pub total_questions: i32,
+    pub questions: Option<Vec<AttemptQuestionResponse>>,
+    pub results: Option<Vec<AttemptResultResponse>>,
+}
+
+#[derive(Serialize)]
+pub struct AttemptSummaryResponse {
+    pub id: String,
+    pub started_at: String,
+    pub submitted_at: Option<String>,
+    pub score: Option<f64>,
+    pub total_questions: i32,
+}
+
+#[derive(Deserialize)]
+pub struct SubmitAttemptRequest {
+    pub answers: Vec<AnswerSubmission>,
+}
+
+#[derive(Deserialize)]
+pub struct AnswerSubmission {
+    pub question_id: String,
+    pub user_answer: String,
+}
+
+#[derive(Serialize)]
+pub struct SubmitAttemptResponse {
+    pub score: f64,
+    pub total_questions: i32,
+    pub correct_count: i32,
+    pub results: Vec<AttemptResultResponse>,
+}
+
+/// POST /api/assessments/{assessment_id}/attempts — start a new attempt
+pub async fn start_attempt(
+    State(state): State<AppState>,
+    Path(assessment_id): Path<String>,
+) -> AppResult<Json<AssessmentAttemptResponse>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(
+        move || -> Result<AssessmentAttemptResponse, AppError> {
+            let conn = DbPath(db_path)
+                .open()
+                .map_err(|e| AppError::Internal(e.to_string()))?;
+
+            let exists: Option<i32> = query_row(
+                &conn,
+                "SELECT 1 FROM assessments WHERE id = ?1",
+                vec![box_param(assessment_id.clone())],
+                |row| row.get::<_, i32>(0).map_err(|e| e.to_string()),
+            )
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+            if exists.is_none() {
+                return Err(AppError::NotFound("Assessment not found".to_string()));
+            }
+
+            let questions: Vec<AttemptQuestionResponse> = query_map(
+                &conn,
+                "SELECT id, ordinal, question_text, question_type, options
+                 FROM assessment_questions WHERE assessment_id = ?1 ORDER BY ordinal ASC",
+                vec![box_param(assessment_id.clone())],
+                |row| {
+                    Ok(AttemptQuestionResponse {
+                        id: row.get(0).map_err(|e| e.to_string())?,
+                        ordinal: row.get(1).map_err(|e| e.to_string())?,
+                        question_text: row.get(2).map_err(|e| e.to_string())?,
+                        question_type: row.get(3).map_err(|e| e.to_string())?,
+                        options: row.get(4).map_err(|e| e.to_string())?,
+                    })
+                },
+            )
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+
+            if questions.is_empty() {
+                return Err(AppError::BadRequest(
+                    "Assessment has no questions — generate or add questions first".to_string(),
+                ));
+            }
+
+            let attempt_id = new_id();
+            let now = now_iso();
+            let total = questions.len() as i32;
+
+            execute(
+                &conn,
+                "INSERT INTO assessment_attempts (id, assessment_id, started_at, total_questions, answers_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                vec![
+                    box_param(attempt_id.clone()),
+                    box_param(assessment_id.clone()),
+                    box_param(now.clone()),
+                    box_param(total),
+                    box_param("[]".to_string()),
+                ],
+            )
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+
+            Ok(AssessmentAttemptResponse {
+                id: attempt_id,
+                assessment_id,
+                started_at: now,
+                submitted_at: None,
+                score: None,
+                total_questions: total,
+                questions: Some(questions),
+                results: None,
+            })
+        },
+    )
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+    Ok(Json(result))
+}
+
+/// POST /api/assessment-attempts/{id}/submit — grade and finalize
+pub async fn submit_attempt(
+    State(state): State<AppState>,
+    Path(attempt_id): Path<String>,
+    Json(request): Json<SubmitAttemptRequest>,
+) -> AppResult<Json<SubmitAttemptResponse>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(
+        move || -> Result<SubmitAttemptResponse, AppError> {
+            let conn = DbPath(db_path)
+                .open()
+                .map_err(|e| AppError::Internal(e.to_string()))?;
+
+            let attempt_row: Option<(String, Option<String>, i32)> = query_row(
+                &conn,
+                "SELECT assessment_id, submitted_at, total_questions
+                 FROM assessment_attempts WHERE id = ?1",
+                vec![box_param(attempt_id.clone())],
+                |row| {
+                    Ok((
+                        row.get(0).map_err(|e| e.to_string())?,
+                        row.get::<_, Option<String>>(1).unwrap_or(None),
+                        row.get(2).map_err(|e| e.to_string())?,
+                    ))
+                },
+            )
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+
+            let (assessment_id, submitted_at, total_questions) = attempt_row
+                .ok_or_else(|| AppError::NotFound("Attempt not found".to_string()))?;
+
+            if submitted_at.is_some() {
+                return Err(AppError::BadRequest("Attempt already submitted".to_string()));
+            }
+
+            let questions: Vec<(String, String, String, String)> = query_map(
+                &conn,
+                "SELECT id, question_text, correct_answer, explanation
+                 FROM assessment_questions WHERE assessment_id = ?1
+                 ORDER BY ordinal ASC LIMIT ?2",
+                vec![box_param(assessment_id.clone()), box_param(total_questions)],
+                |row| {
+                    Ok((
+                        row.get(0).map_err(|e| e.to_string())?,
+                        row.get(1).map_err(|e| e.to_string())?,
+                        row.get(2).map_err(|e| e.to_string())?,
+                        row.get(3).map_err(|e| e.to_string())?,
+                    ))
+                },
+            )
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+
+            let mut submitted: HashMap<String, String> = HashMap::new();
+            for a in &request.answers {
+                submitted.insert(a.question_id.clone(), a.user_answer.clone());
+            }
+
+            let mut results: Vec<AttemptResultResponse> = Vec::with_capacity(questions.len());
+            let mut correct_count: i32 = 0;
+
+            for (qid, qtext, correct, explanation) in questions {
+                let user_answer = submitted.get(&qid).cloned().unwrap_or_default();
+                let is_correct = !user_answer.trim().is_empty()
+                    && user_answer.trim().eq_ignore_ascii_case(correct.trim());
+                if is_correct {
+                    correct_count += 1;
+                }
+                results.push(AttemptResultResponse {
+                    question_id: qid,
+                    question_text: qtext,
+                    user_answer,
+                    correct_answer: correct,
+                    is_correct,
+                    explanation,
+                });
+            }
+
+            let score = if total_questions > 0 {
+                correct_count as f64 / total_questions as f64
+            } else {
+                0.0
+            };
+
+            let now = now_iso();
+            let answers_json =
+                serde_json::to_string(&results).unwrap_or_else(|_| "[]".to_string());
+
+            execute(
+                &conn,
+                "UPDATE assessment_attempts
+                 SET submitted_at = ?1, score = ?2, answers_json = ?3
+                 WHERE id = ?4",
+                vec![
+                    box_param(now.clone()),
+                    box_param(score),
+                    box_param(answers_json),
+                    box_param(attempt_id.clone()),
+                ],
+            )
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+
+            Ok(SubmitAttemptResponse {
+                score,
+                total_questions,
+                correct_count,
+                results,
+            })
+        },
+    )
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+    Ok(Json(result))
+}
+
+/// GET /api/assessment-attempts/{id} — get attempt (questions while in progress, results once submitted)
+pub async fn get_attempt(
+    State(state): State<AppState>,
+    Path(attempt_id): Path<String>,
+) -> AppResult<Json<AssessmentAttemptResponse>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(
+        move || -> Result<AssessmentAttemptResponse, AppError> {
+            let conn = DbPath(db_path)
+                .open()
+                .map_err(|e| AppError::Internal(e.to_string()))?;
+
+            let attempt_row: Option<(
+                String,
+                String,
+                String,
+                Option<String>,
+                Option<f64>,
+                i32,
+                String,
+            )> = query_row(
+                &conn,
+                "SELECT id, assessment_id, started_at, submitted_at, score, total_questions, answers_json
+                 FROM assessment_attempts WHERE id = ?1",
+                vec![box_param(attempt_id.clone())],
+                |row| {
+                    Ok((
+                        row.get(0).map_err(|e| e.to_string())?,
+                        row.get(1).map_err(|e| e.to_string())?,
+                        row.get(2).map_err(|e| e.to_string())?,
+                        row.get::<_, Option<String>>(3).unwrap_or(None),
+                        row.get::<_, Option<f64>>(4).unwrap_or(None),
+                        row.get(5).map_err(|e| e.to_string())?,
+                        row.get(6).map_err(|e| e.to_string())?,
+                    ))
+                },
+            )
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+
+            let (id, assessment_id, started_at, submitted_at, score, total_questions, answers_json) =
+                attempt_row.ok_or_else(|| AppError::NotFound("Attempt not found".to_string()))?;
+
+            if submitted_at.is_some() {
+                let results: Vec<AttemptResultResponse> =
+                    serde_json::from_str(&answers_json).unwrap_or_default();
+                Ok(AssessmentAttemptResponse {
+                    id,
+                    assessment_id,
+                    started_at,
+                    submitted_at,
+                    score,
+                    total_questions,
+                    questions: None,
+                    results: Some(results),
+                })
+            } else {
+                let questions: Vec<AttemptQuestionResponse> = query_map(
+                    &conn,
+                    "SELECT id, ordinal, question_text, question_type, options
+                     FROM assessment_questions WHERE assessment_id = ?1
+                     ORDER BY ordinal ASC LIMIT ?2",
+                    vec![box_param(assessment_id.clone()), box_param(total_questions)],
+                    |row| {
+                        Ok(AttemptQuestionResponse {
+                            id: row.get(0).map_err(|e| e.to_string())?,
+                            ordinal: row.get(1).map_err(|e| e.to_string())?,
+                            question_text: row.get(2).map_err(|e| e.to_string())?,
+                            question_type: row.get(3).map_err(|e| e.to_string())?,
+                            options: row.get(4).map_err(|e| e.to_string())?,
+                        })
+                    },
+                )
+                .map_err(|e| AppError::Internal(e.to_string()))?;
+                Ok(AssessmentAttemptResponse {
+                    id,
+                    assessment_id,
+                    started_at,
+                    submitted_at,
+                    score,
+                    total_questions,
+                    questions: Some(questions),
+                    results: None,
+                })
+            }
+        },
+    )
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+    Ok(Json(result))
+}
+
+/// GET /api/assessments/{assessment_id}/attempts — list attempts for an assessment
+pub async fn list_attempts(
+    State(state): State<AppState>,
+    Path(assessment_id): Path<String>,
+) -> AppResult<Json<Vec<AttemptSummaryResponse>>> {
+    let db_path = state.db_path.0.clone();
+    let result = tokio::task::spawn_blocking(
+        move || -> Result<Vec<AttemptSummaryResponse>, AppError> {
+            let conn = DbPath(db_path)
+                .open()
+                .map_err(|e| AppError::Internal(e.to_string()))?;
+            let attempts: Vec<AttemptSummaryResponse> = query_map(
+                &conn,
+                "SELECT id, started_at, submitted_at, score, total_questions
+                 FROM assessment_attempts WHERE assessment_id = ?1
+                 ORDER BY started_at DESC",
+                vec![box_param(assessment_id.clone())],
+                |row| {
+                    Ok(AttemptSummaryResponse {
+                        id: row.get(0).map_err(|e| e.to_string())?,
+                        started_at: row.get(1).map_err(|e| e.to_string())?,
+                        submitted_at: row.get::<_, Option<String>>(2).unwrap_or(None),
+                        score: row.get::<_, Option<f64>>(3).unwrap_or(None),
+                        total_questions: row.get(4).map_err(|e| e.to_string())?,
+                    })
+                },
+            )
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+            Ok(attempts)
+        },
+    )
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+    Ok(Json(result))
 }

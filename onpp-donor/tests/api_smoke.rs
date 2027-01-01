@@ -5851,3 +5851,601 @@ async fn smoke_generate_questions_no_providers() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
+
+// ── Smoke tests for assessment attempts (5b-2) ─────────────────────────
+
+#[tokio::test]
+async fn smoke_attempt_lifecycle() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    let assess = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"title": "Quiz"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let aid = assess["id"].as_str().unwrap().to_string();
+
+    let q1 = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessments/{}/questions", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "ordinal": 0,
+                                "question_text": "Q1",
+                                "question_type": "multiple_choice",
+                                "options": ["a", "b", "c", "d"],
+                                "correct_answer": "a",
+                                "explanation": "because A"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let q1_id = q1["id"].as_str().unwrap().to_string();
+
+    let q2 = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessments/{}/questions", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "ordinal": 1,
+                                "question_text": "Q2",
+                                "question_type": "true_false",
+                                "options": ["true", "false"],
+                                "correct_answer": "true",
+                                "explanation": "yes"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let q2_id = q2["id"].as_str().unwrap().to_string();
+
+    let start = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessments/{}/attempts", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let attempt_id = start["id"].as_str().unwrap().to_string();
+    assert_eq!(start["total_questions"], 2);
+    assert!(start["submitted_at"].is_null());
+    assert!(start["score"].is_null());
+
+    let questions = start["questions"].as_array().unwrap();
+    assert_eq!(questions.len(), 2);
+    assert!(questions[0].get("correct_answer").is_none(), "correct_answer must be hidden");
+    assert!(questions[0].get("explanation").is_none(), "explanation must be hidden");
+
+    let submit = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessment-attempts/{}/submit", attempt_id))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "answers": [
+                                    {"question_id": q1_id, "user_answer": "a"},
+                                    {"question_id": q2_id, "user_answer": "True"}
+                                ]
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(submit["score"], 1.0);
+    assert_eq!(submit["correct_count"], 2);
+    assert_eq!(submit["total_questions"], 2);
+
+    let get = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/assessment-attempts/{}", attempt_id))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(get["questions"].is_null());
+    let results = get["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0]["correct_answer"], "a");
+    assert_eq!(results[0]["is_correct"], true);
+    assert_eq!(results[0]["explanation"], "because A");
+
+    let list = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/assessments/{}/attempts", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["score"], 1.0);
+
+    let resubmit = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/assessment-attempts/{}/submit", attempt_id))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"answers": []}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resubmit.status(), StatusCode::BAD_REQUEST);
+
+    let noauth = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/assessment-attempts/{}", attempt_id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(noauth.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn smoke_attempt_start_missing_assessment() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/assessments/does-not-exist/attempts")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn smoke_attempt_start_no_questions() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+    let assess = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"title": "Empty"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let aid = assess["id"].as_str().unwrap().to_string();
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/assessments/{}/attempts", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn smoke_attempt_submit_partial() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    let assess = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"title": "Quiz"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let aid = assess["id"].as_str().unwrap().to_string();
+
+    let q1 = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessments/{}/questions", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "ordinal": 0,
+                                "question_text": "Q1",
+                                "question_type": "multiple_choice",
+                                "options": ["a", "b"],
+                                "correct_answer": "a"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let q1_id = q1["id"].as_str().unwrap().to_string();
+
+    let q2 = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessments/{}/questions", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "ordinal": 1,
+                                "question_text": "Q2",
+                                "question_type": "multiple_choice",
+                                "options": ["a", "b"],
+                                "correct_answer": "b"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let q2_id = q2["id"].as_str().unwrap().to_string();
+
+    let attempt = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessments/{}/attempts", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let attempt_id = attempt["id"].as_str().unwrap().to_string();
+
+    let submit = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessment-attempts/{}/submit", attempt_id))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "answers": [
+                                    {"question_id": q1_id, "user_answer": "a"},
+                                    {"question_id": q2_id, "user_answer": "a"}
+                                ]
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(submit["score"], 0.5);
+    assert_eq!(submit["correct_count"], 1);
+    let results = submit["results"].as_array().unwrap();
+    assert_eq!(results[0]["is_correct"], true);
+    assert_eq!(results[1]["is_correct"], false);
+    assert_eq!(results[1]["user_answer"], "a");
+    assert_eq!(results[1]["correct_answer"], "b");
+}
+
+#[tokio::test]
+async fn smoke_attempt_submit_skips_unanswered() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    let assess = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"title": "Quiz"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let aid = assess["id"].as_str().unwrap().to_string();
+
+    let q1 = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessments/{}/questions", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({
+                                "ordinal": 0,
+                                "question_text": "Q1",
+                                "question_type": "multiple_choice",
+                                "options": ["a", "b"],
+                                "correct_answer": "a"
+                            })
+                            .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let q1_id = q1["id"].as_str().unwrap().to_string();
+
+    let attempt = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessments/{}/attempts", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let attempt_id = attempt["id"].as_str().unwrap().to_string();
+
+    let submit = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessment-attempts/{}/submit", attempt_id))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"answers": []}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(submit["score"], 0.0);
+    assert_eq!(submit["correct_count"], 0);
+    let results = submit["results"].as_array().unwrap();
+    assert_eq!(results[0]["question_id"], q1_id);
+    assert_eq!(results[0]["user_answer"], "");
+    assert_eq!(results[0]["is_correct"], false);
+}
+
+#[tokio::test]
+async fn smoke_attempt_submit_missing_attempt() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/assessment-attempts/does-not-exist/submit")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"answers": []}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn smoke_attempt_get_in_progress() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    let assess = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/assessments")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"title": "Quiz"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let aid = assess["id"].as_str().unwrap().to_string();
+
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/assessments/{}/questions", aid))
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({
+                            "ordinal": 0,
+                            "question_text": "Q1",
+                            "question_type": "multiple_choice",
+                            "options": ["a", "b"],
+                            "correct_answer": "a"
+                        })
+                        .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let attempt = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/assessments/{}/attempts", aid))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let attempt_id = attempt["id"].as_str().unwrap().to_string();
+
+    let get = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/assessment-attempts/{}", attempt_id))
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(get["results"].is_null());
+    assert!(get["score"].is_null());
+    assert!(get["submitted_at"].is_null());
+    let questions = get["questions"].as_array().unwrap();
+    assert_eq!(questions.len(), 1);
+    assert!(questions[0].get("correct_answer").is_none());
+}
+
+#[tokio::test]
+async fn smoke_attempt_get_missing() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/assessment-attempts/does-not-exist")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
