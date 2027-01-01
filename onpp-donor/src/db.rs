@@ -565,6 +565,23 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         "CREATE INDEX IF NOT EXISTS idx_timetable_blocks_start_time ON timetable_blocks(start_time);",
     ).map_err(|e| e.to_string())?;
 
+    // ── Training runs (7a) ──
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS training_runs (
+            id TEXT PRIMARY KEY,
+            source_ids TEXT DEFAULT '[]',
+            notebook_id TEXT,
+            format TEXT NOT NULL,
+            requested_count INTEGER NOT NULL,
+            returned_count INTEGER NOT NULL,
+            model_used TEXT,
+            created_at TEXT NOT NULL
+        );",
+    ).map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_training_runs_created_at ON training_runs(created_at DESC);",
+    ).map_err(|e| e.to_string())?;
+
     Ok(())
 }
 

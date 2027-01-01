@@ -203,7 +203,6 @@ export default function AssessmentDetailPage() {
                 ))}
               </div>
             )}
-          </div>
 
           {/* Attempt history */}
           <div className="space-y-4">
@@ -264,11 +263,6 @@ export default function AssessmentDetailPage() {
               </div>
             )}
           </div>
-          <div className="space-y-4">
-            <h2 className="text-lg font-semibold">
-              {t('assessment.questions')} ({questions.length})
-            </h2>
-      </div>
         </div>
       </div>
     </AppShell>

@@ -6599,3 +6599,453 @@ async fn smoke_timetable_crud() {
     .unwrap();
     assert_eq!(unauth_res.status(), StatusCode::UNAUTHORIZED);
 }
+
+// ── Mock training provider (7a) ──
+
+struct MockTrainingProvider {
+    config: ProviderConfig,
+    response_body: String,
+}
+
+impl MockTrainingProvider {
+    fn new(body: &str) -> Self {
+        Self {
+            config: ProviderConfig {
+                provider_id: "mock-training".to_string(),
+                display_name: "Mock Training Provider".to_string(),
+                supports_attachments: false,
+                supports_reasoning: false,
+                max_files: 0,
+                max_size_mb: 0,
+                context_window_tokens: 8192,
+                default_model: Some("mock".to_string()),
+                available_models: vec![],
+                rate_limit_requests: 0,
+                rate_limit_window_seconds: 60,
+                tier: "mock".to_string(),
+                api_key: None,
+                base_url: None,
+                live_keys: None,
+            },
+            response_body: body.to_string(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl BaseProvider for MockTrainingProvider {
+    fn provider_id(&self) -> &str {
+        &self.config.provider_id
+    }
+    fn config(&self) -> &ProviderConfig {
+        &self.config
+    }
+    async fn is_available(&self) -> bool {
+        true
+    }
+    async fn send_message(
+        &self,
+        _message: &str,
+        _model: Option<&str>,
+    ) -> ProviderSendResult {
+        ProviderSendResult {
+            ok: true,
+            response: Some(self.response_body.clone()),
+            thinking: None,
+            error: None,
+            used_provider: Some("mock-training".to_string()),
+            model: Some("mock".to_string()),
+        }
+    }
+    async fn upload_attachment(&self, _file_path: &str) -> Result<Option<String>, String> {
+        Err("not supported".to_string())
+    }
+    async fn delete_session(&self, _session_id: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+}
+
+fn setup_test_env_with_training_mock(password: Option<&str>, body: &'static str) -> (TempDir, DbPath, axum::Router) {
+    match password {
+        Some(p) => unsafe { std::env::set_var("OPEN_NOTEBOOK_PASSWORD", p) },
+        None => unsafe { std::env::remove_var("OPEN_NOTEBOOK_PASSWORD") },
+    }
+
+    let dir = TempDir::new().expect("create temp dir");
+    let db_file = dir.path().join("test_onpp.db");
+    let db_path = DbPath(db_file.to_string_lossy().to_string());
+    db_path.init().expect("init sqlite schema");
+
+    let live_keys: Arc<Mutex<HashMap<String, Option<String>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
+    let mut providers = onpp_donor::providers::ProviderRegistry::for_tests();
+    providers.register(Box::new(MockTrainingProvider::new(body)));
+
+    let state = AppState {
+        db_path: db_path.clone(),
+        providers: Arc::new(providers),
+        crypto: Crypto::from_env(),
+        live_keys,
+        pseudomedusa: PseudoMedusaClient::from_env(),
+        pseudomedusa_gateway: PseudoMedusaGatewayClient::from_env(),
+    };
+    let app = build_app(state);
+    (dir, db_path, app)
+}
+
+/// Helper: create a notebook + source via the API, return (notebook_id, source_id)
+async fn make_notebook_and_source(
+    app: &axum::Router,
+    notebook_title: &str,
+    source_title: &str,
+    source_text: &str,
+) -> (String, String) {
+    let nb = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/notebooks")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"title": notebook_title}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let nb_id = nb["id"].as_str().unwrap().to_string();
+
+    let src = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/sources")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "notebook_id": nb_id,
+                            "title": source_title,
+                            "full_text": source_text,
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let src_id = src["id"].as_str().unwrap().to_string();
+    (nb_id, src_id)
+}
+
+#[tokio::test]
+async fn smoke_training_synthetic_data_all_formats() {
+    let _guard = env_lock();
+    let valid = r#"[{"instruction":"What is X?","input":"","output":"X is the thing."},{"instruction":"Explain Y","input":"in one sentence","output":"Y happens when..."},{"instruction":"Compare A and B","input":"","output":"A differs from B."}]"#;
+    let (_dir, _db, app) = setup_test_env_with_training_mock(Some("pass"), valid);
+
+    let (nb_id, src_id) = make_notebook_and_source(
+        &app,
+        "Bio",
+        "Bio Notes",
+        "Photosynthesis converts light energy into chemical energy.",
+    )
+    .await;
+
+    // Alpaca
+    let alpaca = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/training/synthetic-data")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({"source_ids": [src_id], "format": "alpaca", "count": 3})
+                                .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(alpaca["returned_count"], 3);
+    assert_eq!(alpaca["format"], "alpaca");
+    let examples = alpaca["examples"].as_array().unwrap();
+    assert_eq!(examples[0]["instruction"], "What is X?");
+    assert_eq!(examples[0]["input"], "");
+    assert_eq!(examples[0]["output"], "X is the thing.");
+    assert!(examples[0].get("messages").is_none());
+    assert!(examples[0].get("prompt").is_none());
+
+    // ChatML (via notebook_id)
+    let chatml = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/training/synthetic-data")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({"notebook_id": nb_id, "format": "chatml", "count": 3})
+                                .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(chatml["format"], "chatml");
+    let chat_examples = chatml["examples"].as_array().unwrap();
+    assert_eq!(chat_examples[0]["messages"][0]["role"], "user");
+    assert_eq!(chat_examples[0]["messages"][1]["role"], "assistant");
+    assert!(chat_examples[0]["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("What is X?"));
+    assert!(chat_examples[0]["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .contains("X is the thing."));
+
+    // Completion
+    let completion = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/training/synthetic-data")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(
+                        Body::from(
+                            json!({"source_ids": [src_id], "format": "completion", "count": 3})
+                                .to_string(),
+                        ),
+                    )
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(completion["format"], "completion");
+    let comp_examples = completion["examples"].as_array().unwrap();
+    assert_eq!(comp_examples[0]["prompt"], "What is X?");
+    assert_eq!(comp_examples[0]["completion"], "X is the thing.");
+}
+
+#[tokio::test]
+async fn smoke_training_synthetic_data_no_source() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // No source_ids, no notebook_id → 400
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/training/synthetic-data")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn smoke_training_synthetic_data_bad_count() {
+    let _guard = env_lock();
+    let valid = r#"[{"instruction":"Q","input":"","output":"A"}]"#;
+    let (_dir, _db, app) = setup_test_env_with_training_mock(Some("pass"), valid);
+
+    let (nb_id, _src_id) = make_notebook_and_source(
+        &app,
+        "T",
+        "T",
+        "some text",
+    )
+    .await;
+
+    // count: 0 → 400
+    let zero = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/training/synthetic-data")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"notebook_id": nb_id, "count": 0}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(zero.status(), StatusCode::BAD_REQUEST);
+
+    // count: 101 → 400
+    let too_big = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/training/synthetic-data")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"notebook_id": nb_id, "count": 101}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(too_big.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn smoke_training_synthetic_data_invalid_json() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env_with_training_mock(Some("pass"), "not JSON at all");
+
+    let (nb_id, _src_id) = make_notebook_and_source(&app, "T", "T", "text").await;
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/training/synthetic-data")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({"notebook_id": nb_id, "count": 3}).to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn smoke_training_synthetic_data_no_providers() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    let (nb_id, _src_id) = make_notebook_and_source(&app, "T", "T", "text").await;
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/training/synthetic-data")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({"notebook_id": nb_id, "count": 3}).to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn smoke_training_formats() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/training/formats")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = body_json(res).await;
+    let arr = body.as_array().unwrap();
+    assert_eq!(arr.len(), 3);
+    let ids: Vec<&str> = arr.iter().filter_map(|v| v["id"].as_str()).collect();
+    assert!(ids.contains(&"alpaca"));
+    assert!(ids.contains(&"chatml"));
+    assert!(ids.contains(&"completion"));
+}
+
+#[tokio::test]
+async fn smoke_training_runs_history() {
+    let _guard = env_lock();
+    let valid = r#"[{"instruction":"Q1","input":"","output":"A1"}]"#;
+    let (_dir, _db, app) = setup_test_env_with_training_mock(Some("pass"), valid);
+
+    let (nb_id, _src_id) = make_notebook_and_source(&app, "T", "T", "text").await;
+
+    // Generate once
+    let generate_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/training/synthetic-data")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    Body::from(
+                        json!({"notebook_id": nb_id, "format": "chatml", "count": 1})
+                            .to_string(),
+                    ),
+                )
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(generate_res.status(), StatusCode::OK);
+
+    // Check runs history
+    let runs = body_json(
+        app.oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/training/runs")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    let arr = runs.as_array().unwrap();
+    assert_eq!(arr.len(), 1);
+    assert_eq!(arr[0]["format"], "chatml");
+    assert_eq!(arr[0]["requested_count"], 1);
+    assert_eq!(arr[0]["returned_count"], 1);
+    assert!(arr[0]["source_ids"].as_array().unwrap().len() >= 1);
+    assert!(arr[0]["model_used"].is_string());
+}

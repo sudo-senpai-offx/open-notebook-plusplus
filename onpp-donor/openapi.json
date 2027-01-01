@@ -956,6 +956,28 @@
           "200": {"description": "Burnout check result"}
         }
       }
+    },
+    "/api/training/formats": {
+      "get": {
+        "summary": "List supported SFT output formats",
+        "responses": {"200": {"description": "Format list"}}
+      }
+    },
+    "/api/training/synthetic-data": {
+      "post": {
+        "summary": "Generate SFT training examples from source material via LLM provider chain",
+        "responses": {
+          "200": {"description": "Generated examples in requested format"},
+          "400": {"description": "Invalid request (missing source/notebook, bad count, unknown format)"},
+          "503": {"description": "All providers failed or invalid JSON response"}
+        }
+      }
+    },
+    "/api/training/runs": {
+      "get": {
+        "summary": "Recent synthetic-data generation runs (metadata only, examples not stored)",
+        "responses": {"200": {"description": "Run list"}}
+      }
     }
   }
 }

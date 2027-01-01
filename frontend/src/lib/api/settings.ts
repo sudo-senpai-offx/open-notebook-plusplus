@@ -28,8 +28,6 @@ import {
   FlashcardGenerateResponse,
   PodcastScriptRequest,
   PodcastScriptResponse,
-  SyntheticDataRequest,
-  SyntheticDataResponse,
   TranscriptPostProcessRequest,
   TranscriptPostProcessResponse,
   AssessmentCreate,
@@ -56,6 +54,13 @@ import {
   SyncUpdateOptoutResponse,
   SyncAutoSyncResponse,
 } from '@/lib/types/api'
+
+import type {
+  FormatInfo,
+  SyntheticDataRequest,
+  SyntheticDataResponse,
+  TrainingRun,
+} from '@/lib/types/training'
 
 export const settingsApi = {
   get: async () => {
@@ -394,11 +399,22 @@ export const podcastApi = {
 }
 
 export const trainingApi = {
-  generateSyntheticData: async (data: SyntheticDataRequest) => {
+  generateSyntheticData: async (
+    data: SyntheticDataRequest,
+  ): Promise<SyntheticDataResponse> => {
     const response = await apiClient.post<SyntheticDataResponse>(
-      '/deepseek-sessions/synthetic-data',
-      data
+      '/training/synthetic-data',
+      data,
+      { timeout: 180_000 },
     )
+    return response.data
+  },
+  formats: async (): Promise<FormatInfo[]> => {
+    const response = await apiClient.get<FormatInfo[]>('/training/formats')
+    return response.data
+  },
+  listRuns: async (): Promise<TrainingRun[]> => {
+    const response = await apiClient.get<TrainingRun[]>('/training/runs')
     return response.data
   },
 }

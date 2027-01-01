@@ -107,6 +107,7 @@ mod storytelling;
 mod style;
 mod assessments;
 mod timetable;
+mod training;
 
 /// Build the Axum router with all routes and shared state.
 pub fn build_router(state: AppState) -> Router {
@@ -360,6 +361,11 @@ pub fn build_router(state: AppState) -> Router {
             "/api/timetable/burnout-check",
             get(timetable::burnout_check),
         )
+
+        // ── Training ───────────────────────────────────────────────────
+        .route("/api/training/formats", get(training::formats))
+        .route("/api/training/synthetic-data", post(training::synthetic_data))
+        .route("/api/training/runs", get(training::list_runs))
 
         .with_state(state)
 }
