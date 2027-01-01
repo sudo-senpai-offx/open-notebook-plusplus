@@ -7049,3 +7049,419 @@ async fn smoke_training_runs_history() {
     assert!(arr[0]["source_ids"].as_array().unwrap().len() >= 1);
     assert!(arr[0]["model_used"].is_string());
 }
+
+// ── Course smoke tests (9a) ──
+async fn make_course_notebook_and_source(
+    app: &axum::Router,
+    notebook_title: &str,
+    source_title: &str,
+    source_text: &str,
+) -> (String, String) {
+    let nb = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/notebooks")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"title": notebook_title}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let nb_id = nb["id"].as_str().unwrap().to_string();
+
+    let src = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/sources")
+                    .header(header::AUTHORIZATION, "Bearer pass")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "notebook_id": nb_id,
+                            "title": source_title,
+                            "full_text": source_text,
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let src_id = src["id"].as_str().unwrap().to_string();
+    (nb_id, src_id)
+}
+
+#[tokio::test]
+async fn smoke_courses_crud() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // POST create
+    let create_res = app.clone().oneshot(
+        Request::builder()
+            .method("POST")
+            .uri("/api/courses")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "title": "Biology 101",
+                    "description": "Intro to biology",
+                    "status": "draft",
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        create_res.status(),
+        StatusCode::OK,
+        "expected 200, got {:?}",
+        create_res.status()
+    );
+    let create_val = body_json(create_res).await;
+    let cid = create_val["id"].as_str().unwrap().to_string();
+    assert_eq!(create_val["title"], "Biology 101");
+    assert_eq!(create_val["status"], "draft");
+
+    // GET list
+    let list_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri("/api/courses")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(list_res.status(), StatusCode::OK);
+    let list_val = body_json(list_res).await;
+    let arr = list_val.as_array().unwrap();
+    assert_eq!(arr.len(), 1);
+    assert_eq!(arr[0]["id"], cid);
+
+    // GET by id
+    let get_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/courses/{}", cid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(get_res.status(), StatusCode::OK);
+    let get_val = body_json(get_res).await;
+    assert_eq!(get_val["id"], cid);
+
+    // PUT update
+    let put_res = app.clone().oneshot(
+        Request::builder()
+            .method("PUT")
+            .uri(format!("/api/courses/{}", cid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "title": "Biology 101 Updated",
+                    "status": "published",
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(put_res.status(), StatusCode::OK);
+    let put_val = body_json(put_res).await;
+    assert_eq!(put_val["title"], "Biology 101 Updated");
+    assert_eq!(put_val["status"], "published");
+
+    // DELETE
+    let del_res = app.clone().oneshot(
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/courses/{}", cid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(del_res.status(), StatusCode::OK);
+    let del_val = body_json(del_res).await;
+    assert_eq!(del_val["deleted"], true);
+
+    // GET → 404 after delete
+    let get404_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/courses/{}", cid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(get404_res.status(), StatusCode::NOT_FOUND);
+
+    // Unauthenticated → 401
+    let unauth_res = app.oneshot(
+        Request::builder()
+            .method("GET")
+            .uri("/api/courses")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(unauth_res.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn smoke_course_modules_and_lessons() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    // Create a course first
+    let course = body_json(
+        app.clone().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/courses")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"title": "Test Course"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    let cid = course["id"].as_str().unwrap().to_string();
+
+    // POST module
+    let mod_res = app.clone().oneshot(
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/courses/{}/modules", cid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "title": "Module 1",
+                    "description": "First module",
+                    "ordinal": 1,
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(mod_res.status(), StatusCode::OK);
+    let mod_val = body_json(mod_res).await;
+    let mid = mod_val["id"].as_str().unwrap().to_string();
+    assert_eq!(mod_val["title"], "Module 1");
+
+    // GET modules
+    let mods_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/courses/{}/modules", cid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(mods_res.status(), StatusCode::OK);
+    let mods_val = body_json(mods_res).await;
+    let mods_arr = mods_val.as_array().unwrap();
+    assert_eq!(mods_arr.len(), 1);
+    assert_eq!(mods_arr[0]["id"], mid);
+
+    // POST lesson
+    let less_res = app.clone().oneshot(
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/courses/modules/{}/lessons", mid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "title": "Lesson 1",
+                    "content": "Lesson content",
+                    "ordinal": 1,
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(less_res.status(), StatusCode::OK);
+    let less_val = body_json(less_res).await;
+    let lid = less_val["id"].as_str().unwrap().to_string();
+    assert_eq!(less_val["title"], "Lesson 1");
+
+    // GET lessons
+    let lesss_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/courses/modules/{}/lessons", mid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(lesss_res.status(), StatusCode::OK);
+    let lesss_val = body_json(lesss_res).await;
+    let lesss_arr = lesss_val.as_array().unwrap();
+    assert_eq!(lesss_arr.len(), 1);
+    assert_eq!(lesss_arr[0]["id"], lid);
+
+    // GET lesson by id
+    let get_less_res = app.clone().oneshot(
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/courses/lessons/{}", lid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(get_less_res.status(), StatusCode::OK);
+
+    // PUT lesson
+    let put_less_res = app.clone().oneshot(
+        Request::builder()
+            .method("PUT")
+            .uri(format!("/api/courses/lessons/{}", lid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"title": "Lesson 1 Updated"}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(put_less_res.status(), StatusCode::OK);
+    let put_less_val = body_json(put_less_res).await;
+    assert_eq!(put_less_val["title"], "Lesson 1 Updated");
+
+    // DELETE lesson
+    let del_less_res = app.clone().oneshot(
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/courses/lessons/{}", lid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(del_less_res.status(), StatusCode::OK);
+
+    // DELETE module
+    let del_mod_res = app.clone().oneshot(
+        Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/courses/modules/{}", mid))
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(del_mod_res.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn smoke_course_generate() {
+    let _guard = env_lock();
+    let (_dir, _db, app) = setup_test_env(Some("pass"), None);
+
+    let (nb_id, src_id) = make_course_notebook_and_source(
+        &app,
+        "Bio Notebook",
+        "Bio Source",
+        "Photosynthesis converts light energy into chemical energy.",
+    )
+    .await;
+
+    // Generate course
+    let gen_res = app.clone().oneshot(
+        Request::builder()
+            .method("POST")
+            .uri("/api/courses/generate")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "notebook_id": nb_id,
+                    "title": "Generated Biology Course",
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(gen_res.status(), StatusCode::OK);
+    let gen_val = body_json(gen_res).await;
+    assert_eq!(gen_val["course_id"].as_str().unwrap(), gen_val["course_id"].as_str().unwrap());
+    assert!(gen_val["modules_created"].as_i64().unwrap() >= 1);
+    assert!(gen_val["lessons_created"].as_i64().unwrap() >= 1);
+
+    // Generate with no sources → 400
+    let empty_nb = body_json(
+        app.clone().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/notebooks")
+                .header(header::AUTHORIZATION, "Bearer pass")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"title": "Empty"}).to_string())).unwrap(),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    let empty_nb_id = empty_nb["id"].as_str().unwrap().to_string();
+
+    let gen_empty_res = app.oneshot(
+        Request::builder()
+            .method("POST")
+            .uri("/api/courses/generate")
+            .header(header::AUTHORIZATION, "Bearer pass")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"notebook_id": empty_nb_id}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(gen_empty_res.status(), StatusCode::BAD_REQUEST);
+}

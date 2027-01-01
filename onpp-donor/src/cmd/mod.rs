@@ -108,6 +108,7 @@ mod style;
 mod assessments;
 mod timetable;
 mod training;
+mod course;
 
 /// Build the Axum router with all routes and shared state.
 pub fn build_router(state: AppState) -> Router {
@@ -366,6 +367,36 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/training/formats", get(training::formats))
         .route("/api/training/synthetic-data", post(training::synthetic_data))
         .route("/api/training/runs", get(training::list_runs))
+
+        // ── Courses ────────────────────────────────────────────────────
+        .route("/api/courses", get(course::list_courses).post(course::create_course))
+        .route(
+            "/api/courses/{id}",
+            get(course::get_course)
+                .put(course::update_course)
+                .delete(course::delete_course),
+        )
+        .route(
+            "/api/courses/{course_id}/modules",
+            get(course::list_course_modules).post(course::create_course_module),
+        )
+        .route(
+            "/api/courses/modules/{id}",
+            get(course::get_course_module)
+                .put(course::update_course_module)
+                .delete(course::delete_course_module),
+        )
+        .route(
+            "/api/courses/modules/{module_id}/lessons",
+            get(course::list_course_lessons).post(course::create_course_lesson),
+        )
+        .route(
+            "/api/courses/lessons/{id}",
+            get(course::get_course_lesson)
+                .put(course::update_course_lesson)
+                .delete(course::delete_course_lesson),
+        )
+        .route("/api/courses/generate", post(course::generate_course))
 
         .with_state(state)
 }

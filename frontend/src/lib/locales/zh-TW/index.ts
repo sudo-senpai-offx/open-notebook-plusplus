@@ -509,8 +509,15 @@ export const zhTW = {
     "regenerate": "Regenerate {stage}",
     "reasoning": "Reasoning",
     "remove": "Remove",
-    "stageDesc": "Stage: {stage}"
-  },
+    "stageDesc": "Stage: {stage}",
+  
+    "newModule": "New Module",
+    "createModule": "Create Module",
+    "addModule": "Add Module",
+    "noLessons": "No lessons yet. Add a module to get started.",
+    "noNotebook": "This course has no notebook linked. Generate requires a notebook with sources.",
+    "generatingBtn": "Generating…",
+},
   "createCourse": "创建课程",
   "createDynamicCourse": "创建动态课程",
   "createDynamicCourseDesc": "从网页获取的材料生成课程结构，包含预计完成时间。",

@@ -1954,8 +1954,15 @@ export const bnIN = {
     "regenerate": "Regenerate {stage}",
     "reasoning": "Reasoning",
     "remove": "Remove",
-    "stageDesc": "Stage: {stage}"
-  },
+    "stageDesc": "Stage: {stage}",
+  
+    "newModule": "New Module",
+    "createModule": "Create Module",
+    "addModule": "Add Module",
+    "noLessons": "No lessons yet. Add a module to get started.",
+    "noNotebook": "This course has no notebook linked. Generate requires a notebook with sources.",
+    "generatingBtn": "Generating…",
+},
   "createCourse": "Create Course",
   "createDynamicCourse": "Create Dynamic Course",
   "createDynamicCourseDesc": "Generate a course structure from web-fetched materials with estimated completion time.",

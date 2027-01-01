@@ -978,6 +978,84 @@
         "summary": "Recent synthetic-data generation runs (metadata only, examples not stored)",
         "responses": {"200": {"description": "Run list"}}
       }
+    },
+    "/api/courses": {
+      "get": {
+        "summary": "List courses",
+        "responses": {"200": {"description": "List of courses"}}
+      },
+      "post": {
+        "summary": "Create a course",
+        "responses": {"200": {"description": "Created course"}}
+      }
+    },
+    "/api/courses/{id}": {
+      "get": {
+        "summary": "Get a course",
+        "responses": {"200": {"description": "Course"}, "404": {"description": "Not found"}}
+      },
+      "put": {
+        "summary": "Update a course",
+        "responses": {"200": {"description": "Updated course"}, "404": {"description": "Not found"}}
+      },
+      "delete": {
+        "summary": "Delete a course",
+        "responses": {"200": {"description": "Deleted"}}
+      }
+    },
+    "/api/courses/{course_id}/modules": {
+      "get": {
+        "summary": "List modules for a course",
+        "responses": {"200": {"description": "List of modules"}}
+      },
+      "post": {
+        "summary": "Create a module",
+        "responses": {"200": {"description": "Created module"}}
+      }
+    },
+    "/api/courses/modules/{id}": {
+      "get": {
+        "summary": "Get a module",
+        "responses": {"200": {"description": "Module"}, "404": {"description": "Not found"}}
+      },
+      "put": {
+        "summary": "Update a module",
+        "responses": {"200": {"description": "Updated module"}, "404": {"description": "Not found"}}
+      },
+      "delete": {
+        "summary": "Delete a module",
+        "responses": {"200": {"description": "Deleted"}}
+      }
+    },
+    "/api/courses/modules/{module_id}/lessons": {
+      "get": {
+        "summary": "List lessons for a module",
+        "responses": {"200": {"description": "List of lessons"}}
+      },
+      "post": {
+        "summary": "Create a lesson",
+        "responses": {"200": {"description": "Created lesson"}}
+      }
+    },
+    "/api/courses/lessons/{id}": {
+      "get": {
+        "summary": "Get a lesson",
+        "responses": {"200": {"description": "Lesson"}, "404": {"description": "Not found"}}
+      },
+      "put": {
+        "summary": "Update a lesson",
+        "responses": {"200": {"description": "Updated lesson"}, "404": {"description": "Not found"}}
+      },
+      "delete": {
+        "summary": "Delete a lesson",
+        "responses": {"200": {"description": "Deleted"}}
+      }
+    },
+    "/api/courses/generate": {
+      "post": {
+        "summary": "AI-generate a course from notebook sources",
+        "responses": {"200": {"description": "Generated course"}, "400": {"description": "No sources in notebook"}}
+      }
     }
   }
 }

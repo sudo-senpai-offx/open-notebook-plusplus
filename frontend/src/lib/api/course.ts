@@ -1,207 +1,152 @@
 import apiClient from './client'
-import { isFeatureEnabled } from '@/lib/features'
 import type {
   CourseResponse,
   CreateCourseRequest,
   UpdateCourseRequest,
-  DraftResponse,
-  CreateDraftRequest,
-  DraftAdvanceRequest,
-  DraftApproveRequest,
-  DraftGenerateRequest,
-  DraftGenerateResponse,
-  ExportRequest,
-  EnrollRequest,
-  CourseEnrollmentResponse,
-  CourseObjectiveResponse,
+  ListCoursesQuery,
+  CourseModuleResponse,
+  CreateCourseModuleRequest,
+  UpdateCourseModuleRequest,
   CourseLessonResponse,
-  CourseAssessmentResponse,
-  AlignmentReportResponse,
-} from '@/lib/types/api'
-import { COURSE_PIPELINE_STEPS } from '@/lib/types/api'
-
-const encodePathId = (value: string) => encodeURIComponent(value)
-const id = (courseId: string) => encodePathId(courseId)
-
-const COURSES_GATE_ERROR =
-  'This feature requires PseudoMedusa integration and is disabled in this build.'
-
-const requireCourses = (): never => {
-  throw new Error(COURSES_GATE_ERROR)
-}
-
-const coursesEnabled = (): boolean => isFeatureEnabled('courses')
+  CreateCourseLessonRequest,
+  UpdateCourseLessonRequest,
+  GenerateCourseRequest,
+  GenerateCourseResponse,
+} from '@/lib/types/course'
 
 export const courseApi = {
-  // ── Courses ──────────────────────────────────────────────────────
-
-  list: async (params?: { status?: string; notebookId?: string }) => {
-    if (!coursesEnabled()) return []
-    const search = new URLSearchParams()
-    if (params?.status) search.set('status', params.status)
-    if (params?.notebookId) search.set('notebook_id', params.notebookId)
-    const qs = search.toString() ? `?${search.toString()}` : ''
-    const { data } = await apiClient.get<CourseResponse[]>(`/courses${qs}`)
-    return data
-  },
-
-  create: async (body: CreateCourseRequest) => {
-    if (!coursesEnabled()) requireCourses()
-    const { data } = await apiClient.post<CourseResponse>('/courses', body)
-    return data
-  },
-
-  get: async (courseId: string) => {
-    if (!coursesEnabled()) requireCourses()
-    const { data } = await apiClient.get<CourseResponse>(`/courses/${id(courseId)}`)
-    return data
-  },
-
-  update: async (courseId: string, body: UpdateCourseRequest) => {
-    if (!coursesEnabled()) requireCourses()
-    const { data } = await apiClient.put<CourseResponse>(
-      `/courses/${id(courseId)}`,
-      body
+  list: async (params?: ListCoursesQuery): Promise<CourseResponse[]> => {
+    const searchParams = new URLSearchParams()
+    if (params?.notebook_id) searchParams.set('notebook_id', params.notebook_id)
+    if (params?.status) searchParams.set('status', params.status)
+    const response = await apiClient.get<CourseResponse[]>(
+      `/api/courses?${searchParams.toString()}`
     )
-    return data
+    return response.data
   },
 
-  archive: async (courseId: string) => {
-    if (!coursesEnabled()) requireCourses()
-    const { data } = await apiClient.delete<{ message: string }>(
-      `/courses/${id(courseId)}`
+  create: async (data: CreateCourseRequest): Promise<CourseResponse> => {
+    const response = await apiClient.post<CourseResponse>('/api/courses', data)
+    return response.data
+  },
+
+  get: async (id: string): Promise<CourseResponse> => {
+    const response = await apiClient.get<CourseResponse>(`/api/courses/${id}`)
+    return response.data
+  },
+
+  update: async (id: string, data: UpdateCourseRequest): Promise<CourseResponse> => {
+    const response = await apiClient.put<CourseResponse>(`/api/courses/${id}`, data)
+    return response.data
+  },
+
+  remove: async (id: string): Promise<{ deleted: boolean }> => {
+    const response = await apiClient.delete<{ deleted: boolean }>(
+      `/api/courses/${id}`
     )
-    return data
+    return response.data
   },
 
-  // ── Course components ────────────────────────────────────────────
+  // ── Modules ──────────────────────────────────────────────────────────
 
-  listObjectives: async (courseId: string) => {
-    if (!coursesEnabled()) return []
-    const { data } = await apiClient.get<CourseObjectiveResponse[]>(
-      `/courses/${id(courseId)}/objectives`
+  listModules: async (course_id: string): Promise<CourseModuleResponse[]> => {
+    const response = await apiClient.get<CourseModuleResponse[]>(
+      `/api/courses/${course_id}/modules`
     )
-    return data
+    return response.data
   },
 
-  listLessons: async (courseId: string) => {
-    if (!coursesEnabled()) return []
-    const { data } = await apiClient.get<CourseLessonResponse[]>(
-      `/courses/${id(courseId)}/lessons`
+  createModule: async (
+    course_id: string,
+    data: CreateCourseModuleRequest
+  ): Promise<CourseModuleResponse> => {
+    const response = await apiClient.post<CourseModuleResponse>(
+      `/api/courses/${course_id}/modules`,
+      data
     )
-    return data
+    return response.data
   },
 
-  listAssessments: async (courseId: string) => {
-    if (!coursesEnabled()) return []
-    const { data } = await apiClient.get<CourseAssessmentResponse[]>(
-      `/courses/${id(courseId)}/assessments`
+  getModule: async (id: string): Promise<CourseModuleResponse> => {
+    const response = await apiClient.get<CourseModuleResponse>(
+      `/api/courses/modules/${id}`
     )
-    return data
+    return response.data
   },
 
-  // ── Drafts ───────────────────────────────────────────────────────
-
-  createDraft: async (courseId: string, body: CreateDraftRequest) => {
-    if (!coursesEnabled()) requireCourses()
-    const { data } = await apiClient.post<DraftResponse>(
-      `/courses/${id(courseId)}/drafts`,
-      body
+  updateModule: async (
+    id: string,
+    data: UpdateCourseModuleRequest
+  ): Promise<CourseModuleResponse> => {
+    const response = await apiClient.put<CourseModuleResponse>(
+      `/api/courses/modules/${id}`,
+      data
     )
-    return data
+    return response.data
   },
 
-  getDraft: async (draftId: string) => {
-    if (!coursesEnabled()) requireCourses()
-    const { data } = await apiClient.get<DraftResponse>(
-      `/courses/drafts/${encodePathId(draftId)}`
+  removeModule: async (id: string): Promise<{ deleted: boolean }> => {
+    const response = await apiClient.delete<{ deleted: boolean }>(
+      `/api/courses/modules/${id}`
     )
-    return data
+    return response.data
   },
 
-  advanceDraft: async (
-    draftId: string,
-    body?: DraftAdvanceRequest
-  ) => {
-    if (!coursesEnabled()) requireCourses()
-    const { data } = await apiClient.post<{
-      draft: DraftResponse
-      next_stage: string | null
-      stage: string
-    }>(`/courses/drafts/${encodePathId(draftId)}/advance`, body ?? {})
-    return data
-  },
+  // ── Lessons ──────────────────────────────────────────────────────────
 
-  generateStage: async (
-    draftId: string,
-    body?: DraftGenerateRequest
-  ): Promise<DraftGenerateResponse> => {
-    if (!coursesEnabled()) requireCourses()
-    const { data } = await apiClient.post<DraftGenerateResponse>(
-      `/courses/drafts/${encodePathId(draftId)}/generate`,
-      body ?? {}
+  listLessons: async (module_id: string): Promise<CourseLessonResponse[]> => {
+    const response = await apiClient.get<CourseLessonResponse[]>(
+      `/api/courses/modules/${module_id}/lessons`
     )
-    return data
+    return response.data
   },
 
-  approveDraft: async (draftId: string, body: DraftApproveRequest) => {
-    if (!coursesEnabled()) requireCourses()
-    const { data } = await apiClient.post<{
-      message: string
-      draft: DraftResponse
-      alignment_report?: Record<string, unknown>
-    }>(`/courses/drafts/${encodePathId(draftId)}/approve`, body)
-    return data
-  },
-
-  abandonDraft: async (draftId: string) => {
-    if (!coursesEnabled()) requireCourses()
-    const { data } = await apiClient.post<{ message: string }>(
-      `/courses/drafts/${encodePathId(draftId)}/abandon`
+  createLesson: async (
+    module_id: string,
+    data: CreateCourseLessonRequest
+  ): Promise<CourseLessonResponse> => {
+    const response = await apiClient.post<CourseLessonResponse>(
+      `/api/courses/modules/${module_id}/lessons`,
+      data
     )
-    return data
+    return response.data
   },
 
-  // ── Alignment ────────────────────────────────────────────────────
-
-  getAlignment: async (courseId: string) => {
-    if (!coursesEnabled()) requireCourses()
-    const { data } = await apiClient.get<AlignmentReportResponse>(
-      `/courses/${id(courseId)}/alignment`
+  getLesson: async (id: string): Promise<CourseLessonResponse> => {
+    const response = await apiClient.get<CourseLessonResponse>(
+      `/api/courses/lessons/${id}`
     )
-    return data
+    return response.data
   },
 
-  // ── Export ───────────────────────────────────────────────────────
-
-  export: async (courseId: string, body: ExportRequest) => {
-    if (!coursesEnabled()) requireCourses()
-    const { data } = await apiClient.post(`/courses/${id(courseId)}/export`, body, {
-      responseType: 'blob',
-    })
-    return data
-  },
-
-  // ── Enrollments ──────────────────────────────────────────────────
-
-  enroll: async (courseId: string, body: EnrollRequest) => {
-    if (!coursesEnabled()) requireCourses()
-    const { data } = await apiClient.post<CourseEnrollmentResponse>(
-      `/courses/${id(courseId)}/enroll`,
-      body
+  updateLesson: async (
+    id: string,
+    data: UpdateCourseLessonRequest
+  ): Promise<CourseLessonResponse> => {
+    const response = await apiClient.put<CourseLessonResponse>(
+      `/api/courses/lessons/${id}`,
+      data
     )
-    return data
+    return response.data
   },
 
-  listEnrollments: async (courseId: string) => {
-    if (!coursesEnabled()) return []
-    const { data } = await apiClient.get<CourseEnrollmentResponse[]>(
-      `/courses/${id(courseId)}/enrollments`
+  removeLesson: async (id: string): Promise<{ deleted: boolean }> => {
+    const response = await apiClient.delete<{ deleted: boolean }>(
+      `/api/courses/lessons/${id}`
     )
-    return data
+    return response.data
   },
 
-  // ── Helpers ──────────────────────────────────────────────────────
+  // ── Generate ─────────────────────────────────────────────────────────
 
-  pipelineSteps: () => COURSE_PIPELINE_STEPS,
+  generate: async (
+    data: GenerateCourseRequest
+  ): Promise<GenerateCourseResponse> => {
+    const response = await apiClient.post<GenerateCourseResponse>(
+      '/api/courses/generate',
+      data,
+      { timeout: 180_000 }
+    )
+    return response.data
+  },
 }
