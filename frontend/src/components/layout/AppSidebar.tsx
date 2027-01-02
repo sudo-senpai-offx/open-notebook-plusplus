@@ -68,34 +68,21 @@ interface NavSection {
   items: NavItem[]
 }
 
-const EXPERIMENTAL_NAV_ITEMS: Record<string, 'courses'> = {
-  '/courses': 'courses',
-}
-
 const getNavigation = (t: TFunction, features?: Record<string, boolean> | null): NavSection[] => {
   const creationItems = [
     { name: t('navigation.dashboard'), href: '/dashboard', icon: Share2, iconClass: undefined, badge: 'New' },
     { name: t('navigation.transformations'), href: '/transformations', icon: Shuffle, iconClass: undefined },
-  ].filter((item) => {
-    const feature = EXPERIMENTAL_NAV_ITEMS[item.href]
-    if (!feature) return true
-    return isFeatureEnabled(feature, features)
-  })
+  ]
 
   return [
     {
       title: t('navigation.workspace'),
       items: [
         { name: t('navigation.notebooks'), href: '/notebooks', icon: Book, iconClass: 'text-teal' },
-        { name: t('navigation.study'), href: '/study', icon: Timer, iconClass: 'text-teal' },
         { name: t('navigation.podcasts'), href: '/podcasts', icon: Mic, iconClass: 'text-teal' },
         { name: t('navigation.storytelling'), href: '/storytelling', icon: BookOpen, iconClass: 'text-teal' },
-        { name: t('navigation.styleScorer'), href: '/style-scorer', icon: SlidersHorizontal, iconClass: 'text-teal' },
-        { name: t('navigation.assessments'), href: '/assessments', icon: ListChecks, iconClass: 'text-teal' },
         { name: t('navigation.timetable'), href: '/timetable', icon: Calendar, iconClass: 'text-teal' },
-        { name: t('navigation.focus'), href: '/focus', icon: AlarmClock, iconClass: 'text-teal' },
         { name: t('navigation.training'), href: '/training', icon: Sparkles, iconClass: 'text-teal' },
-        { name: t('navigation.courses'), href: '/courses', icon: BookOpen, iconClass: 'text-teal' },
         { name: t('navigation.voicePacks'), href: '/voice-packs', icon: ShieldAlert, iconClass: 'text-teal' },
         { name: t('navigation.search'), href: '/search', icon: Search, iconClass: undefined },
       ],
